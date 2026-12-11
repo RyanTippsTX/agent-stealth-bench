@@ -170,6 +170,45 @@ const metaOk =
   meta.curl.state === 'completed' && meta.curl.path === 'form_post' &&
   meta.link.state === 'completed' && meta.link.path === 'get_link' &&
   meta.abandon.state === 'in_progress' && meta.abandon.path === 'none' && /no JS · never submitted/.test(meta.abandon.reached ?? '')
+// Matrix column headers open the shared signal explainer: keyboard on desktop, tap + backdrop on a phone.
+async function signalPopover() {
+  await ui.setViewportSize({ width: 1280, height: 900 })
+  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
+  await ui.waitForTimeout(1500) // hydrate
+  await ui.focus('[data-signal-header=webdriver]')
+  await ui.keyboard.press('Enter')
+  const dlg = ui.locator('dialog[open]')
+  await dlg.waitFor({ timeout: 5000 })
+  const title = (await dlg.locator('[data-signal-title]').textContent())?.trim()
+  const href = await dlg.locator('[data-see-all-signals]').getAttribute('href')
+  if (shots) await ui.screenshot({ path: `${shots}/signal-popover-desktop.png` })
+  await ui.keyboard.press('Escape')
+  const escCloses = (await ui.locator('dialog[open]').count()) === 0
+  const focusBack = await ui.evaluate(() => document.activeElement?.getAttribute('data-signal-header'))
+
+  await ui.setViewportSize({ width: 390, height: 844 })
+  await ui.click('[data-signal-header=js_executes]')
+  await dlg.waitFor({ timeout: 5000 })
+  const box = await dlg.boundingBox()
+  const fitsPhone = !!box && box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844
+  if (shots) await ui.screenshot({ path: `${shots}/signal-popover-phone.png` })
+  await ui.mouse.click(195, 10) // backdrop, above the bottom sheet
+  const backdropCloses = (await ui.locator('dialog[open]').count()) === 0
+  await ui.click('[data-signal-header=js_executes]')
+  await ui.click('dialog[open] [data-see-all-signals]')
+  await ui.waitForURL(/\/signals#signal-js_executes$/, { timeout: 10000 })
+  const card = ui.locator('#signal-js_executes')
+  await card.waitFor()
+  await ui.waitForTimeout(500)
+  const inView = await card.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return r.top >= 0 && r.top < window.innerHeight
+  })
+  const res = { title, href, escCloses, focusBack, fitsPhone, backdropCloses, inView }
+  console.log('signal popover:', JSON.stringify(res))
+  return title === 'navigator.webdriver' && href === '/signals#signal-webdriver' && escCloses && focusBack === 'webdriver' && fitsPhone && backdropCloses && inView
+}
+const popoverOk = await signalPopover()
 await browser.close()
 
 const { count: evA } = await sb.from('run_events').select('*', { count: 'exact', head: true }).eq('run_id', chromeRun.run.id)
@@ -188,6 +227,6 @@ if (!KEEP) {
   await sb.from('subjects').delete().in('id', [chromeRun.subj.id, curlRun.subj.id, humanRun.subj.id, linkRun.subj.id, abandonRun.subj.id])
   console.log('cleaned up test subjects/runs/events')
 }
-const ok = metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

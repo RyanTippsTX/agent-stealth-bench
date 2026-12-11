@@ -1,9 +1,20 @@
 import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID } from '~/lib/signals'
 import type { DashboardRun, DashboardSubject } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE } from './Status'
 import { timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
+import { SignalDialog } from './SignalExplainer'
+
+function InfoIcon() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-3 w-3 shrink-0" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.5">
+      <circle cx="8" cy="8" r="6.5" />
+      <path d="M8 7v4.5M8 4.75v.01" strokeLinecap="round" />
+    </svg>
+  )
+}
 
 export function Matrix({
   subjects,
@@ -23,8 +34,10 @@ export function Matrix({
   busySubject: string | null
 }) {
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length)
+  const [openSignal, setOpenSignal] = useState<string | null>(null)
   return (
     <div className="card overflow-hidden">
+      <SignalDialog def={openSignal ? SIGNALS_BY_ID[openSignal] : null} onClose={() => setOpenSignal(null)} />
       <div className="overflow-x-auto">
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
@@ -44,12 +57,21 @@ export function Matrix({
             <tr>
               {cats.flatMap((c) =>
                 c.signals.map((s, i) => (
-                  <th key={s.id} className={`border-b border-ink-700 bg-ink-900 align-bottom ${i === 0 ? 'border-l' : ''}`}>
-                    <div className="h-40 w-7 flex items-end justify-center pb-2 overflow-hidden">
-                      <span className="[writing-mode:vertical-rl] rotate-180 max-h-36 overflow-hidden text-ellipsis text-[11px] font-normal text-ink-400 whitespace-nowrap" title={`${s.name}: ${s.how}`}>
+                  <th key={s.id} className={`border-b border-ink-700 bg-ink-900 align-bottom p-0 ${i === 0 ? 'border-l' : ''}`}>
+                    <button
+                      type="button"
+                      data-signal-header={s.id}
+                      aria-haspopup="dialog"
+                      aria-label={`${s.name}: what this signal means`}
+                      title={`${s.name} (click for details)`}
+                      onClick={() => setOpenSignal(s.id)}
+                      className="group/sig flex h-40 w-7 cursor-pointer flex-col items-center justify-end gap-1 overflow-hidden pb-2 text-ink-400 hover:bg-ink-850 hover:text-signal focus-visible:bg-ink-850 focus-visible:text-signal focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal"
+                    >
+                      <span className="[writing-mode:vertical-rl] rotate-180 max-h-32 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-normal underline decoration-dotted decoration-ink-500 underline-offset-2 group-hover/sig:decoration-signal">
                         {s.name}
                       </span>
-                    </div>
+                      <InfoIcon />
+                    </button>
                   </th>
                 )),
               )}
@@ -139,7 +161,7 @@ export function Legend() {
           {STATUS_STYLE[k].label}
         </span>
       ))}
-      <span className="text-ink-500">· Hover a cell for evidence, a column for how it works.</span>
+      <span className="text-ink-500">· Hover a cell for evidence; click a column name to see how it works.</span>
     </div>
   )
 }
