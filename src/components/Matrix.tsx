@@ -44,8 +44,8 @@ export function Matrix({
               {cats.flatMap((c) =>
                 c.signals.map((s, i) => (
                   <th key={s.id} className={`border-b border-ink-700 bg-ink-900 align-bottom ${i === 0 ? 'border-l' : ''}`}>
-                    <div className="h-36 w-7 flex items-end justify-center pb-2">
-                      <span className="[writing-mode:vertical-rl] rotate-180 text-[11px] font-normal text-ink-400 whitespace-nowrap" title={s.how}>
+                    <div className="h-40 w-7 flex items-end justify-center pb-2 overflow-hidden">
+                      <span className="[writing-mode:vertical-rl] rotate-180 max-h-36 overflow-hidden text-ellipsis text-[11px] font-normal text-ink-400 whitespace-nowrap" title={`${s.name}: ${s.how}`}>
                         {s.name}
                       </span>
                     </div>

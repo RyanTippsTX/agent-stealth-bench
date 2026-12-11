@@ -24,7 +24,7 @@ function Landing() {
       <SiteHeader user={user} />
       <section className="relative overflow-hidden border-b border-ink-800">
         <div className="absolute inset-0 grid-bg [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]" />
-        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 pt-16 pb-20 sm:pt-24 grid gap-12 lg:grid-cols-[1.1fr_1fr] items-center">
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 pt-16 pb-20 sm:pt-24 grid gap-12 lg:grid-cols-[1.1fr_1fr] items-center [&>*]:min-w-0">
           <div>
             <p className="inline-flex items-center gap-2 rounded-full border border-ink-700 bg-ink-900/80 px-3 py-1 text-xs text-ink-300">
               <span className="h-1.5 w-1.5 rounded-full bg-signal" /> {SIGNALS.length} detection signals · server + browser + behavior

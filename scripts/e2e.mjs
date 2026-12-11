@@ -122,7 +122,18 @@ async function statuses(runId) {
   await ui.waitForSelector('[data-signal]')
   return ui.$$eval('[data-signal]', (els) => Object.fromEntries(els.map((e) => [e.dataset.signal, e.dataset.status])))
 }
+const shots = process.env.E2E_SCREENSHOT_DIR
+if (shots) {
+  await ui.setViewportSize({ width: 1440, height: 1000 })
+  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
+  await ui.waitForTimeout(800)
+  await ui.screenshot({ path: `${shots}/dashboard.png`, fullPage: true })
+}
 const a = await statuses(chromeRun.run.id)
+if (shots) {
+  await ui.click('[data-signal=webdriver] button')
+  await ui.screenshot({ path: `${shots}/run-chrome.png`, fullPage: false })
+}
 const b = await statuses(curlRun.run.id)
 const h = await statuses(humanRun.run.id)
 await browser.close()
