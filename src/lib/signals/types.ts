@@ -15,6 +15,15 @@ import type {
  */
 export type SignalStatus = 'pass' | 'warn' | 'fail' | 'info' | 'na'
 
+/** Plain-language meaning of each verdict, shown next to every signal's explanation. */
+export const STATUS_MEANING: Record<SignalStatus, string> = {
+  pass: 'Looks like an ordinary human browser.',
+  warn: 'Suspicious, or weak evidence of automation.',
+  fail: 'A site would very likely flag this.',
+  info: 'Recorded for comparison only (e.g. fingerprints); no verdict.',
+  na: 'Not observed: the data needed for this check never arrived.',
+}
+
 export type SignalCategory =
   | 'identity'
   | 'network'
