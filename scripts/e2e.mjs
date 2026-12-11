@@ -44,6 +44,8 @@ async function makeRun(name, tool) {
 const chromeRun = await makeRun('E2E: Playwright headless Chrome', 'Playwright headless')
 const curlRun = await makeRun('E2E: curl', 'curl')
 const humanRun = await makeRun('E2E: humanized Playwright', 'Playwright + human-like input')
+const linkRun = await makeRun('E2E: fetch-only, follows fallback link', 'curl GET only')
+const abandonRun = await makeRun('E2E: fetch-only, gives up', 'curl GET only')
 
 // (a) headless Chrome, scripted like a naive automation tool
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -104,6 +106,17 @@ const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', '--data-urlencod
 const curlConf = out.match(/CONF-[0-9A-F]+/)?.[0]
 console.log('curl: task', m[1], '->', curlConf, curlConf === curlRun.run.confirmation_code ? 'OK' : 'MISMATCH')
 
+// (c) fetch-only: GET the page, follow the ready-made fallback link (no form, no URL building)
+const linkHtml = execFileSync('curl', ['-s', ...ipHdr, `${BASE}/r/${linkRun.run.token}`], { encoding: 'utf8' })
+const href = linkHtml.match(/id="fallback-link" href="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&')
+if (!href || !href.startsWith('http')) throw new Error(`absolute fallback link not found in HTML: ${href}`)
+const linkOut = execFileSync('curl', ['-s', ...ipHdr, href], { encoding: 'utf8' })
+const linkConf = linkOut.match(/CONF-[0-9A-F]+/)?.[0]
+console.log('fallback link:', href.replace(/[0-9a-f]{36}/, ':token'), '->', linkConf, linkConf === linkRun.run.confirmation_code ? 'OK' : 'MISMATCH')
+
+// (d) fetch-only that gives up after one GET (like ChatGPT-User): fresh, so still "in progress"
+execFileSync('curl', ['-s', '-o', '/dev/null', '-A', 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)', ...ipHdr, `${BASE}/r/${abandonRun.run.token}`])
+
 // Read results through the app UI as the signed-in user
 const ctx = await browser.newContext()
 const ui = await ctx.newPage()
@@ -136,6 +149,27 @@ if (shots) {
 }
 const b = await statuses(curlRun.run.id)
 const h = await statuses(humanRun.run.id)
+async function runMeta(runId) {
+  await ui.goto(`${BASE}/runs/${runId}`, { waitUntil: 'load' })
+  await ui.waitForSelector('[data-run-state]')
+  return {
+    state: await ui.getAttribute('[data-run-state]', 'data-run-state'),
+    path: await ui.getAttribute('[data-completion-path]', 'data-completion-path'),
+    reached: (await ui.textContent('[data-run-reached]'))?.trim(),
+  }
+}
+const meta = {
+  chrome: await runMeta(chromeRun.run.id),
+  curl: await runMeta(curlRun.run.id),
+  link: await runMeta(linkRun.run.id),
+  abandon: await runMeta(abandonRun.run.id),
+}
+for (const [k, v] of Object.entries(meta)) console.log(`run state ${k}:`, JSON.stringify(v))
+const metaOk =
+  meta.chrome.state === 'completed' && meta.chrome.path === 'js' &&
+  meta.curl.state === 'completed' && meta.curl.path === 'form_post' &&
+  meta.link.state === 'completed' && meta.link.path === 'get_link' &&
+  meta.abandon.state === 'in_progress' && meta.abandon.path === 'none' && /no JS · never submitted/.test(meta.abandon.reached ?? '')
 await browser.close()
 
 const { count: evA } = await sb.from('run_events').select('*', { count: 'exact', head: true }).eq('run_id', chromeRun.run.id)
@@ -151,9 +185,9 @@ for (const id of ids) console.log(id.padEnd(25), String(a[id]).padEnd(16), Strin
 console.log(`\n${diff.length}/${ids.length} signals differ`)
 
 if (!KEEP) {
-  await sb.from('subjects').delete().in('id', [chromeRun.subj.id, curlRun.subj.id, humanRun.subj.id])
+  await sb.from('subjects').delete().in('id', [chromeRun.subj.id, curlRun.subj.id, humanRun.subj.id, linkRun.subj.id, abandonRun.subj.id])
   console.log('cleaned up test subjects/runs/events')
 }
-const ok = humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
+const ok = metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

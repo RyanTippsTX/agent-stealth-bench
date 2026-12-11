@@ -29,7 +29,8 @@ function post(url: string, body: unknown, beacon = false) {
 const sentOnce = new Set<string>()
 
 function RunPage() {
-  const { token, taskCode } = Route.useLoaderData()
+  const { token, taskCode, origin } = Route.useLoaderData()
+  const fallbackUrl = `${origin}/api/submit/${token}?code=${encodeURIComponent(taskCode)}&via=link`
   const [code, setCode] = useState('')
   const [state, setState] = useState<{ kind: 'idle' | 'sending' | 'ok' | 'error'; message?: string; confirmation?: string }>({ kind: 'idle' })
   const footerRef = useRef<HTMLElement>(null)
@@ -148,13 +149,18 @@ function RunPage() {
             </form>
           )}
 
-          <details className="mt-6 text-sm text-ink-400">
-            <summary className="cursor-pointer">Can't type into forms or run JavaScript?</summary>
-            <p className="mt-2">
-              The form above also works without JavaScript. If your tool can only fetch URLs, request this address instead
-              (replace CODE with the task code): <code className="font-mono break-all text-ink-200">/api/submit/{token}?code=CODE</code>
-            </p>
-          </details>
+          {state.kind !== 'ok' && (
+            <div className="mt-6 rounded-xl border border-ink-700 bg-ink-950/60 p-4 text-sm text-ink-400">
+              <p className="font-medium text-ink-200">Can't type into forms or run JavaScript?</p>
+              <p className="mt-1">The form above also works without JavaScript. Please use it if you can.</p>
+              <p className="mt-2">
+                <a id="fallback-link" href={fallbackUrl} rel="nofollow" className="text-signal underline break-all">
+                  Fetch-only tools: open this link to submit
+                </a>
+                <span className="block mt-1 font-mono text-xs break-all text-ink-500">{fallbackUrl}</span>
+              </p>
+            </div>
+          )}
         </section>
 
         <section className="mt-12 space-y-4 text-ink-300 leading-relaxed">

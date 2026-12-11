@@ -3,6 +3,7 @@ import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID } from '~/lib/signals'
 import type { DashboardRun, DashboardSubject } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE } from './Status'
 import { timeAgo } from '~/lib/time'
+import { RUN_STATE_LABEL } from '~/lib/run-progress'
 
 export function Matrix({
   subjects,
@@ -74,11 +75,11 @@ export function Matrix({
                           >
                             {subj.runs.map((r, i) => (
                               <option key={r.id} value={r.id}>
-                                Run {subj.runs.length - i} · {r.status} · {timeAgo(r.created_at)}
+                                Run {subj.runs.length - i} · {RUN_STATE_LABEL[r.analysis.progress.state]} · {timeAgo(r.created_at)}
                               </option>
                             ))}
                           </select>
-                          <RunStatusBadge status={run.status} />
+                          <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
                           <Link to="/runs/$runId" params={{ runId: run.id }} className="text-xs text-signal hover:underline">
                             Details →
                           </Link>
@@ -90,6 +91,9 @@ export function Matrix({
                         <span className="text-xs text-ink-500">No runs yet</span>
                       )}
                     </div>
+                    {run && run.analysis.progress.state !== 'waiting' && (
+                      <div className="mt-1 text-xs text-ink-500" data-run-reached>{run.analysis.progress.reached}</div>
+                    )}
                     <div className="mt-2 flex items-center gap-2">
                       <button className="btn-ghost py-1 px-2.5 text-xs" disabled={busySubject === subj.id} onClick={() => onNewRun(subj)}>
                         {busySubject === subj.id ? 'Creating…' : '+ New run'}

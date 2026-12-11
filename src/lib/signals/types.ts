@@ -1,4 +1,5 @@
 import type { Run, RunEvent } from '../types'
+import type { RunProgress } from '../run-progress'
 import type {
   BehaviorData,
   FingerprintData,
@@ -73,9 +74,11 @@ export interface SignalContext {
   jsBeacon: Record<string, any> | null
   fingerprint: FingerprintData | null
   behavior: BehaviorData | null
-  completion: { method: string; at: string } | null
+  completion: { method: string; via?: string; at: string } | null
   wrongCodes: number
   humanReport: { reported: string; match: boolean } | null
+  /** read-time run state (in progress / not completed / completed) */
+  progress: RunProgress
 }
 
 export interface SignalDef {
