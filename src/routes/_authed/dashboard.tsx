@@ -6,6 +6,7 @@ import { SiteHeader } from '~/components/SiteHeader'
 import { AddSubject } from '~/components/AddSubject'
 import { Legend, Matrix } from '~/components/Matrix'
 import { RunPrompt } from '~/components/RunPrompt'
+import { isLive } from '~/lib/run-progress'
 
 export const Route = createFileRoute('/_authed/dashboard')({
   loader: () => getDashboard(),
@@ -24,8 +25,8 @@ function Dashboard() {
   const [busySubject, setBusySubject] = useState<string | null>(null)
   const [promptFor, setPromptFor] = useState<{ subject: DashboardSubject; run: Pick<DashboardRun, 'id' | 'token'> } | null>(null)
 
-  // Live-ish updates while any run is still in flight.
-  const inFlight = data.subjects.some((s) => s.runs.some((r) => r.status !== 'completed'))
+  // Live-ish updates while any run is still in flight (or was just created and is waiting for its first visit).
+  const inFlight = data.subjects.some((s) => s.runs.some((r) => isLive(r.analysis.progress.state, r.created_at)))
   useEffect(() => {
     if (!inFlight) return
     const id = setInterval(() => {
@@ -76,7 +77,7 @@ function Dashboard() {
         {data.subjects.length === 0 ? (
           <div className="card p-10 text-center">
             <p className="font-display text-xl">No subjects yet</p>
-            <p className="mt-2 text-ink-400">Tip: start with a control — add <em>Human (me) + My everyday browser</em> and complete the run yourself, then compare agents against it.</p>
+            <p className="mt-2 text-ink-400">Tip: start with a control — add <em>Human · Own browser</em> and complete the run yourself, then compare agents against it.</p>
           </div>
         ) : (
           <section className="space-y-3">

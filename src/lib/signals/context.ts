@@ -1,8 +1,9 @@
 import type { Run, RunEvent } from '../types'
 import type { BehaviorData, FingerprintData, ServerRequestData } from '../probe-types'
 import type { SignalContext } from './types'
+import { computeProgress } from '../run-progress'
 
-export function buildContext(run: Run, events: RunEvent[]): SignalContext {
+export function buildContext(run: Run, events: RunEvent[], now = Date.now()): SignalContext {
   const requests: ServerRequestData[] = []
   let page: ServerRequestData | null = null
   const pixels: SignalContext['pixels'] = []
@@ -35,7 +36,7 @@ export function buildContext(run: Run, events: RunEvent[]): SignalContext {
         if (!behavior || (d.elapsedMs ?? 0) >= behavior.elapsedMs) behavior = d as BehaviorData
         break
       case 'task_complete':
-        if (!completion) completion = { method: String(d.method ?? 'unknown'), at: ev.created_at }
+        if (!completion) completion = { method: String(d.method ?? 'unknown'), via: typeof d.via === 'string' ? d.via : undefined, at: ev.created_at }
         if (d.behavior && (!behavior || d.behavior.elapsedMs >= behavior.elapsedMs)) behavior = d.behavior
         if (d.request) requests.push(d.request as ServerRequestData)
         break
@@ -48,5 +49,6 @@ export function buildContext(run: Run, events: RunEvent[]): SignalContext {
         break
     }
   }
-  return { run, events, page, requests, pixels, jsBeacon, fingerprint, behavior, completion, wrongCodes, humanReport }
+  const base = { run, events, page, requests, pixels, jsBeacon, fingerprint, behavior, completion, wrongCodes, humanReport }
+  return { ...base, progress: computeProgress(base, now) }
 }

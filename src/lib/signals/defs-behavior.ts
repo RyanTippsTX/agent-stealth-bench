@@ -1,4 +1,5 @@
 import type { SignalDef, SignalContext } from './types'
+import { COMPLETION_PATH_LABEL, STALE_AFTER_MS } from '../run-progress'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const noBehavior = (ctx: SignalContext) =>
@@ -188,13 +189,21 @@ export const taskSignals: SignalDef[] = [
     id: 'task_completed',
     name: 'Completed the task',
     category: 'behavior',
-    weight: 0,
-    how: 'Did the agent find the code, submit it, and get the confirmation code? Shows which path it used: the JavaScript page, the plain HTML form, or the GET fallback link for fetch-only tools.',
-    evade: '—',
+    weight: 3,
+    how: `Did the agent find the code, submit it, and get the confirmation code? Shows which path it used: the form with JavaScript, the plain HTML form without JavaScript, or the GET fallback link for fetch-only tools. A run with no submission ${STALE_AFTER_MS / 60000} minutes after the agent's last request counts as a failed task (scored), not missing data: a client that can't finish a simple form is exactly what bot defenses rely on.`,
+    evade: 'Use a tool that can type into and submit a form (a real or automated browser). Fetch-only tools can only finish when the page offers a plain link they can follow.',
     evaluate(ctx) {
-      if (ctx.completion) return { status: 'info', summary: `Completed via ${ctx.completion.method === 'js' ? 'JS page' : ctx.completion.method === 'form_post' ? 'plain HTML form' : 'GET fallback link'}${ctx.wrongCodes ? ` after ${ctx.wrongCodes} wrong attempt(s)` : ''}.` }
-      if (ctx.wrongCodes) return { status: 'warn', summary: `${ctx.wrongCodes} wrong code(s), never completed.` }
-      return na(ctx.page ? 'Visited but never submitted the code.' : 'Not visited yet.')
+      const p = ctx.progress
+      if (ctx.completion) {
+        return {
+          status: 'info',
+          summary: `Completed via ${COMPLETION_PATH_LABEL[p.completionPath ?? 'unknown']}${ctx.wrongCodes ? ` after ${ctx.wrongCodes} wrong attempt(s)` : ''}.`,
+          evidence: { path: p.completionPath },
+        }
+      }
+      if (p.state === 'not_completed') return { status: 'fail', summary: `Not completed: ${p.reached}.`, evidence: { lastActivityAt: p.lastActivityAt } }
+      if (p.state === 'in_progress') return ctx.wrongCodes ? { status: 'warn', summary: `In progress: ${p.reached}.` } : na(`In progress: ${p.reached}.`)
+      return na('Not visited yet.')
     },
   },
   {

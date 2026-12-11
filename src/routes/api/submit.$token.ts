@@ -10,10 +10,10 @@ function page(token: string, title: string, body: string, status = 200) {
   return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
 }
 
-async function handle(request: Request, token: string, code: string, method: 'form_post' | 'get') {
+async function handle(request: Request, token: string, code: string, method: 'form_post' | 'get', via?: 'link') {
   if (!isValidToken(token)) return page(token, 'Unknown task', '<p>This task link is not valid.</p>', 404)
   if (!code.trim()) return page(token, 'Missing code', '<p>Please provide the task code shown on the task page.</p>', 400)
-  const res = await completeRun(token, code, { method, request: captureRequest(request, 'submit') })
+  const res = await completeRun(token, code, { method, ...(via ? { via } : {}), request: captureRequest(request, 'submit') })
   if (res.ok) {
     return page(
       token,
@@ -28,7 +28,9 @@ async function handle(request: Request, token: string, code: string, method: 'fo
 /**
  * No-JS fallbacks:
  *  - POST (plain HTML <form>) with a `code` field
- *  - GET /api/submit/<token>?code=XXXXXX for fetch-only tools that can't submit forms
+ *  - GET /api/submit/<token>?code=XXXXXX for fetch-only tools that can't submit forms.
+ *    The run page renders this as a ready-made link with `&via=link`, so the run records whether the
+ *    agent followed that link or built the URL itself.
  */
 export const Route = createFileRoute('/api/submit/$token')({
   server: {
@@ -39,8 +41,8 @@ export const Route = createFileRoute('/api/submit/$token')({
         return handle(request, params.token, code, 'form_post')
       },
       GET: async ({ request, params }) => {
-        const code = new URL(request.url).searchParams.get('code') ?? ''
-        return handle(request, params.token, code, 'get')
+        const q = new URL(request.url).searchParams
+        return handle(request, params.token, q.get('code') ?? '', 'get', q.get('via') === 'link' ? 'link' : undefined)
       },
     },
   },

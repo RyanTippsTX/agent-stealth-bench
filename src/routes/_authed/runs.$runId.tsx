@@ -8,6 +8,7 @@ import { RunPrompt } from '~/components/RunPrompt'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { timeAgo } from '~/lib/time'
+import { COMPLETION_PATH_LABEL, STALE_AFTER_MS, isLive } from '~/lib/run-progress'
 
 export const Route = createFileRoute('/_authed/runs/$runId')({
   loader: ({ params }) => getRunDetail({ data: { runId: params.runId } }),
@@ -23,11 +24,13 @@ function RunDetail() {
   const byId = new Map(analysis.signals.map((s) => [s.id, s]))
   const page = (events.find((e) => e.kind === 'server_request')?.data ?? null) as ServerRequestData | null
 
+  const progress = analysis.progress
+  const live = isLive(progress.state, run.created_at)
   useEffect(() => {
-    if (run.status === 'completed') return
+    if (!live) return
     const id = setInterval(() => document.visibilityState === 'visible' && router.invalidate(), 5000)
     return () => clearInterval(id)
-  }, [run.status, router])
+  }, [live, router])
 
   return (
     <div className="min-h-screen">
@@ -39,12 +42,26 @@ function RunDetail() {
             <div>
               <h1 className="font-display text-3xl font-semibold tracking-tight">{subject.name}</h1>
               <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-ink-400">
-                <RunStatusBadge status={run.status} />
+                <RunStatusBadge state={progress.state} />
                 <span>created {timeAgo(run.created_at)}</span>
                 {run.started_at && <span>· first visit {timeAgo(run.started_at)}</span>}
                 {run.completed_at && <span>· completed {timeAgo(run.completed_at)}</span>}
                 <span>· {events.length} events</span>
               </div>
+              <dl className="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+                <dt className="text-ink-500">Reached</dt>
+                <dd className="text-ink-200" data-run-reached>{progress.reached}</dd>
+                <dt className="text-ink-500">Completion path</dt>
+                <dd className="text-ink-200" data-completion-path={progress.completionPath ?? 'none'}>
+                  {progress.completionPath
+                    ? COMPLETION_PATH_LABEL[progress.completionPath]
+                    : progress.state === 'not_completed'
+                      ? `None: no submission within ${STALE_AFTER_MS / 60000} min of the last request (last activity ${timeAgo(progress.lastActivityAt)})`
+                      : progress.state === 'in_progress'
+                        ? `None yet (marked not completed ${STALE_AFTER_MS / 60000} min after the last request)`
+                        : 'None yet'}
+                </dd>
+              </dl>
               {siblings.length > 1 && (
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {siblings.map((s, i) => (

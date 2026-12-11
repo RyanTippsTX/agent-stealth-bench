@@ -1,5 +1,5 @@
 import type { SignalStatus } from '~/lib/signals'
-import type { RunStatus } from '~/lib/types'
+import { RUN_STATE_LABEL, type RunState } from '~/lib/run-progress'
 
 export const STATUS_STYLE: Record<SignalStatus, { bg: string; text: string; dot: string; label: string; glyph: string }> = {
   pass: { bg: 'bg-pass/15', text: 'text-pass', dot: 'bg-pass', label: 'Pass', glyph: '✓' },
@@ -19,13 +19,18 @@ export function StatusPill({ status }: { status: SignalStatus }) {
   )
 }
 
-export function RunStatusBadge({ status }: { status: RunStatus }) {
-  const map: Record<RunStatus, string> = {
-    pending: 'bg-ink-800 text-ink-300',
-    started: 'bg-warn/15 text-warn',
+export function RunStatusBadge({ state, title }: { state: RunState; title?: string }) {
+  const map: Record<RunState, string> = {
+    waiting: 'bg-ink-800 text-ink-300',
+    in_progress: 'bg-warn/15 text-warn',
+    not_completed: 'bg-fail/15 text-fail',
     completed: 'bg-pass/15 text-pass',
   }
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${map[status]}`}>{status}</span>
+  return (
+    <span data-run-state={state} title={title} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${map[state]}`}>
+      {RUN_STATE_LABEL[state]}
+    </span>
+  )
 }
 
 export function RiskBadge({ score, label, size = 'sm' }: { score: number | null; label: string; size?: 'sm' | 'lg' }) {
