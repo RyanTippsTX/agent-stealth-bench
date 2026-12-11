@@ -120,7 +120,7 @@ function RunDetail() {
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} />
           <div className="card p-5">
             <h2 className="font-display font-semibold mb-3">Run link & prompt</h2>
