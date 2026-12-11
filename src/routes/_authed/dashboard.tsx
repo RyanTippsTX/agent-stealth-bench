@@ -76,7 +76,7 @@ function Dashboard() {
         {data.subjects.length === 0 ? (
           <div className="card p-10 text-center">
             <p className="font-display text-xl">No subjects yet</p>
-            <p className="mt-2 text-ink-400">Tip: start with a control — add <em>Human (me) + My everyday browser</em> and complete the run yourself, then compare agents against it.</p>
+            <p className="mt-2 text-ink-400">Tip: start with a control — add <em>Human · Own browser</em> and complete the run yourself, then compare agents against it.</p>
           </div>
         ) : (
           <section className="space-y-3">
