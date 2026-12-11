@@ -177,7 +177,7 @@ function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
   const [open, setOpen] = useState(false)
   const status = result?.status ?? 'na'
   return (
-    <li id={`sig-${id}`} className="px-5 py-3">
+    <li id={`sig-${id}`} data-signal={id} data-status={status} className="px-5 py-3">
       <button className="flex w-full items-start gap-3 text-left" onClick={() => setOpen((o) => !o)}>
         <div className="w-28 shrink-0 pt-0.5"><StatusPill status={status} /></div>
         <div className="min-w-0 flex-1">
