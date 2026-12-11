@@ -35,7 +35,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Mouse moves before clicking',
     category: 'behavior',
     weight: 4,
-    how: 'A human hand moves the pointer toward a button before clicking it, producing dozens of mousemove events. Automation often "teleports": a click lands with no movement before it.',
+    how: 'A human hand moves the pointer toward a button before clicking it, producing dozens of mousemove events. Automation often "teleports": the click lands with zero or a single mousemove right at the target.',
     evade: 'Move the cursor along a path to the target before clicking (Playwright\'s mouse.move with steps, ghost-cursor, humanize libraries).',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -43,10 +43,11 @@ export const behaviorSignals: SignalDef[] = [
       const clicks = b.clicks.filter((c) => c.pointerType !== 'touch')
       if (!b.clicks.length) return na('No clicks recorded.')
       if (!clicks.length) return { status: 'pass', summary: 'Touch input (no cursor expected).' }
-      const teleports = clicks.filter((c) => c.movesBefore === 0)
+      // Automation APIs that "move" the mouse usually emit a single mousemove at the target; a hand emits many.
+      const teleports = clicks.filter((c) => c.movesBefore < 3)
       if (b.mouse.moves === 0) return { status: 'fail', summary: `${clicks.length} click(s), zero mouse movement on the whole page.` }
-      if (teleports.length === clicks.length) return { status: 'fail', summary: 'Every click arrived with no mouse movement right before it.' }
-      if (teleports.length) return { status: 'warn', summary: `${teleports.length}/${clicks.length} clicks had no preceding movement.` }
+      if (teleports.length === clicks.length) return { status: 'fail', summary: `Every click arrived with (almost) no mouse movement before it (${clicks.map((c) => c.movesBefore).join(', ')} moves in the prior second).` }
+      if (teleports.length) return { status: 'warn', summary: `${teleports.length}/${clicks.length} clicks had (almost) no preceding movement.` }
       return { status: 'pass', summary: `${b.mouse.moves} mouse moves; every click had an approach path.` }
     },
   },

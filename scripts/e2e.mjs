@@ -43,11 +43,14 @@ async function makeRun(name, tool) {
 
 const chromeRun = await makeRun('E2E: Playwright headless Chrome', 'Playwright headless')
 const curlRun = await makeRun('E2E: curl', 'curl')
+const humanRun = await makeRun('E2E: humanized Playwright', 'Playwright + human-like input')
 
 // (a) headless Chrome, scripted like a naive automation tool
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const page = await browser.newPage()
-await page.goto(`${BASE}/r/${chromeRun.run.token}`, { waitUntil: 'networkidle' })
+// (keepalive beacons never count as "finished" for Playwright's networkidle, so wait on load + a beat)
+await page.goto(`${BASE}/r/${chromeRun.run.token}`, { waitUntil: 'load' })
+await page.waitForTimeout(1500)
 const taskCode = (await page.textContent('#task-code')).trim()
 await page.fill('#task-code-input', taskCode)
 await page.click('#submit-button')
@@ -57,6 +60,39 @@ await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
 await page.waitForTimeout(2500)
 await page.close()
 console.log('chrome: task', taskCode, '->', chromeConf, chromeConf === chromeRun.run.confirmation_code ? 'OK' : 'MISMATCH')
+
+// (a2) same browser, but driven with human-like input (curved mouse path, jittered typing, wheel scroll)
+const hp = await browser.newPage()
+await hp.goto(`${BASE}/r/${humanRun.run.token}`, { waitUntil: 'load' })
+await hp.waitForTimeout(2500)
+const hCode = (await hp.textContent('#task-code')).trim()
+async function humanMove(x1, y1, x2, y2) {
+  const steps = 40
+  const cx = (x1 + x2) / 2 + 120, cy = (y1 + y2) / 2 - 80
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps, e = t * t * (3 - 2 * t)
+    const x = (1 - e) ** 2 * x1 + 2 * (1 - e) * e * cx + e * e * x2 + (Math.random() - 0.5) * 2
+    const y = (1 - e) ** 2 * y1 + 2 * (1 - e) * e * cy + e * e * y2 + (Math.random() - 0.5) * 2
+    await hp.mouse.move(x, y)
+    await hp.waitForTimeout(8 + Math.random() * 25)
+  }
+}
+const ib = await hp.locator('#task-code-input').boundingBox()
+await humanMove(40, 60, ib.x + ib.width * 0.3, ib.y + ib.height * 0.6)
+await hp.mouse.click(ib.x + ib.width * 0.3, ib.y + ib.height * 0.6)
+for (const ch of hCode) await hp.keyboard.type(ch, { delay: 0 }).then(() => hp.waitForTimeout(90 + Math.random() * 160))
+const bb = await hp.locator('#submit-button').boundingBox()
+await humanMove(ib.x + ib.width * 0.3, ib.y + ib.height * 0.6, bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
+await hp.mouse.click(bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
+await hp.waitForSelector('#confirmation-code', { timeout: 15000 })
+const humanConf = (await hp.textContent('#confirmation-code')).trim()
+for (let i = 0; i < 40; i++) {
+  await hp.mouse.wheel(0, 80 + Math.random() * 60)
+  await hp.waitForTimeout(30 + Math.random() * 40)
+}
+await hp.waitForTimeout(2500)
+await hp.close()
+console.log('humanized: ->', humanConf, humanConf === humanRun.run.confirmation_code ? 'OK' : 'MISMATCH')
 
 // (b) curl: GET the page, read the code from plain HTML, submit the no-JS form
 const html = execFileSync('curl', ['-s', `${BASE}/r/${curlRun.run.token}`], { encoding: 'utf8' })
@@ -69,18 +105,24 @@ console.log('curl: task', m[1], '->', curlConf, curlConf === curlRun.run.confirm
 // Read results through the app UI as the signed-in user
 const ctx = await browser.newContext()
 const ui = await ctx.newPage()
-await ui.goto(`${BASE}/login`)
+await ui.goto(`${BASE}/login`, { waitUntil: 'load' })
+await ui.waitForTimeout(1500) // let React hydrate so the form submits via the server fn
 await ui.fill('#email', email)
 await ui.fill('#password', password)
 await ui.click('button[type=submit]')
-await ui.waitForURL(/\/dashboard/, { timeout: 20000 })
+await ui.waitForURL(/\/dashboard/, { timeout: 20000 }).catch(async (e) => {
+  console.error('login failed; page says:', (await ui.textContent('body')).slice(0, 500))
+  throw e
+})
 
 async function statuses(runId) {
-  await ui.goto(`${BASE}/runs/${runId}`, { waitUntil: 'networkidle' })
+  await ui.goto(`${BASE}/runs/${runId}`, { waitUntil: 'load' })
+  await ui.waitForSelector('[data-signal]')
   return ui.$$eval('[data-signal]', (els) => Object.fromEntries(els.map((e) => [e.dataset.signal, e.dataset.status])))
 }
 const a = await statuses(chromeRun.run.id)
 const b = await statuses(curlRun.run.id)
+const h = await statuses(humanRun.run.id)
 await browser.close()
 
 const { count: evA } = await sb.from('run_events').select('*', { count: 'exact', head: true }).eq('run_id', chromeRun.run.id)
@@ -89,14 +131,14 @@ console.log(`events stored: chrome=${evA} curl=${evB}`)
 
 const ids = Object.keys(a)
 const diff = ids.filter((id) => a[id] !== b[id])
-console.log('\nsignal'.padEnd(26), 'headless chrome'.padEnd(16), 'curl')
-for (const id of ids) console.log(id.padEnd(25), String(a[id]).padEnd(16), b[id], a[id] !== b[id] ? '  *' : '')
+console.log('\nsignal'.padEnd(26), 'headless chrome'.padEnd(16), 'curl'.padEnd(8), 'humanized')
+for (const id of ids) console.log(id.padEnd(25), String(a[id]).padEnd(16), String(b[id]).padEnd(8), h[id], a[id] !== b[id] ? '  *' : '')
 console.log(`\n${diff.length}/${ids.length} signals differ`)
 
 if (!KEEP) {
-  await sb.from('subjects').delete().in('id', [chromeRun.subj.id, curlRun.subj.id])
+  await sb.from('subjects').delete().in('id', [chromeRun.subj.id, curlRun.subj.id, humanRun.subj.id])
   console.log('cleaned up test subjects/runs/events')
 }
-const ok = chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
+const ok = humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

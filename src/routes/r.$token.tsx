@@ -25,6 +25,9 @@ function post(url: string, body: unknown, beacon = false) {
     .catch(() => undefined)
 }
 
+// One-shot events are sent once per page load, even if effects re-run (React StrictMode in dev).
+const sentOnce = new Set<string>()
+
 function RunPage() {
   const { token, taskCode } = Route.useLoaderData()
   const [code, setCode] = useState('')
@@ -35,8 +38,10 @@ function RunPage() {
   const evUrl = `/api/ev/${token}`
 
   useEffect(() => {
+    const first = !sentOnce.has(evUrl)
+    sentOnce.add(evUrl)
     // 1. JS executes at all
-    post(evUrl, { kind: 'js_beacon', data: { href: location.href, referrer: document.referrer, t: Math.round(performance.now()) } })
+    if (first) post(evUrl, { kind: 'js_beacon', data: { href: location.href, referrer: document.referrer, t: Math.round(performance.now()) } })
     // 2. behavior
     const rec = createBehaviorRecorder({ footer: footerRef.current, taskInput: inputRef.current })
     recorderRef.current = rec
@@ -52,7 +57,7 @@ function RunPage() {
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', onPageHide)
     // 3. environment fingerprint
-    collectFingerprint()
+    if (first) collectFingerprint()
       .then((fp) => post(evUrl, { kind: 'fingerprint', data: fp }))
       .catch((e) => post(evUrl, { kind: 'client_error', data: { where: 'fingerprint', message: String(e?.message ?? e) } }))
     return () => {

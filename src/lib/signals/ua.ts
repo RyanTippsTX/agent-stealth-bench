@@ -3,7 +3,8 @@ export const BOT_UA_KEYWORDS = [
   'Claude-User', 'ClaudeBot', 'Claude-Web', 'Claude-SearchBot', 'anthropic-ai', 'PerplexityBot', 'Perplexity-User',
   'Google-Extended', 'Google-CloudVertexBot', 'GoogleOther', 'Gemini', 'Grok', 'xAI', 'Bytespider', 'Amazonbot',
   'Applebot', 'meta-externalagent', 'cohere-ai', 'MistralAI', 'DuckAssistBot', 'YouBot', 'Diffbot', 'CCBot',
-  'HeadlessChrome', 'Headless', 'PhantomJS', 'Selenium', 'Puppeteer', 'Playwright', 'python-requests',
+  // (HeadlessChrome is checked separately by the ua_headless signal)
+  'PhantomJS', 'Selenium', 'Puppeteer', 'Playwright', 'python-requests',
   'python-urllib', 'python-httpx', 'aiohttp', 'httpx', 'curl', 'wget', 'node-fetch', 'undici', 'axios',
   'Go-http-client', 'okhttp', 'Java/', 'Apache-HttpClient', 'libwww', 'lwp-trivial', 'Scrapy', 'HTTPie',
   'Firecrawl', 'Jina', 'got (', 'Deno/', 'Bun/', 'reqwest', 'Dart/', 'Ruby', 'PostmanRuntime', 'insomnia',
