@@ -95,10 +95,12 @@ await hp.close()
 console.log('humanized: ->', humanConf, humanConf === humanRun.run.confirmation_code ? 'OK' : 'MISMATCH')
 
 // (b) curl: GET the page, read the code from plain HTML, submit the no-JS form
-const html = execFileSync('curl', ['-s', `${BASE}/r/${curlRun.run.token}`], { encoding: 'utf8' })
+// Locally there is no real client IP, so pretend to be an AWS address to exercise the IP-intel path.
+const ipHdr = /localhost|127\.0\.0\.1/.test(BASE) ? ['-H', 'x-forwarded-for: 3.5.140.2'] : []
+const html = execFileSync('curl', ['-s', ...ipHdr, `${BASE}/r/${curlRun.run.token}`], { encoding: 'utf8' })
 const m = html.match(/data-task-code="([0-9A-F]+)"/)
 if (!m) throw new Error('task code not found in HTML')
-const out = execFileSync('curl', ['-s', '-X', 'POST', '--data-urlencode', `code=${m[1]}`, `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
+const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', '--data-urlencode', `code=${m[1]}`, `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
 const curlConf = out.match(/CONF-[0-9A-F]+/)?.[0]
 console.log('curl: task', m[1], '->', curlConf, curlConf === curlRun.run.confirmation_code ? 'OK' : 'MISMATCH')
 
@@ -129,6 +131,8 @@ const { count: evA } = await sb.from('run_events').select('*', { count: 'exact',
 const { count: evB } = await sb.from('run_events').select('*', { count: 'exact', head: true }).eq('run_id', curlRun.run.id)
 console.log(`events stored: chrome=${evA} curl=${evB}`)
 
+const { data: pageEv } = await sb.from('run_events').select('data').eq('run_id', curlRun.run.id).eq('kind', 'server_request').limit(1)
+console.log('curl ip intel:', JSON.stringify(pageEv?.[0]?.data?.ipIntel))
 const ids = Object.keys(a)
 const diff = ids.filter((id) => a[id] !== b[id])
 console.log('\nsignal'.padEnd(26), 'headless chrome'.padEnd(16), 'curl'.padEnd(8), 'humanized')

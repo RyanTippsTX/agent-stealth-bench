@@ -38,9 +38,68 @@ function isPrivateIp(ip: string) {
   )
 }
 
-// ---- IP intelligence (ipapi.is, free tier, no key). Cached per server instance. ----
+// ---- IP intelligence (free, no key). Cached per server instance. ----
+// Primary: ip-api.com (hosting / proxy / mobile flags; free tier is HTTP-only, 45 req/min).
+// Fallback: ipapi.is anonymous tier (no flags since 2026-09, so hosting is inferred from ASN/company/hostname).
 const ipCache = new Map<string, { at: number; value: IpIntel }>()
 const IP_TTL_MS = 6 * 60 * 60 * 1000
+
+const HOSTING_RE =
+  /amazon|aws|google|microsoft|azure|digitalocean|hetzner|ovh|linode|akamai|cloudflare|oracle|alibaba|tencent|vultr|choopa|scaleway|leaseweb|contabo|m247|datacamp|hostinger|fly\.io|render|vercel|netlify|fastly|zscaler|cdn77|kamatera|hostwinds|ionos|godaddy|colocrossing|psychz|quadranet|serverius|hivelocity|equinix|rackspace|ubiquity|packet|latitude|gcore|g-core|hosting|datacenter|data center|server|cloud|vps|compute|colo/i
+const VPN_RE = /mullvad|nordvpn|proton|private internet access|expressvpn|surfshark|ipvanish|cyberghost|windscribe|hide\.me|purevpn|tunnelbear|\bvpn\b/i
+const asnNum = (s: string | undefined) => {
+  const m = s?.match(/AS(\d+)/)
+  return m ? Number(m[1]) : undefined
+}
+
+async function fromIpApiCom(ip: string): Promise<IpIntel> {
+  const fields = 'status,message,country,countryCode,city,timezone,isp,org,as,asname,mobile,proxy,hosting'
+  const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=${fields}`, { signal: AbortSignal.timeout(2000) })
+  if (!res.ok) throw new Error(`ip-api.com HTTP ${res.status}`)
+  const j: any = await res.json()
+  if (j.status !== 'success') throw new Error(`ip-api.com: ${j.message ?? 'failed'}`)
+  const label = `${j.isp ?? ''} ${j.org ?? ''} ${j.as ?? ''}`
+  return {
+    ok: true,
+    provider: 'ip-api.com',
+    isDatacenter: !!j.hosting,
+    isProxy: !!j.proxy,
+    isVpn: VPN_RE.test(label),
+    isMobile: !!j.mobile,
+    asn: asnNum(j.as),
+    asnOrg: j.asname ?? j.as,
+    company: j.org || j.isp,
+    country: j.country,
+    countryCode: j.countryCode,
+    city: j.city,
+    timezone: j.timezone,
+  }
+}
+
+async function fromIpapiIs(ip: string): Promise<IpIntel> {
+  const res = await fetch(`https://api.ipapi.is/?q=${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(2500) })
+  if (!res.ok) throw new Error(`ipapi.is HTTP ${res.status}`)
+  const j: any = await res.json()
+  if (j.error) throw new Error(String(j.error).slice(0, 120))
+  const asnStr = typeof j.asn === 'string' ? j.asn : j.asn?.org
+  const label = `${typeof j.company === 'string' ? j.company : j.company?.name ?? ''} ${asnStr ?? ''} ${j.hostname ?? ''}`
+  const residentialHost = /\b(res|dsl|cable|fios|dhcp|dyn|pool|broadband|ftth|home)\b|comcast|spectrum|verizon|att\.net|cox\.net/i.test(j.hostname ?? '')
+  return {
+    ok: true,
+    provider: 'ipapi.is (anonymous tier, hosting inferred from ASN)',
+    isDatacenter: typeof j.is_datacenter === 'boolean' ? j.is_datacenter : !residentialHost && HOSTING_RE.test(label),
+    isVpn: typeof j.is_vpn === 'boolean' ? j.is_vpn : VPN_RE.test(label),
+    isProxy: !!j.is_proxy,
+    isTor: !!j.is_tor,
+    isAbuser: !!j.is_abuser,
+    asn: typeof j.asn === 'object' ? j.asn?.asn : asnNum(asnStr),
+    asnOrg: asnStr,
+    company: typeof j.company === 'string' ? j.company : j.company?.name,
+    country: j.country ?? j.location?.country,
+    city: j.city ?? j.location?.city,
+    timezone: j.timezone ?? j.location?.timezone,
+  }
+}
 
 export async function lookupIp(ip: string | null): Promise<IpIntel | null> {
   if (!ip || isPrivateIp(ip)) return null
@@ -48,39 +107,16 @@ export async function lookupIp(ip: string | null): Promise<IpIntel | null> {
   if (hit && Date.now() - hit.at < IP_TTL_MS) return hit.value
   let value: IpIntel
   try {
-    const res = await fetch(`https://api.ipapi.is/?q=${encodeURIComponent(ip)}`, {
-      signal: AbortSignal.timeout(2500),
-      headers: { accept: 'application/json' },
-    })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const j: any = await res.json()
-    if (j.error) throw new Error(String(j.error).slice(0, 120))
-    value = {
-      ok: true,
-      provider: 'ipapi.is',
-      isDatacenter: !!j.is_datacenter,
-      isVpn: !!j.is_vpn,
-      isProxy: !!j.is_proxy,
-      isTor: !!j.is_tor,
-      isAbuser: !!j.is_abuser,
-      isMobile: !!j.is_mobile,
-      isCrawler: j.is_crawler || false,
-      asn: j.asn?.asn,
-      asnOrg: j.asn?.org,
-      asnType: j.asn?.type,
-      company: j.company?.name,
-      companyType: j.company?.type,
-      datacenter: j.datacenter?.datacenter,
-      country: j.location?.country,
-      countryCode: j.location?.country_code,
-      city: j.location?.city,
-      timezone: j.location?.timezone,
+    value = await fromIpApiCom(ip)
+  } catch (e1) {
+    try {
+      value = await fromIpapiIs(ip)
+    } catch (e2) {
+      value = { ok: false, provider: 'ip-api.com + ipapi.is', error: `${(e1 as Error).message}; ${(e2 as Error).message}` }
+      // cache failures briefly so a rate limit doesn't hammer the APIs
+      ipCache.set(ip, { at: Date.now() - IP_TTL_MS + 60_000, value })
+      return value
     }
-  } catch (e) {
-    value = { ok: false, provider: 'ipapi.is', error: (e as Error).message }
-    // cache failures briefly so a rate limit doesn't hammer the API
-    ipCache.set(ip, { at: Date.now() - IP_TTL_MS + 60_000, value })
-    return value
   }
   if (ipCache.size > 2000) ipCache.clear()
   ipCache.set(ip, { at: Date.now(), value })
