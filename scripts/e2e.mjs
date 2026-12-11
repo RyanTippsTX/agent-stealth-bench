@@ -186,7 +186,14 @@ async function signalPopover() {
   const escCloses = (await ui.locator('dialog[open]').count()) === 0
   const focusBack = await ui.evaluate(() => document.activeElement?.getAttribute('data-signal-header'))
 
+  const subjCol = () => ui.locator('[data-matrix-subject-col]').evaluate((el) => ({ pos: getComputedStyle(el).position, w: Math.round(el.getBoundingClientRect().width) }))
+  const colDesktop = await subjCol()
+
   await ui.setViewportSize({ width: 390, height: 844 })
+  await ui.waitForTimeout(200)
+  // Phone: the subject column scrolls away with the table (not sticky) and leaves room for signal columns.
+  const colPhone = await subjCol()
+  const colOk = colDesktop.pos === 'sticky' && colPhone.pos !== 'sticky' && colPhone.w <= 200
   await ui.click('[data-signal-header=js_executes]')
   await dlg.waitFor({ timeout: 5000 })
   const box = await dlg.boundingBox()
@@ -204,9 +211,9 @@ async function signalPopover() {
     const r = el.getBoundingClientRect()
     return r.top >= 0 && r.top < window.innerHeight
   })
-  const res = { title, href, escCloses, focusBack, fitsPhone, backdropCloses, inView }
+  const res = { title, href, escCloses, focusBack, fitsPhone, backdropCloses, inView, colDesktop, colPhone }
   console.log('signal popover:', JSON.stringify(res))
-  return title === 'navigator.webdriver' && href === '/signals#signal-webdriver' && escCloses && focusBack === 'webdriver' && fitsPhone && backdropCloses && inView
+  return title === 'navigator.webdriver' && href === '/signals#signal-webdriver' && escCloses && focusBack === 'webdriver' && fitsPhone && backdropCloses && inView && colOk
 }
 const popoverOk = await signalPopover()
 await browser.close()

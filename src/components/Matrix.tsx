@@ -42,8 +42,8 @@ export function Matrix({
         <table className="border-separate border-spacing-0 text-sm">
           <thead>
             <tr>
-              <th className="sticky left-0 z-20 bg-ink-900 border-b border-ink-700 min-w-[300px]" rowSpan={2}>
-                <div className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-ink-400">Subject · run</div>
+              <th data-matrix-subject-col className="w-44 min-w-44 bg-ink-900 border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[300px]" rowSpan={2}>
+                <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Subject · run</div>
               </th>
               <th className="border-b border-l border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400" rowSpan={2}>
                 Risk
@@ -83,7 +83,7 @@ export function Matrix({
               const byId = new Map(run?.analysis.signals.map((s) => [s.id, s]) ?? [])
               return (
                 <tr key={subj.id} className="group">
-                  <td className="sticky left-0 z-10 bg-ink-900 group-hover:bg-ink-850 border-b border-ink-800 px-4 py-3 align-top">
+                  <td className="w-44 max-w-44 bg-ink-900 group-hover:bg-ink-850 border-b border-ink-800 px-3 py-3 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4">
                     <div className="font-medium leading-snug">{subj.name}</div>
                     {subj.notes && <div className="text-xs text-ink-500 line-clamp-1" title={subj.notes}>{subj.notes}</div>}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -91,7 +91,7 @@ export function Matrix({
                         <>
                           <select
                             aria-label="Pick run"
-                            className="rounded-md border border-ink-700 bg-ink-950 px-1.5 py-1 text-xs text-ink-200"
+                            className="max-w-full rounded-md border border-ink-700 bg-ink-950 px-1.5 py-1 text-xs text-ink-200"
                             value={run.id}
                             onChange={(e) => onSelectRun(subj.id, e.target.value)}
                           >
