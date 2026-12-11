@@ -1,0 +1,69 @@
+@import 'tailwindcss' source('../');
+
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Space Grotesk', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-ink-950: #07090c;
+  --color-ink-900: #0c1016;
+  --color-ink-850: #10151d;
+  --color-ink-800: #151b25;
+  --color-ink-700: #1f2834;
+  --color-ink-600: #2c3746;
+  --color-ink-500: #475467;
+  --color-ink-400: #6b7a90;
+  --color-ink-300: #98a4b5;
+  --color-ink-200: #c5cdd8;
+  --color-ink-100: #e6eaf0;
+
+  --color-signal: #5eead4;
+  --color-pass: #34d399;
+  --color-warn: #fbbf24;
+  --color-fail: #f87171;
+  --color-info: #93c5fd;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  html,
+  body {
+    @apply bg-ink-950 text-ink-100 font-sans antialiased;
+  }
+  * {
+    @apply border-ink-700;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--color-signal) 35%, transparent);
+  }
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer;
+}
+@utility btn-primary {
+  @apply btn bg-signal text-ink-950 hover:bg-teal-200;
+}
+@utility btn-ghost {
+  @apply btn border border-ink-600 text-ink-100 hover:bg-ink-800;
+}
+@utility btn-danger {
+  @apply btn text-ink-300 hover:text-fail hover:bg-ink-800;
+}
+@utility input {
+  @apply w-full rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-ink-100 placeholder:text-ink-500 focus:border-signal focus:outline-none focus:ring-2 focus:ring-signal/20;
+}
+@utility card {
+  @apply rounded-2xl border border-ink-700 bg-ink-900/70;
+}
+@utility label {
+  @apply block text-xs font-medium uppercase tracking-wider text-ink-400 mb-1.5;
+}
+@utility grid-bg {
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--color-ink-700) 40%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--color-ink-700) 40%, transparent) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
