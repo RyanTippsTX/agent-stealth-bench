@@ -765,7 +765,7 @@ function RawData({ page, beacon, fingerprint }: { page: ServerRequestData; beaco
       <h2 className="font-display text-xl font-semibold">The raw data</h2>
       <p className="mt-1 text-sm leading-relaxed text-ink-400">
         Nothing on this page is saved. The server captured your request only to send it back to this page, and looked your IP up in a
-        public IP-reputation service (ip-api.com, falling back to ipapi.is) to classify the network. Everything else was measured and
+        public IP-reputation service (ipapi.is, falling back to ip-api.com) to classify the network. Everything else was measured and
         scored in your browser.
       </p>
       <dl className="mt-4 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">

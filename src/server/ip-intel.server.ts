@@ -8,8 +8,9 @@
  *
  * The Supabase layer stores the provider's raw JSON, not our parsed IpIntel, so a parser change
  * applies to cached rows too:
- *   - ip-api.com: the raw response as-is (it carries `status: 'success'`).
- *   - ipapi.is fallback: tagged as `{ source: 'ipapi.is', raw }`.
+ *   - ipapi.is (primary): tagged as `{ source: 'ipapi.is', raw }`.
+ *   - ip-api.com (fallback): the raw response as-is (it carries `status: 'success'`).
+ * Rows written before ipapi.is became primary read back the same way.
  * Failed lookups are never written. Any cache read/write problem logs a warning and falls back to
  * the live lookup, so the pages never break because of the cache.
  */
@@ -30,8 +31,10 @@ export function isPrivateIp(ip: string) {
   )
 }
 
-// Primary: ip-api.com (hosting / proxy / mobile flags; free tier is HTTP-only, 45 req/min).
-// Fallback: ipapi.is anonymous tier (no flags since 2026-09, so hosting is inferred from ASN/company/hostname).
+// Primary: ipapi.is over HTTPS. Anonymous by default (no flags since 2026-09, so hosting is inferred from
+//   ASN/company/hostname); if the optional server-only IPAPI_IS_KEY is set it is sent as a Bearer token.
+// Fallback: ip-api.com (hosting / proxy / mobile flags; free tier is HTTP-only, 45 req/min), used when
+//   ipapi.is fails for any reason, including 429.
 const memCache = new Map<string, { at: number; value: IpIntel }>()
 const MEM_TTL_MS = 6 * 60 * 60 * 1000
 const CACHE_RPC_TIMEOUT_MS = 1500
@@ -75,9 +78,11 @@ export function parseIpapiIs(j: any): IpIntel {
   const asnStr = typeof j.asn === 'string' ? j.asn : j.asn?.org
   const label = `${typeof j.company === 'string' ? j.company : j.company?.name ?? ''} ${asnStr ?? ''} ${j.hostname ?? ''}`
   const residentialHost = /\b(res|dsl|cable|fios|dhcp|dyn|pool|broadband|ftth|home)\b|comcast|spectrum|verizon|att\.net|cox\.net/i.test(j.hostname ?? '')
+  // Keyed responses carry real is_datacenter / is_vpn flags; anonymous ones don't, so we infer.
+  const flagged = typeof j.is_datacenter === 'boolean'
   return {
     ok: true,
-    provider: 'ipapi.is (anonymous tier, hosting inferred from ASN)',
+    provider: flagged ? 'ipapi.is' : 'ipapi.is (anonymous tier, hosting inferred from ASN)',
     isDatacenter: typeof j.is_datacenter === 'boolean' ? j.is_datacenter : !residentialHost && HOSTING_RE.test(label),
     isVpn: typeof j.is_vpn === 'boolean' ? j.is_vpn : VPN_RE.test(label),
     isProxy: !!j.is_proxy,
@@ -111,7 +116,11 @@ async function fromIpApiCom(ip: string): Promise<ProviderResult> {
 }
 
 async function fromIpapiIs(ip: string): Promise<ProviderResult> {
-  const res = await fetch(`https://api.ipapi.is/?q=${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(2500) })
+  const key = process.env.IPAPI_IS_KEY
+  const res = await fetch(`https://api.ipapi.is/?q=${encodeURIComponent(ip)}`, {
+    headers: key ? { authorization: `Bearer ${key}` } : undefined,
+    signal: AbortSignal.timeout(2500),
+  })
   if (!res.ok) throw new Error(`ipapi.is HTTP ${res.status}`)
   const j: any = await res.json()
   if (!j || typeof j !== 'object') throw new Error('ipapi.is: empty response')
@@ -170,12 +179,12 @@ export async function lookupIp(ip: string | null): Promise<IpIntel | null> {
 
   let result: ProviderResult
   try {
-    result = await fromIpApiCom(ip)
+    result = await fromIpapiIs(ip)
   } catch (e1) {
     try {
-      result = await fromIpapiIs(ip)
+      result = await fromIpApiCom(ip)
     } catch (e2) {
-      const value: IpIntel = { ok: false, provider: 'ip-api.com + ipapi.is', error: `${errMsg(e1)}; ${errMsg(e2)}` }
+      const value: IpIntel = { ok: false, provider: 'ipapi.is + ip-api.com', error: `${errMsg(e1)}; ${errMsg(e2)}` }
       // Remember failures in memory for a minute so a rate limit doesn't hammer the APIs. Never in Supabase.
       remember(value, Date.now() - MEM_TTL_MS + 60_000)
       return value
