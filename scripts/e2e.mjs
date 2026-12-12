@@ -306,6 +306,31 @@ async function matrixCells() {
   )
 }
 const cellsOk = await matrixCells()
+
+// Info results use the same circled-"i" icon everywhere: matrix cells + legend, the explainer, /signals.
+async function infoIcon() {
+  await ui.setViewportSize({ width: 1280, height: 900 })
+  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
+  await ui.waitForTimeout(1500)
+  const svgInfo = (sel) => ui.$$eval(sel, (els) => els.map((e) => e.tagName.toLowerCase()))
+  const matrix = await svgInfo('[data-matrix] [data-status-glyph=info]')
+  const all = await svgInfo('main [data-status-glyph=info]') // legend + matrix
+  await ui.locator('[data-matrix] [data-signal-cell=fp_canvas]').first().click() // informational signal
+  await ui.locator('dialog[open]').waitFor({ timeout: 5000 })
+  const dialog = await svgInfo('dialog[open] [data-outcome=info] [data-status-glyph=info]')
+  await ui.keyboard.press('Escape')
+  await ui.goto(`${BASE}/signals`, { waitUntil: 'load' })
+  const infoRows = await ui.locator('[data-outcome=info]').count()
+  const signalsPage = await svgInfo('[data-outcome=info] [data-status-glyph=info]')
+  const res = { matrix: matrix.length, legendAndMatrix: all.length, dialog, infoRows, signalsPage: signalsPage.length }
+  console.log('info icon:', JSON.stringify(res))
+  const svgOnly = (a) => a.every((t) => t === 'svg')
+  return (
+    matrix.length > 0 && svgOnly(matrix) && all.length > matrix.length && svgOnly(all) &&
+    dialog.length === 1 && dialog[0] === 'svg' && infoRows > 0 && signalsPage.length === infoRows && svgOnly(signalsPage)
+  )
+}
+const infoOk = await infoIcon()
 console.log('console errors:', consoleErrors.length ? consoleErrors : 'none')
 await browser.close()
 
@@ -325,6 +350,6 @@ if (!KEEP) {
   await sb.from('subjects').delete().in('id', [chromeRun.subj.id, curlRun.subj.id, humanRun.subj.id, linkRun.subj.id, abandonRun.subj.id])
   console.log('cleaned up test subjects/runs/events')
 }
-const ok = popoverOk && cellsOk && consoleErrors.length === 0 && metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

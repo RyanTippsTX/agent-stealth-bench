@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
-import { CATEGORY_META, STATUS_MEANING, type EvaluatedSignal, type SignalDef } from '~/lib/signals'
-import { STATUS_STYLE, StatusPill } from './Status'
+import { CATEGORY_META, STATUS_MEANING, type EvaluatedSignal, type SignalDef, type SignalStatus } from '~/lib/signals'
+import { STATUS_STYLE, StatusGlyph, StatusPill } from './Status'
 
 /** One matrix cell's outcome, shown above the explanation when the dialog is opened from a cell. */
 export interface ObservedSignal {
@@ -56,13 +56,26 @@ function Observed({ observed, signalId }: { observed: ObservedSignal; signalId: 
 /** Anchor id of a signal's card on /signals (used by "See all signals" links). */
 export const signalAnchor = (id: string) => `signal-${id}`
 
+function OutcomeRow({ k, text }: { k: SignalStatus; text: string }) {
+  return (
+    <li className="flex items-start gap-2 text-ink-300 leading-relaxed" data-outcome={k}>
+      <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold ${STATUS_STYLE[k].bg} ${STATUS_STYLE[k].text}`} aria-hidden>
+        <StatusGlyph status={k} />
+      </span>
+      <span>
+        <span className={`font-medium ${STATUS_STYLE[k].text}`}>{STATUS_STYLE[k].label}: </span>
+        {text}
+      </span>
+    </li>
+  )
+}
+
 function Outcomes({ def }: { def: SignalDef }) {
   if (!def.weight) {
     return (
-      <p className="text-ink-300 leading-relaxed">
-        <span className={`font-medium ${STATUS_STYLE.info.text}`}>{STATUS_STYLE.info.label}: </span>
-        {STATUS_MEANING.info} It doesn't count toward the bot risk score.
-      </p>
+      <ul className="grid gap-1.5">
+        <OutcomeRow k="info" text={`${STATUS_MEANING.info} It doesn't count toward the bot risk score.`} />
+      </ul>
     )
   }
   const points = (n: number) => `${n} risk point${n === 1 ? '' : 's'}`
@@ -77,15 +90,7 @@ function Outcomes({ def }: { def: SignalDef }) {
   return (
     <ul className="grid gap-1.5">
       {rows.map(({ k, extra }) => (
-        <li key={k} className="flex items-start gap-2 text-ink-300 leading-relaxed">
-          <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold ${STATUS_STYLE[k].bg} ${STATUS_STYLE[k].text}`} aria-hidden>
-            {STATUS_STYLE[k].glyph}
-          </span>
-          <span>
-            <span className={`font-medium ${STATUS_STYLE[k].text}`}>{STATUS_STYLE[k].label}: </span>
-            {STATUS_MEANING[k]} {extra}
-          </span>
-        </li>
+        <OutcomeRow key={k} k={k} text={`${STATUS_MEANING[k]} ${extra}`.trim()} />
       ))}
     </ul>
   )

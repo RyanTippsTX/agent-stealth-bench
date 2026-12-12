@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID } from '~/lib/signals'
 import type { DashboardRun, DashboardSubject } from '~/server/data.functions'
-import { RiskBadge, RunStatusBadge, STATUS_STYLE } from './Status'
+import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
@@ -270,7 +270,7 @@ export function Matrix({
                             className="grid h-8 w-7 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal"
                           >
                             <span className={`grid h-6 w-6 place-items-center rounded-md text-[11px] font-bold ${st.bg} ${st.text}`} aria-hidden>
-                              {r ? st.glyph : ''}
+                              {r ? <StatusGlyph status={r.status} /> : ''}
                             </span>
                           </button>
                         </td>
@@ -292,7 +292,7 @@ export function Legend() {
     <div className="flex flex-wrap items-center gap-3 text-xs text-ink-400">
       {(['pass', 'warn', 'fail', 'info', 'na'] as const).map((k) => (
         <span key={k} className="inline-flex items-center gap-1.5">
-          <span className={`grid h-4 w-4 place-items-center rounded text-[9px] font-bold ${STATUS_STYLE[k].bg} ${STATUS_STYLE[k].text}`}>{STATUS_STYLE[k].glyph}</span>
+          <span className={`grid h-4 w-4 place-items-center rounded text-[9px] font-bold ${STATUS_STYLE[k].bg} ${STATUS_STYLE[k].text}`}><StatusGlyph status={k} /></span>
           {STATUS_STYLE[k].label}
         </span>
       ))}
