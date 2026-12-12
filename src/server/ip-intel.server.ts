@@ -1,5 +1,5 @@
 /**
- * IP reputation lookup, shared by the public run page (/r/$token) and /demo.
+ * IP reputation lookup, shared by the public run page (/r/$token) and /signals.
  *
  * Two cache layers sit in front of the free, keyless providers:
  *   1. a per-instance in-memory map (6 h), and

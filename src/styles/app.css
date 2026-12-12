@@ -23,7 +23,7 @@
   --color-fail: #f87171;
   --color-info: #93c5fd;
 
-  /* /demo: a status or counter that just changed */
+  /* /signals: a status or counter that just changed */
   --animate-flash: flash 1.1s ease-out;
   @keyframes flash {
     0% {

@@ -53,8 +53,8 @@ function Observed({ observed, signalId }: { observed: ObservedSignal; signalId: 
   )
 }
 
-/** Anchor id of a signal's card on /signals (used by "See all signals" links). */
-export const signalAnchor = (id: string) => `signal-${id}`
+/** Anchor id of a signal's row on /signals (used by "See all signals" links). */
+export const signalAnchor = (id: string) => `sig-${id}`
 
 function OutcomeRow({ k, text }: { k: SignalStatus; text: string }) {
   return (
@@ -98,7 +98,7 @@ function Outcomes({ def }: { def: SignalDef }) {
 
 /**
  * The explanation of one signal: what it checks, how a site knows, what each verdict means and what
- * agents do about it. Shared by the /signals page and the dashboard matrix popover so the text lives
+ * agents do about it. Shared by the live /signals page and the dashboard matrix popover so the text lives
  * only in the signal definitions.
  */
 export function SignalExplainer({
@@ -109,9 +109,9 @@ export function SignalExplainer({
 }: {
   def: SignalDef
   headingLevel?: 2 | 3
-  /** off on /signals, where the card already sits under its category heading */
+  /** off where the card already sits under its category heading */
   showCategory?: boolean
-  /** off on /demo, where the signal's row already shows its name */
+  /** off on /signals, where the signal's row already shows its name */
   showTitle?: boolean
 }) {
   const H = `h${headingLevel}` as 'h2' | 'h3'
@@ -204,9 +204,10 @@ export function SignalDialog({
             <SignalExplainer def={def} headingLevel={2} />
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-ink-800 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-            <Link to="/signals" hash={signalAnchor(def.id)} className="text-sm text-signal hover:underline" data-see-all-signals>
+            {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
+            <a href={`/signals#${signalAnchor(def.id)}`} className="text-sm text-signal hover:underline" data-see-all-signals>
               See all signals →
-            </Link>
+            </a>
             <button type="button" className="btn-ghost py-1.5" onClick={() => ref.current?.close()}>
               Done
             </button>

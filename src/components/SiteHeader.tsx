@@ -11,6 +11,9 @@ const menuLink = 'block rounded-lg px-3 py-2.5 text-ink-300 hover:text-ink-100 h
 export function SiteHeader({ user }: { user?: SessionUser | null }) {
   const signOut = useServerFn(signOutFn)
   const router = useRouter()
+  // Each page renders its own header, so reading the current path at render is enough. The cast
+  // keeps this file out of the registered route tree's type inference (typing it here is circular).
+  const onSignals = (router as unknown as { state: { location: { pathname: string } } }).state.location.pathname === '/signals'
   const [open, setOpen] = useState(false)
   const menuId = useId()
   const headerRef = useRef<HTMLElement>(null)
@@ -54,13 +57,10 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
 
         {/* Desktop / tablet nav */}
         <nav className="ml-auto hidden items-center gap-1 text-sm sm:flex">
-          {/* reloadDocument: /demo scores the page request itself, so it must be a real navigation, not a client-side fetch. */}
-          <Link to="/demo" reloadDocument className={navLink} activeProps={{ className: 'text-ink-100' }}>
-            Live demo
-          </Link>
-          <Link to="/signals" className={navLink} activeProps={{ className: 'text-ink-100' }}>
+          {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation, not a client-side fetch. */}
+          <a href="/signals" className={onSignals ? `${navLink} text-ink-100` : navLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
-          </Link>
+          </a>
           {user ? (
             <>
               <Link to="/dashboard" className={navLink} activeProps={{ className: 'text-ink-100' }}>
@@ -95,12 +95,9 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
 
       {open && (
         <nav id={menuId} aria-label="Main" className="border-t border-ink-800 bg-ink-950 px-4 pb-4 pt-2 text-sm sm:hidden">
-          <Link to="/demo" reloadDocument className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
-            Live demo
-          </Link>
-          <Link to="/signals" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
+          <a href="/signals" className={onSignals ? `${menuLink} text-ink-100 bg-ink-800` : menuLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
-          </Link>
+          </a>
           {user ? (
             <>
               <Link to="/dashboard" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
