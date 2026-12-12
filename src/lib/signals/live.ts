@@ -1,0 +1,55 @@
+/**
+ * Live (ephemeral) analysis for the /demo page. Instead of reading stored run_events, it turns
+ * what the visitor's own session produced in memory into the same event shapes and runs them
+ * through analyzeRun(). That way /demo uses exactly the benchmark's signal registry, context
+ * builder and risk score, and nothing is ever written to the database.
+ */
+import type { Run, RunEvent } from '../types'
+import type { BehaviorData, FingerprintData, ServerRequestData } from '../probe-types'
+import { analyzeRun, type RunAnalysis } from './index'
+
+export interface LiveObservation {
+  /** server capture of the document request for the page */
+  page: ServerRequestData | null
+  /** whether the page's JavaScript ran (the client sets this on hydration) */
+  jsRan: boolean
+  /** server capture of the follow-up request the page's JS made, if it arrived */
+  beacon: ServerRequestData | null
+  /** subresource variants the browser fetched ('img', 'css', 'noscript') */
+  pixels: string[]
+  fingerprint: FingerprintData | null
+  behavior: BehaviorData | null
+}
+
+/** Signals about the benchmark task itself that mean nothing on the demo page. */
+export const LIVE_HIDDEN_SIGNALS: ReadonlySet<string> = new Set(['task_completed'])
+
+/** Build the run_events a real run would have stored for this observation. */
+export function liveEvents(obs: LiveObservation, now = Date.now()): RunEvent[] {
+  const at = new Date(now).toISOString()
+  const events: RunEvent[] = []
+  const push = (kind: string, data: Record<string, any>) =>
+    events.push({ id: events.length + 1, run_id: 'live', kind, data, created_at: at })
+  if (obs.page) push('server_request', obs.page)
+  for (const variant of obs.pixels) push('pixel', { variant })
+  if (obs.jsRan) push('js_beacon', obs.beacon ? { _req: obs.beacon } : {})
+  if (obs.fingerprint) push('fingerprint', obs.fingerprint)
+  if (obs.behavior) push('behavior', obs.behavior)
+  return events
+}
+
+/** Analyze a live session with the benchmark's own registry. `startedAt` is when the page was served. */
+export function analyzeLive(obs: LiveObservation, startedAt: number, now = Date.now()): RunAnalysis {
+  const run: Run = {
+    id: 'live',
+    subject_id: 'live',
+    token: '',
+    task_code: '',
+    confirmation_code: '',
+    status: 'started',
+    created_at: new Date(startedAt).toISOString(),
+    started_at: new Date(startedAt).toISOString(),
+    completed_at: null,
+  }
+  return analyzeRun(run, liveEvents(obs, now), now)
+}

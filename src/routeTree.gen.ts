@@ -11,12 +11,14 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthedRouteImport } from './routes/_authed'
+import { Route as DemoRouteImport } from './routes/demo'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SignalsRouteImport } from './routes/signals'
 import { Route as AuthedDashboardRouteImport } from './routes/_authed/dashboard'
 import { Route as RTokenRouteImport } from './routes/r.$token'
 import { Route as AuthedRunsRunIdRouteImport } from './routes/_authed/runs.$runId'
 import { Route as ApiCompleteTokenRouteImport } from './routes/api/complete.$token'
+import { Route as ApiDemoPxFileRouteImport } from './routes/api/demo-px.$file'
 import { Route as ApiEvTokenRouteImport } from './routes/api/ev.$token'
 import { Route as ApiSkillRunIdRouteImport } from './routes/api/skill.$runId'
 import { Route as ApiSubmitTokenRouteImport } from './routes/api/submit.$token'
@@ -29,6 +31,11 @@ const IndexRoute = IndexRouteImport.update({
 } as any)
 const AuthedRoute = AuthedRouteImport.update({
   id: '/_authed',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DemoRoute = DemoRouteImport.update({
+  id: '/demo',
+  path: '/demo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -61,6 +68,11 @@ const ApiCompleteTokenRoute = ApiCompleteTokenRouteImport.update({
   path: '/api/complete/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDemoPxFileRoute = ApiDemoPxFileRouteImport.update({
+  id: '/api/demo-px/$file',
+  path: '/api/demo-px/$file',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiEvTokenRoute = ApiEvTokenRouteImport.update({
   id: '/api/ev/$token',
   path: '/api/ev/$token',
@@ -84,12 +96,14 @@ const ApiPxTokenFileRoute = ApiPxTokenFileRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/demo': typeof DemoRoute
   '/login': typeof LoginRoute
   '/signals': typeof SignalsRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/r/$token': typeof RTokenRoute
   '/runs/$runId': typeof AuthedRunsRunIdRoute
   '/api/complete/$token': typeof ApiCompleteTokenRoute
+  '/api/demo-px/$file': typeof ApiDemoPxFileRoute
   '/api/ev/$token': typeof ApiEvTokenRoute
   '/api/skill/$runId': typeof ApiSkillRunIdRoute
   '/api/submit/$token': typeof ApiSubmitTokenRoute
@@ -97,12 +111,14 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/demo': typeof DemoRoute
   '/login': typeof LoginRoute
   '/signals': typeof SignalsRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/r/$token': typeof RTokenRoute
   '/runs/$runId': typeof AuthedRunsRunIdRoute
   '/api/complete/$token': typeof ApiCompleteTokenRoute
+  '/api/demo-px/$file': typeof ApiDemoPxFileRoute
   '/api/ev/$token': typeof ApiEvTokenRoute
   '/api/skill/$runId': typeof ApiSkillRunIdRoute
   '/api/submit/$token': typeof ApiSubmitTokenRoute
@@ -112,12 +128,14 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authed': typeof AuthedRouteWithChildren
+  '/demo': typeof DemoRoute
   '/login': typeof LoginRoute
   '/signals': typeof SignalsRoute
   '/_authed/dashboard': typeof AuthedDashboardRoute
   '/r/$token': typeof RTokenRoute
   '/_authed/runs/$runId': typeof AuthedRunsRunIdRoute
   '/api/complete/$token': typeof ApiCompleteTokenRoute
+  '/api/demo-px/$file': typeof ApiDemoPxFileRoute
   '/api/ev/$token': typeof ApiEvTokenRoute
   '/api/skill/$runId': typeof ApiSkillRunIdRoute
   '/api/submit/$token': typeof ApiSubmitTokenRoute
@@ -127,12 +145,14 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/demo'
     | '/login'
     | '/signals'
     | '/dashboard'
     | '/r/$token'
     | '/runs/$runId'
     | '/api/complete/$token'
+    | '/api/demo-px/$file'
     | '/api/ev/$token'
     | '/api/skill/$runId'
     | '/api/submit/$token'
@@ -140,12 +160,14 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/demo'
     | '/login'
     | '/signals'
     | '/dashboard'
     | '/r/$token'
     | '/runs/$runId'
     | '/api/complete/$token'
+    | '/api/demo-px/$file'
     | '/api/ev/$token'
     | '/api/skill/$runId'
     | '/api/submit/$token'
@@ -154,12 +176,14 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_authed'
+    | '/demo'
     | '/login'
     | '/signals'
     | '/_authed/dashboard'
     | '/r/$token'
     | '/_authed/runs/$runId'
     | '/api/complete/$token'
+    | '/api/demo-px/$file'
     | '/api/ev/$token'
     | '/api/skill/$runId'
     | '/api/submit/$token'
@@ -169,10 +193,12 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthedRoute: typeof AuthedRouteWithChildren
+  DemoRoute: typeof DemoRoute
   LoginRoute: typeof LoginRoute
   SignalsRoute: typeof SignalsRoute
   RTokenRoute: typeof RTokenRoute
   ApiCompleteTokenRoute: typeof ApiCompleteTokenRoute
+  ApiDemoPxFileRoute: typeof ApiDemoPxFileRoute
   ApiEvTokenRoute: typeof ApiEvTokenRoute
   ApiSkillRunIdRoute: typeof ApiSkillRunIdRoute
   ApiSubmitTokenRoute: typeof ApiSubmitTokenRoute
@@ -193,6 +219,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/demo': {
+      id: '/demo'
+      path: '/demo'
+      fullPath: '/demo'
+      preLoaderRoute: typeof DemoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -235,6 +268,13 @@ declare module '@tanstack/react-router' {
       path: '/api/complete/$token'
       fullPath: '/api/complete/$token'
       preLoaderRoute: typeof ApiCompleteTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/demo-px/$file': {
+      id: '/api/demo-px/$file'
+      path: '/api/demo-px/$file'
+      fullPath: '/api/demo-px/$file'
+      preLoaderRoute: typeof ApiDemoPxFileRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/ev/$token': {
@@ -284,10 +324,12 @@ const AuthedRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthedRoute: AuthedRouteWithChildren,
+  DemoRoute: DemoRoute,
   LoginRoute: LoginRoute,
   SignalsRoute: SignalsRoute,
   RTokenRoute: RTokenRoute,
   ApiCompleteTokenRoute: ApiCompleteTokenRoute,
+  ApiDemoPxFileRoute: ApiDemoPxFileRoute,
   ApiEvTokenRoute: ApiEvTokenRoute,
   ApiSkillRunIdRoute: ApiSkillRunIdRoute,
   ApiSubmitTokenRoute: ApiSubmitTokenRoute,

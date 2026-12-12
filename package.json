@@ -7,7 +7,8 @@
     "build": "vite build",
     "start": "node .output/server/index.mjs",
     "typecheck": "tsc6 --noEmit",
-    "e2e": "node --env-file=.env scripts/e2e.mjs"
+    "e2e": "node --env-file=.env scripts/e2e.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
@@ -27,7 +28,8 @@
     "playwright": "1.66.0",
     "tailwindcss": "4.3.5",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vite": "8.4.2"
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
   },
   "packageManager": "pnpm@12.18.0"
 }

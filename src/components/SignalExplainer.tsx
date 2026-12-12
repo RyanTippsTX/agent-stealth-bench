@@ -50,22 +50,27 @@ export function SignalExplainer({
   def,
   headingLevel = 3,
   showCategory = true,
+  showTitle = true,
 }: {
   def: SignalDef
   headingLevel?: 2 | 3
   /** off on /signals, where the card already sits under its category heading */
   showCategory?: boolean
+  /** off on /demo, where the signal's row already shows its name */
+  showTitle?: boolean
 }) {
   const H = `h${headingLevel}` as 'h2' | 'h3'
   const cat = CATEGORY_META[def.category]
   return (
     <div className="min-w-0 [overflow-wrap:anywhere]">
-      <div className="flex items-baseline justify-between gap-3">
-        <H className="font-display text-lg font-semibold" data-signal-title>{def.name}</H>
-        <span className="font-mono text-xs text-ink-500 shrink-0" title={def.weight ? `Weight ${def.weight} of 5 in the risk score` : 'Informational'}>
-          {def.weight ? `w${def.weight}` : 'info'}
-        </span>
-      </div>
+      {showTitle && (
+        <div className="flex items-baseline justify-between gap-3">
+          <H className="font-display text-lg font-semibold" data-signal-title>{def.name}</H>
+          <span className="font-mono text-xs text-ink-500 shrink-0" title={def.weight ? `Weight ${def.weight} of 5 in the risk score` : 'Informational'}>
+            {def.weight ? `w${def.weight}` : 'info'}
+          </span>
+        </div>
+      )}
       {showCategory && (
         <p className="mt-1 text-sm text-ink-400 leading-relaxed">
           <span className="text-ink-200 font-medium">What it checks: </span>
