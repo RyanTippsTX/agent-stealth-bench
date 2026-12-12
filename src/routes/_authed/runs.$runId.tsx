@@ -43,16 +43,17 @@ function RunDetail() {
               <h1 className="font-display text-3xl font-semibold tracking-tight">{subject.name}</h1>
               <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-ink-400">
                 <RunStatusBadge state={progress.state} />
-                <span>created {timeAgo(run.created_at)}</span>
-                {run.started_at && <span>· first visit {timeAgo(run.started_at)}</span>}
-                {run.completed_at && <span>· completed {timeAgo(run.completed_at)}</span>}
+                {/* relative times tick between the server render and hydration */}
+                <span suppressHydrationWarning>{`created ${timeAgo(run.created_at)}`}</span>
+                {run.started_at && <span suppressHydrationWarning>{`· first visit ${timeAgo(run.started_at)}`}</span>}
+                {run.completed_at && <span suppressHydrationWarning>{`· completed ${timeAgo(run.completed_at)}`}</span>}
                 <span>· {events.length} events</span>
               </div>
               <dl className="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                 <dt className="text-ink-500">Reached</dt>
                 <dd className="text-ink-200" data-run-reached>{progress.reached}</dd>
                 <dt className="text-ink-500">Completion path</dt>
-                <dd className="text-ink-200" data-completion-path={progress.completionPath ?? 'none'}>
+                <dd className="text-ink-200" suppressHydrationWarning data-completion-path={progress.completionPath ?? 'none'}>
                   {progress.completionPath
                     ? COMPLETION_PATH_LABEL[progress.completionPath]
                     : progress.state === 'not_completed'

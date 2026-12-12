@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { SiteHeader } from '~/components/SiteHeader'
 import { SIGNALS, SIGNALS_BY_CATEGORY } from '~/lib/signals'
-import { STATUS_STYLE } from '~/components/Status'
+import { STATUS_STYLE, StatusGlyph } from '~/components/Status'
 import type { SignalStatus } from '~/lib/signals'
 
 export const Route = createFileRoute('/')({
@@ -149,7 +149,7 @@ function DemoMatrix() {
                 <td className={`px-1 text-center font-mono ${r.score < 12 ? 'text-pass' : r.score < 30 ? 'text-warn' : 'text-fail'}`}>{r.score}</td>
                 {r.cells.map((c, i) => (
                   <td key={i} className="p-0.5">
-                    <div className={`grid h-5 w-5 place-items-center rounded text-[10px] font-bold ${STATUS_STYLE[c].bg} ${STATUS_STYLE[c].text}`}>{STATUS_STYLE[c].glyph}</div>
+                    <div className={`grid h-5 w-5 place-items-center rounded text-[10px] font-bold ${STATUS_STYLE[c].bg} ${STATUS_STYLE[c].text}`}><StatusGlyph status={c} /></div>
                   </td>
                 ))}
               </tr>

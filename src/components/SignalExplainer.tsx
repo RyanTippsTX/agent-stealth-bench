@@ -1,18 +1,81 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
-import { CATEGORY_META, STATUS_MEANING, type SignalDef } from '~/lib/signals'
-import { STATUS_STYLE } from './Status'
+import { CATEGORY_META, STATUS_MEANING, type EvaluatedSignal, type SignalDef, type SignalStatus } from '~/lib/signals'
+import { STATUS_STYLE, StatusGlyph, StatusPill } from './Status'
+
+/** One matrix cell's outcome, shown above the explanation when the dialog is opened from a cell. */
+export interface ObservedSignal {
+  subjectName: string
+  /** e.g. "Run 3 · Completed · 2h ago" */
+  runLabel: string
+  runId: string
+  /** undefined when the run has no result for this signal yet */
+  result: EvaluatedSignal | undefined
+}
+
+function Observed({ observed, signalId }: { observed: ObservedSignal; signalId: string }) {
+  const { result } = observed
+  const evidence = result?.evidence && Object.keys(result.evidence).length ? result.evidence : null
+  return (
+    <section data-observed className="mb-4 rounded-xl border border-ink-700 bg-ink-950/70 p-3.5 [overflow-wrap:anywhere]">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs font-semibold uppercase tracking-wider text-ink-300">This run</span>
+        <span data-observed-status={result?.status ?? 'na'}>
+          <StatusPill status={result?.status ?? 'na'} />
+        </span>
+      </div>
+      <div className="mt-1 text-xs text-ink-400">
+        <span className="text-ink-200" data-observed-subject>{observed.subjectName}</span>
+        <span className="mx-1.5 text-ink-600">·</span>
+        {observed.runLabel}
+      </div>
+      <p className="mt-2 text-sm leading-relaxed text-ink-200" data-observed-summary>
+        {result?.summary ?? 'No result yet: this run has not been visited.'}
+      </p>
+      {evidence && (
+        <details className="mt-2">
+          <summary className="cursor-pointer select-none text-xs text-ink-400 hover:text-ink-200">Raw evidence</summary>
+          <pre className="mt-2 max-h-48 overflow-auto rounded-lg border border-ink-800 bg-ink-950 p-2.5 text-[11px] leading-snug text-ink-300 [overflow-wrap:normal]">
+            {JSON.stringify(evidence, null, 2)}
+          </pre>
+        </details>
+      )}
+      <Link
+        to="/runs/$runId"
+        params={{ runId: observed.runId }}
+        hash={`sig-${signalId}`}
+        className="mt-2 inline-block text-xs text-signal hover:underline"
+        data-observed-run-link
+      >
+        Open in run details →
+      </Link>
+    </section>
+  )
+}
 
 /** Anchor id of a signal's card on /signals (used by "See all signals" links). */
 export const signalAnchor = (id: string) => `signal-${id}`
 
+function OutcomeRow({ k, text }: { k: SignalStatus; text: string }) {
+  return (
+    <li className="flex items-start gap-2 text-ink-300 leading-relaxed" data-outcome={k}>
+      <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold ${STATUS_STYLE[k].bg} ${STATUS_STYLE[k].text}`} aria-hidden>
+        <StatusGlyph status={k} />
+      </span>
+      <span>
+        <span className={`font-medium ${STATUS_STYLE[k].text}`}>{STATUS_STYLE[k].label}: </span>
+        {text}
+      </span>
+    </li>
+  )
+}
+
 function Outcomes({ def }: { def: SignalDef }) {
   if (!def.weight) {
     return (
-      <p className="text-ink-300 leading-relaxed">
-        <span className={`font-medium ${STATUS_STYLE.info.text}`}>{STATUS_STYLE.info.label}: </span>
-        {STATUS_MEANING.info} It doesn't count toward the bot risk score.
-      </p>
+      <ul className="grid gap-1.5">
+        <OutcomeRow k="info" text={`${STATUS_MEANING.info} It doesn't count toward the bot risk score.`} />
+      </ul>
     )
   }
   const points = (n: number) => `${n} risk point${n === 1 ? '' : 's'}`
@@ -27,15 +90,7 @@ function Outcomes({ def }: { def: SignalDef }) {
   return (
     <ul className="grid gap-1.5">
       {rows.map(({ k, extra }) => (
-        <li key={k} className="flex items-start gap-2 text-ink-300 leading-relaxed">
-          <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold ${STATUS_STYLE[k].bg} ${STATUS_STYLE[k].text}`} aria-hidden>
-            {STATUS_STYLE[k].glyph}
-          </span>
-          <span>
-            <span className={`font-medium ${STATUS_STYLE[k].text}`}>{STATUS_STYLE[k].label}: </span>
-            {STATUS_MEANING[k]} {extra}
-          </span>
-        </li>
+        <OutcomeRow key={k} k={k} text={`${STATUS_MEANING[k]} ${extra}`.trim()} />
       ))}
     </ul>
   )
@@ -95,7 +150,16 @@ export function SignalExplainer({
  * doesn't matter; Esc closes it and focus returns to the opener). Bottom sheet on phones, centred
  * card on larger screens. Clicking the backdrop closes it.
  */
-export function SignalDialog({ def, onClose }: { def: SignalDef | null; onClose: () => void }) {
+export function SignalDialog({
+  def,
+  observed,
+  onClose,
+}: {
+  def: SignalDef | null
+  /** set when opened from a matrix cell: that run's outcome is shown above the explanation */
+  observed?: ObservedSignal | null
+  onClose: () => void
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current
@@ -131,6 +195,7 @@ export function SignalDialog({ def, onClose }: { def: SignalDef | null; onClose:
             </button>
           </div>
           <div className="overflow-y-auto overscroll-contain px-5 py-4">
+            {observed && <Observed observed={observed} signalId={def.id} />}
             <SignalExplainer def={def} headingLevel={2} />
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-ink-800 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">

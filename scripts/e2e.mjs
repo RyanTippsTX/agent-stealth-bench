@@ -120,6 +120,9 @@ execFileSync('curl', ['-s', '-o', '/dev/null', '-A', 'Mozilla/5.0 (compatible; C
 // Read results through the app UI as the signed-in user
 const ctx = await browser.newContext()
 const ui = await ctx.newPage()
+const consoleErrors = []
+ui.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
+ui.on('pageerror', (e) => consoleErrors.push(String(e)))
 await ui.goto(`${BASE}/login`, { waitUntil: 'load' })
 await ui.waitForTimeout(1500) // let React hydrate so the form submits via the server fn
 await ui.fill('#email', email)
@@ -140,12 +143,12 @@ if (shots) {
   await ui.setViewportSize({ width: 1440, height: 1000 })
   await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
   await ui.waitForTimeout(800)
-  await ui.screenshot({ path: `${shots}/dashboard.png`, fullPage: true })
+  await ui.screenshot({ path: `${shots}/dashboard.png`, caret: 'initial', fullPage: true })
 }
 const a = await statuses(chromeRun.run.id)
 if (shots) {
   await ui.click('[data-signal=webdriver] button')
-  await ui.screenshot({ path: `${shots}/run-chrome.png`, fullPage: false })
+  await ui.screenshot({ path: `${shots}/run-chrome.png`, caret: 'initial', fullPage: false })
 }
 const b = await statuses(curlRun.run.id)
 const h = await statuses(humanRun.run.id)
@@ -181,7 +184,7 @@ async function signalPopover() {
   await dlg.waitFor({ timeout: 5000 })
   const title = (await dlg.locator('[data-signal-title]').textContent())?.trim()
   const href = await dlg.locator('[data-see-all-signals]').getAttribute('href')
-  if (shots) await ui.screenshot({ path: `${shots}/signal-popover-desktop.png` })
+  if (shots) await ui.screenshot({ path: `${shots}/signal-popover-desktop.png`, caret: 'initial' })
   await ui.keyboard.press('Escape')
   const escCloses = (await ui.locator('dialog[open]').count()) === 0
   const focusBack = await ui.evaluate(() => document.activeElement?.getAttribute('data-signal-header'))
@@ -198,7 +201,7 @@ async function signalPopover() {
   await dlg.waitFor({ timeout: 5000 })
   const box = await dlg.boundingBox()
   const fitsPhone = !!box && box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844
-  if (shots) await ui.screenshot({ path: `${shots}/signal-popover-phone.png` })
+  if (shots) await ui.screenshot({ path: `${shots}/signal-popover-phone.png`, caret: 'initial' })
   await ui.mouse.click(195, 10) // backdrop, above the bottom sheet
   const backdropCloses = (await ui.locator('dialog[open]').count()) === 0
   await ui.click('[data-signal-header=js_executes]')
@@ -216,6 +219,119 @@ async function signalPopover() {
   return title === 'navigator.webdriver' && href === '/signals#signal-webdriver' && escCloses && focusBack === 'webdriver' && fitsPhone && backdropCloses && inView && colOk
 }
 const popoverOk = await signalPopover()
+
+// Matrix crosshair hover + clickable cells (desktop and phone).
+async function matrixCells() {
+  const hl = () =>
+    ui.$$eval('[data-matrix] [data-hl]', (els) =>
+      els.map((e) => ({ hl: e.dataset.hl, r: e.dataset.r ?? null, c: e.dataset.c ?? null, th: e.tagName === 'TH' })),
+    )
+  await ui.setViewportSize({ width: 1280, height: 900 })
+  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
+  await ui.waitForTimeout(1500)
+  const row = await ui.getAttribute('[data-subject-row]', 'data-subject-row')
+  const cell = ui.locator(`[data-subject-row="${row}"] [data-signal-cell=webdriver]`)
+  const nRows = await ui.locator('[data-subject-row]').count()
+  const nSignals = await ui.locator('[data-signal-header]').count()
+
+  // hovering a cell: whole row (title + risk + every signal) and whole column (header + every row), one crossing
+  await cell.hover()
+  const h1 = await hl()
+  const cellHover =
+    h1.filter((x) => x.hl === 'cross').length === 1 &&
+    h1.some((x) => x.th && x.c === 'webdriver' && x.hl === 'col') &&
+    h1.filter((x) => x.r === row).length === nSignals + 2 &&
+    h1.filter((x) => !x.th && x.c === 'webdriver').length === nRows
+  if (shots) await ui.screenshot({ path: `${shots}/matrix-crosshair.png`, caret: 'initial' })
+  await ui.mouse.move(5, 5)
+  const cleared = (await hl()).length === 0
+
+  // hovering a column header: header + full column, no row
+  await ui.hover('[data-signal-header=js_executes]')
+  const h2 = await hl()
+  const headerHover = h2.length === nRows + 1 && h2.every((x) => x.c === 'js_executes' && x.hl === 'col')
+
+  // hovering a row title: just that row
+  await ui.hover(`[data-subject-row="${row}"] td[data-r]:first-child`, { position: { x: 20, y: 10 } })
+  const h3 = await hl()
+  const rowHover = h3.length === nSignals + 2 && h3.every((x) => x.r === row && x.hl === 'row')
+  const sticky = await ui.locator(`[data-subject-row="${row}"] td`).first().evaluate((el) => getComputedStyle(el).position)
+
+  // click a cell: explainer with this run's outcome
+  await cell.click()
+  const dlg = ui.locator('dialog[open]')
+  await dlg.waitFor({ timeout: 5000 })
+  const observed = {
+    title: (await dlg.locator('[data-signal-title]').textContent())?.trim(),
+    status: await dlg.locator('[data-observed-status]').getAttribute('data-observed-status'),
+    summary: (await dlg.locator('[data-observed-summary]').textContent())?.trim(),
+    runLink: await dlg.locator('[data-observed-run-link]').getAttribute('href'),
+  }
+  const pinned = (await hl()).filter((x) => x.hl === 'cross').length === 1
+  if (shots) await ui.screenshot({ path: `${shots}/cell-popover-desktop.png`, caret: 'initial' })
+  await ui.keyboard.press('Escape')
+  const focusBack = await ui.evaluate(() => document.activeElement?.getAttribute('data-signal-cell'))
+
+  // keyboard: roving tabindex, arrows move between cells, Enter opens
+  await ui.keyboard.press('ArrowRight')
+  const afterRight = await ui.evaluate(() => document.activeElement?.getAttribute('data-signal-cell'))
+  await ui.keyboard.press('ArrowUp')
+  const upToHeader = await ui.evaluate(() => document.activeElement?.getAttribute('data-signal-header'))
+  await ui.keyboard.press('ArrowDown')
+  await ui.keyboard.press('Enter')
+  await dlg.waitFor({ timeout: 5000 })
+  const kbdOpens = (await dlg.locator('[data-observed]').count()) === 1
+  await ui.keyboard.press('Escape')
+  const tabStops = await ui.locator('[data-signal-cell][tabindex="0"]').count()
+
+  // phone: no horizontal page overflow, tap a cell opens the bottom sheet with the outcome
+  await ui.setViewportSize({ width: 390, height: 844 })
+  await ui.waitForTimeout(200)
+  const overflow = await ui.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  await cell.scrollIntoViewIfNeeded()
+  const tapBox = await cell.boundingBox()
+  await cell.click()
+  await dlg.waitFor({ timeout: 5000 })
+  const box = await dlg.boundingBox()
+  const phoneSheet = !!box && box.x >= 0 && box.x + box.width <= 390 && (await dlg.locator('[data-observed]').count()) === 1
+  if (shots) await ui.screenshot({ path: `${shots}/cell-popover-phone.png`, caret: 'initial' })
+  await ui.mouse.click(195, 10)
+  const res = { cellHover, cleared, headerHover, rowHover, sticky, observed, pinned, focusBack, afterRight, upToHeader, kbdOpens, tabStops, overflow, tapBox, phoneSheet }
+  console.log('matrix cells:', JSON.stringify(res))
+  return (
+    cellHover && cleared && headerHover && rowHover && sticky === 'sticky' && pinned &&
+    observed.title === 'navigator.webdriver' && !!observed.summary && observed.runLink?.endsWith('#sig-webdriver') &&
+    focusBack === 'webdriver' && !!afterRight && afterRight !== 'webdriver' && upToHeader === afterRight &&
+    kbdOpens && tabStops === 1 && overflow <= 0 && !!tapBox && tapBox.height >= 28 && phoneSheet
+  )
+}
+const cellsOk = await matrixCells()
+
+// Info results use the same circled-"i" icon everywhere: matrix cells + legend, the explainer, /signals.
+async function infoIcon() {
+  await ui.setViewportSize({ width: 1280, height: 900 })
+  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
+  await ui.waitForTimeout(1500)
+  const svgInfo = (sel) => ui.$$eval(sel, (els) => els.map((e) => e.tagName.toLowerCase()))
+  const matrix = await svgInfo('[data-matrix] [data-status-glyph=info]')
+  const all = await svgInfo('main [data-status-glyph=info]') // legend + matrix
+  await ui.locator('[data-matrix] [data-signal-cell=fp_canvas]').first().click() // informational signal
+  await ui.locator('dialog[open]').waitFor({ timeout: 5000 })
+  const dialog = await svgInfo('dialog[open] [data-outcome=info] [data-status-glyph=info]')
+  await ui.keyboard.press('Escape')
+  await ui.goto(`${BASE}/signals`, { waitUntil: 'load' })
+  const infoRows = await ui.locator('[data-outcome=info]').count()
+  const signalsPage = await svgInfo('[data-outcome=info] [data-status-glyph=info]')
+  const res = { matrix: matrix.length, legendAndMatrix: all.length, dialog, infoRows, signalsPage: signalsPage.length }
+  console.log('info icon:', JSON.stringify(res))
+  const svgOnly = (a) => a.every((t) => t === 'svg')
+  return (
+    matrix.length > 0 && svgOnly(matrix) && all.length > matrix.length && svgOnly(all) &&
+    dialog.length === 1 && dialog[0] === 'svg' && infoRows > 0 && signalsPage.length === infoRows && svgOnly(signalsPage)
+  )
+}
+const infoOk = await infoIcon()
+console.log('console errors:', consoleErrors.length ? consoleErrors : 'none')
 await browser.close()
 
 const { count: evA } = await sb.from('run_events').select('*', { count: 'exact', head: true }).eq('run_id', chromeRun.run.id)
@@ -234,6 +350,6 @@ if (!KEEP) {
   await sb.from('subjects').delete().in('id', [chromeRun.subj.id, curlRun.subj.id, humanRun.subj.id, linkRun.subj.id, abandonRun.subj.id])
   console.log('cleaned up test subjects/runs/events')
 }
-const ok = popoverOk && metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

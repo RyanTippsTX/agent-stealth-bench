@@ -9,6 +9,23 @@ export const STATUS_STYLE: Record<SignalStatus, { bg: string; text: string; dot:
   na: { bg: 'bg-ink-800/60', text: 'text-ink-500', dot: 'bg-ink-600', label: 'Not observed', glyph: '–' },
 }
 
+/**
+ * The symbol inside a result's coloured square. Info is a circled "i" (drawn, so it reads as an icon
+ * like the others rather than a stray letter); the rest are text glyphs. Sized in em so it scales with
+ * the square's font size.
+ */
+export function StatusGlyph({ status }: { status: SignalStatus }) {
+  if (status === 'info') {
+    return (
+      <svg viewBox="0 0 16 16" className="h-[1.3em] w-[1.3em]" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden data-status-glyph="info">
+        <circle cx="8" cy="8" r="6.5" />
+        <path d="M8 7.25v4M8 4.75v.01" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  return <span data-status-glyph={status}>{STATUS_STYLE[status].glyph}</span>
+}
+
 export function StatusPill({ status }: { status: SignalStatus }) {
   const s = STATUS_STYLE[status]
   return (
