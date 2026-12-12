@@ -54,6 +54,10 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
 
         {/* Desktop / tablet nav */}
         <nav className="ml-auto hidden items-center gap-1 text-sm sm:flex">
+          {/* reloadDocument: /demo scores the page request itself, so it must be a real navigation, not a client-side fetch. */}
+          <Link to="/demo" reloadDocument className={navLink} activeProps={{ className: 'text-ink-100' }}>
+            Live demo
+          </Link>
           <Link to="/signals" className={navLink} activeProps={{ className: 'text-ink-100' }}>
             Signals
           </Link>
@@ -62,7 +66,7 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
               <Link to="/dashboard" className={navLink} activeProps={{ className: 'text-ink-100' }}>
                 Dashboard
               </Link>
-              <span className="hidden md:inline text-ink-500 px-2 max-w-48 truncate">{user.email}</span>
+              <span className="hidden lg:inline text-ink-500 px-2 max-w-48 truncate">{user.email}</span>
               <button className="btn-ghost py-1.5" onClick={handleSignOut}>
                 Sign out
               </button>
@@ -91,6 +95,9 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
 
       {open && (
         <nav id={menuId} aria-label="Main" className="border-t border-ink-800 bg-ink-950 px-4 pb-4 pt-2 text-sm sm:hidden">
+          <Link to="/demo" reloadDocument className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
+            Live demo
+          </Link>
           <Link to="/signals" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
             Signals
           </Link>
