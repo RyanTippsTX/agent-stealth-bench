@@ -40,7 +40,9 @@ function Landing() {
               <Link to={user ? '/dashboard' : '/login'} className="btn-primary px-5 py-3 text-base">
                 {user ? 'Open your bench' : 'Start benchmarking — free'}
               </Link>
-              <Link to="/signals" className="btn-ghost px-5 py-3 text-base">Explore the signals</Link>
+              <Link to="/demo" reloadDocument className="btn-ghost px-5 py-3 text-base">
+                Live demo
+              </Link>
             </div>
           </div>
           <DemoMatrix />

@@ -29,8 +29,11 @@ export const Route = createFileRoute('/demo')({
   shouldReload: false,
   head: () => ({
     meta: [
-      { title: 'Live demo: what a website sees — Agent Stealth Bench' },
-      { name: 'description', content: 'The bot-detection checks Agent Stealth Bench runs on AI agents, running live on your own browser.' },
+      { title: 'See what a website sees about you — Agent Stealth Bench' },
+      {
+        name: 'description',
+        content: 'Your own session scored live by the same bot-detection engine Agent Stealth Bench uses to benchmark AI agents.',
+      },
       { name: 'robots', content: 'noindex, nofollow' },
     ],
   }),
@@ -214,17 +217,24 @@ function DemoPage() {
             <LiveDot /> Live demo · runs on your browser · nothing is stored
           </p>
           <h1 className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
-            This is what a website sees <span className="text-signal">when you visit.</span>
+            See what a website sees <span className="text-signal">about you</span>
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-relaxed text-ink-300">
-            Bot-detection systems decide in milliseconds whether a visitor is a person or a bot.{' '}
-            <em>Agent Stealth Bench</em> sends AI agents to a test page and measures how they fare against those checks. Here, the same{' '}
-            {VISIBLE_SIGNALS.length} checks are running on <strong className="text-ink-100">you</strong>, right now.
+            Websites grade every visitor across three layers — your request, your browser fingerprint, and how you interact. This is your
+            own session scored live by the same engine we use to benchmark AI agents.
           </p>
           <p className="mt-3 max-w-2xl leading-relaxed text-ink-400">
-            They run in three layers: the request your browser sent, the browser environment once JavaScript ran, and how you behave on
-            the page. Move your mouse, scroll, and type in the playground, and watch the results change. Open any row to see what it
-            checks, what your browser showed, and how bots get caught by it.
+            All {VISIBLE_SIGNALS.length} checks are running on <strong className="text-ink-100">you</strong> right now. Move your mouse,
+            scroll, and type in the playground to watch the results change, and open any row to see what it checks and how bots get
+            caught by it.
+          </p>
+          <p className="mt-3 max-w-2xl leading-relaxed text-ink-400">
+            Open this page in <code className="rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[0.9em] text-ink-200">curl</code>,
+            Playwright, or an agent to watch the score jump — or{' '}
+            <Link to={user ? '/dashboard' : '/login'} className="font-medium text-signal underline underline-offset-2 hover:text-ink-100">
+              run a saved benchmark
+            </Link>{' '}
+            to compare agents side by side.
           </p>
           {clientNav && (
             <div className="mt-5 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-ink-200" role="status">
