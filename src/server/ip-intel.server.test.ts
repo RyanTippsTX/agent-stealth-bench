@@ -54,18 +54,16 @@ beforeEach(() => {
   rpcImpl = async (name) => ({ data: name === 'upsert_ip_reputation_cache' ? true : null, error: null })
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
-  vi.stubEnv('IPAPI_IS_KEY', undefined)
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  vi.unstubAllEnvs()
   warn.mockRestore()
 })
 
 describe('lookupIp with the Supabase 7-day cache', () => {
-  it('cache hit on a raw ip-api.com payload returns parsed IP info without calling the external API', async () => {
+  it('cache hit returns parsed IP info without calling the external API', async () => {
     rpcImpl = async (name) => ({ data: name === 'get_ip_reputation_cache' ? IP_API_RAW : null, error: null })
     const intel = await lookupIp(IP)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -81,52 +79,30 @@ describe('lookupIp with the Supabase 7-day cache', () => {
     expect(intel?.provider).toMatch(/^ipapi\.is/)
   })
 
-  it('cache miss calls api.ipapi.is first (anonymously) and upserts its raw JSON, tagged', async () => {
-    fetchMock.mockResolvedValueOnce(json(IPAPI_IS_RAW))
+  it('cache miss calls ip-api.com and upserts the raw JSON payload', async () => {
+    fetchMock.mockResolvedValueOnce(json(IP_API_RAW))
     const intel = await lookupIp(IP)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(String(url)).toBe(`https://api.ipapi.is/?q=${IP}`)
-    expect(init?.headers).toBeUndefined()
-    const payload = upserts()[0]?.args.p_payload
-    expect(upserts()).toEqual([{ name: 'upsert_ip_reputation_cache', args: { p_ip: IP, p_payload: { source: 'ipapi.is', raw: IPAPI_IS_RAW } } }])
-    expect(intel).toMatchObject({ ok: true, isDatacenter: false, asn: 7922 })
-    expect(intel?.provider).toMatch(/^ipapi\.is/)
-    // The cached payload reads back to exactly what the live lookup returned.
-    expect(parseCachedPayload(payload)).toEqual(intel)
-  })
-
-  it('sends IPAPI_IS_KEY as a Bearer token when it is set', async () => {
-    vi.stubEnv('IPAPI_IS_KEY', 'test-key-123')
-    fetchMock.mockResolvedValueOnce(json({ ...IPAPI_IS_RAW, is_datacenter: true, is_vpn: false }))
-    const intel = await lookupIp(IP)
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(String(url)).toBe(`https://api.ipapi.is/?q=${IP}`)
-    expect(init?.headers).toEqual({ authorization: 'Bearer test-key-123' })
-    expect(intel).toMatchObject({ ok: true, provider: 'ipapi.is', isDatacenter: true })
-  })
-
-  it('falls back to ip-api.com when api.ipapi.is returns 429, and caches the raw ip-api.com JSON', async () => {
-    fetchMock.mockResolvedValueOnce(json({ error: 'Too many requests' }, 429)).mockResolvedValueOnce(json(IP_API_RAW))
-    const intel = await lookupIp(IP)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(String(fetchMock.mock.calls[0][0])).toContain('https://api.ipapi.is/')
-    expect(String(fetchMock.mock.calls[1][0])).toContain(`http://ip-api.com/json/${IP}`)
+    expect(String(fetchMock.mock.calls[0][0])).toContain(`ip-api.com/json/${IP}`)
     expect(upserts()).toEqual([{ name: 'upsert_ip_reputation_cache', args: { p_ip: IP, p_payload: IP_API_RAW } }])
     expect(intel).toMatchObject({ ok: true, provider: 'ip-api.com', isDatacenter: true })
+    // The cached payload reads back to exactly what the live lookup returned.
     expect(parseCachedPayload(IP_API_RAW)).toEqual(intel)
   })
 
-  it('falls back to ip-api.com when api.ipapi.is returns an error body', async () => {
-    fetchMock.mockResolvedValueOnce(json({ error: 'Invalid IP' })).mockResolvedValueOnce(json(IP_API_RAW))
-    expect(await lookupIp(IP)).toMatchObject({ ok: true, provider: 'ip-api.com' })
+  it('falls back to ipapi.is and caches it as a tagged payload that reads back identically', async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: 'fail', message: 'quota' })).mockResolvedValueOnce(json(IPAPI_IS_RAW))
+    const intel = await lookupIp(IP)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const payload = upserts()[0]?.args.p_payload
+    expect(payload).toEqual({ source: 'ipapi.is', raw: IPAPI_IS_RAW })
+    expect(parseCachedPayload(payload)).toEqual(intel)
   })
 
-  it('does not write to the cache when both providers fail', async () => {
-    fetchMock.mockResolvedValueOnce(json({}, 503)).mockResolvedValueOnce(json({ status: 'fail', message: 'reserved range' }))
+  it('does not write to the cache when the external lookups fail', async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: 'fail', message: 'reserved range' })).mockResolvedValueOnce(json({}, 503))
     const intel = await lookupIp(IP)
     expect(intel).toMatchObject({ ok: false })
-    expect(intel?.error).toContain('ipapi.is HTTP 503')
     expect(intel?.error).toContain('reserved range')
     expect(upserts()).toHaveLength(0)
   })
@@ -134,9 +110,9 @@ describe('lookupIp with the Supabase 7-day cache', () => {
   it('falls back to the live lookup when the cache RPC errors', async () => {
     rpcImpl = async (name) =>
       name === 'get_ip_reputation_cache' ? { data: null, error: { message: 'permission denied' } } : { data: true, error: null }
-    fetchMock.mockResolvedValueOnce(json(IPAPI_IS_RAW))
+    fetchMock.mockResolvedValueOnce(json(IP_API_RAW))
     const intel = await lookupIp(IP)
-    expect(intel).toMatchObject({ ok: true, asn: 7922 })
+    expect(intel).toMatchObject({ ok: true, provider: 'ip-api.com' })
     expect(warn).toHaveBeenCalledWith('ip_reputation_cache read failed:', 'permission denied')
   })
 
@@ -144,15 +120,15 @@ describe('lookupIp with the Supabase 7-day cache', () => {
     rpcImpl = async () => {
       throw new Error('network down')
     }
-    fetchMock.mockResolvedValueOnce(json(IPAPI_IS_RAW))
+    fetchMock.mockResolvedValueOnce(json(IP_API_RAW))
     const intel = await lookupIp(IP)
-    expect(intel).toMatchObject({ ok: true, asn: 7922 })
+    expect(intel).toMatchObject({ ok: true, provider: 'ip-api.com' })
     expect(warn).toHaveBeenCalledTimes(2)
   })
 
   it('treats an unrecognised cached payload as a miss', async () => {
     rpcImpl = async (name) => ({ data: name === 'get_ip_reputation_cache' ? { foo: 1 } : true, error: null })
-    fetchMock.mockResolvedValueOnce(json(IPAPI_IS_RAW))
+    fetchMock.mockResolvedValueOnce(json(IP_API_RAW))
     expect(await lookupIp(IP)).toMatchObject({ ok: true })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
