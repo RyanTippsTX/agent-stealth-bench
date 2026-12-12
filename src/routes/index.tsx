@@ -38,7 +38,7 @@ function Landing() {
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to={user ? '/dashboard' : '/login'} className="btn-primary px-5 py-3 text-base">
-                {user ? 'Open your bench' : 'Start benchmarking — free'}
+                {user ? 'Open your bench' : 'Start benchmarking'}
               </Link>
               <Link to="/demo" reloadDocument className="btn-ghost px-5 py-3 text-base">
                 Live demo
