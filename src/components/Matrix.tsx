@@ -1,11 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID } from '~/lib/signals'
 import type { DashboardRun, DashboardSubject } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE } from './Status'
 import { timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
-import { SignalDialog } from './SignalExplainer'
+import { SignalDialog, type ObservedSignal } from './SignalExplainer'
 
 function InfoIcon() {
   return (
@@ -15,6 +15,15 @@ function InfoIcon() {
     </svg>
   )
 }
+
+type Hover = { row: string | null; col: string | null }
+const NO_HOVER: Hover = { row: null, col: null }
+
+/** Crosshair look: a subtle opaque tint for the hovered row/column, a ringed cell where they cross. */
+const HL = {
+  line: 'bg-ink-800',
+  cross: 'bg-ink-700 inset-ring inset-ring-signal/45',
+} as const
 
 export function Matrix({
   subjects,
@@ -34,12 +43,80 @@ export function Matrix({
   busySubject: string | null
 }) {
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length)
-  const [openSignal, setOpenSignal] = useState<string | null>(null)
+  const signals = cats.flatMap((c) => c.signals)
+  const tableRef = useRef<HTMLTableElement>(null)
+  const [open, setOpen] = useState<{ signal: string; subjectId?: string; observed?: ObservedSignal } | null>(null)
+  const [hover, setHover] = useState<Hover>(NO_HOVER)
+  // roving tabindex: one signal cell is in the tab order, arrow keys move between cells
+  const [active, setActive] = useState({ r: 0, c: 0 })
+  const ar = Math.min(active.r, Math.max(subjects.length - 1, 0))
+  const ac = Math.min(active.c, signals.length - 1)
+
+  // while the explainer is open, keep the crosshair on what opened it
+  const hl: Hover = open ? { row: open.subjectId ?? null, col: open.signal } : hover
+  const lineCls = (row: string | null, col: string | null) => {
+    const r = row !== null && row === hl.row
+    const c = col !== null && col === hl.col
+    return r && c ? 'cross' : r ? 'row' : c ? 'col' : undefined
+  }
+
+  // One delegated handler for mouse and keyboard focus: every highlightable cell carries data-r / data-c.
+  const track = (e: React.SyntheticEvent) => {
+    const cell = (e.target as Element).closest<HTMLElement>('td, th')
+    const next = { row: cell?.dataset.r ?? null, col: cell?.dataset.c ?? null }
+    setHover((h) => (h.row === next.row && h.col === next.col ? h : next))
+  }
+  const clear = () => setHover(NO_HOVER)
+
+  const focusCell = (r: number, c: number) => {
+    tableRef.current?.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`)?.focus()
+  }
+  const onCellKey = (e: React.KeyboardEvent, r: number, c: number) => {
+    const last = { r: subjects.length - 1, c: signals.length - 1 }
+    const to: Record<string, [number, number] | undefined> = {
+      ArrowLeft: [r, Math.max(c - 1, 0)],
+      ArrowRight: [r, Math.min(c + 1, last.c)],
+      ArrowUp: [r - 1, c],
+      ArrowDown: [Math.min(r + 1, last.r), c],
+      Home: [r, 0],
+      End: [r, last.c],
+    }
+    const t = to[e.key]
+    if (!t) return
+    e.preventDefault()
+    if (t[0] < 0) {
+      tableRef.current?.querySelector<HTMLElement>(`[data-signal-header="${signals[c].id}"]`)?.focus()
+      return
+    }
+    setActive({ r: t[0], c: t[1] })
+    focusCell(t[0], t[1])
+  }
+  const onHeaderKey = (e: React.KeyboardEvent, c: number) => {
+    if (e.key !== 'ArrowDown' || !subjects.length) return
+    e.preventDefault()
+    setActive({ r: 0, c })
+    focusCell(0, c)
+  }
+
   return (
     <div className="card overflow-hidden">
-      <SignalDialog def={openSignal ? SIGNALS_BY_ID[openSignal] : null} onClose={() => setOpenSignal(null)} />
+      <SignalDialog
+        def={open ? SIGNALS_BY_ID[open.signal] : null}
+        observed={open?.observed}
+        onClose={() => setOpen(null)}
+      />
       <div className="overflow-x-auto">
-        <table className="border-separate border-spacing-0 text-sm">
+        <table
+          ref={tableRef}
+          data-matrix
+          className="border-separate border-spacing-0 text-sm"
+          onMouseOver={track}
+          onMouseLeave={clear}
+          onFocus={track}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) clear()
+          }}
+        >
           <thead>
             <tr>
               <th data-matrix-subject-col className="w-44 min-w-44 bg-ink-900 border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[300px]" rowSpan={2}>
@@ -48,42 +125,69 @@ export function Matrix({
               <th className="border-b border-l border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400" rowSpan={2}>
                 Risk
               </th>
-              {cats.map((c) => (
-                <th key={c.category} colSpan={c.signals.length} className="border-b border-l border-ink-700 bg-ink-900 px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-300 whitespace-nowrap" title={c.blurb}>
-                  {c.label}
-                </th>
-              ))}
+              {cats.map((c) => {
+                const on = c.signals.some((s) => s.id === hl.col)
+                return (
+                  <th
+                    key={c.category}
+                    colSpan={c.signals.length}
+                    className={`border-b border-l border-ink-700 bg-ink-900 px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap transition-colors ${on ? 'text-ink-100' : 'text-ink-300'}`}
+                    title={c.blurb}
+                  >
+                    {c.label}
+                  </th>
+                )
+              })}
             </tr>
             <tr>
               {cats.flatMap((c) =>
-                c.signals.map((s, i) => (
-                  <th key={s.id} className={`border-b border-ink-700 bg-ink-900 align-bottom p-0 ${i === 0 ? 'border-l' : ''}`}>
-                    <button
-                      type="button"
-                      data-signal-header={s.id}
-                      aria-haspopup="dialog"
-                      aria-label={`${s.name}: what this signal means`}
-                      title={`${s.name} (click for details)`}
-                      onClick={() => setOpenSignal(s.id)}
-                      className="group/sig flex h-40 w-7 cursor-pointer flex-col items-center justify-end gap-1 overflow-hidden pb-2 text-ink-400 hover:bg-ink-850 hover:text-signal focus-visible:bg-ink-850 focus-visible:text-signal focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal"
+                c.signals.map((s, i) => {
+                  const on = hl.col === s.id
+                  const ci = signals.indexOf(s)
+                  return (
+                    <th
+                      key={s.id}
+                      data-c={s.id}
+                      data-hl={on ? 'col' : undefined}
+                      className={`border-b border-ink-700 align-bottom p-0 ${i === 0 ? 'border-l' : ''} ${on ? `${HL.line} shadow-[inset_0_-2px_0_var(--color-signal)]` : 'bg-ink-900'}`}
                     >
-                      <span className="[writing-mode:vertical-rl] rotate-180 max-h-32 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-normal underline decoration-dotted decoration-ink-500 underline-offset-2 group-hover/sig:decoration-signal">
-                        {s.name}
-                      </span>
-                      <InfoIcon />
-                    </button>
-                  </th>
-                )),
+                      <button
+                        type="button"
+                        data-signal-header={s.id}
+                        aria-haspopup="dialog"
+                        aria-label={`${s.name}: what this signal means`}
+                        title={`${s.name} (click for details)`}
+                        onClick={() => setOpen({ signal: s.id })}
+                        onKeyDown={(e) => onHeaderKey(e, ci)}
+                        className={`group/sig flex h-40 w-7 cursor-pointer flex-col items-center justify-end gap-1 overflow-hidden pb-2 focus-visible:text-signal focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${on ? 'text-signal' : 'text-ink-400'}`}
+                      >
+                        <span className={`[writing-mode:vertical-rl] rotate-180 max-h-32 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-normal underline decoration-dotted underline-offset-2 ${on ? 'decoration-signal' : 'decoration-ink-500'}`}>
+                          {s.name}
+                        </span>
+                        <InfoIcon />
+                      </button>
+                    </th>
+                  )
+                }),
               )}
             </tr>
           </thead>
           <tbody>
-            {subjects.map((subj) => {
-              const run = subj.runs.find((r) => r.id === selectedRun[subj.id]) ?? subj.runs[0]
+            {subjects.map((subj, ri) => {
+              const runIdx = Math.max(subj.runs.findIndex((r) => r.id === selectedRun[subj.id]), 0)
+              const run = subj.runs[runIdx] as DashboardRun | undefined
+              const runLabel = run
+                ? `Run ${subj.runs.length - runIdx} · ${RUN_STATE_LABEL[run.analysis.progress.state]} · ${timeAgo(run.created_at)}`
+                : ''
               const byId = new Map(run?.analysis.signals.map((s) => [s.id, s]) ?? [])
+              const rowOn = hl.row === subj.id
               return (
-                <tr key={subj.id} className="group">
-                  <td className="w-44 max-w-44 bg-ink-900 group-hover:bg-ink-850 border-b border-ink-800 px-3 py-3 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4">
+                <tr key={subj.id} data-subject-row={subj.id}>
+                  <td
+                    data-r={subj.id}
+                    data-hl={rowOn ? 'row' : undefined}
+                    className={`w-44 max-w-44 border-b border-ink-800 px-3 py-3 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
+                  >
                     <div className="font-medium leading-snug">{subj.name}</div>
                     {subj.notes && <div className="text-xs text-ink-500 line-clamp-1" title={subj.notes}>{subj.notes}</div>}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -96,8 +200,9 @@ export function Matrix({
                             onChange={(e) => onSelectRun(subj.id, e.target.value)}
                           >
                             {subj.runs.map((r, i) => (
-                              <option key={r.id} value={r.id}>
-                                Run {subj.runs.length - i} · {RUN_STATE_LABEL[r.analysis.progress.state]} · {timeAgo(r.created_at)}
+                              // relative time differs between the server render and hydration
+                              <option key={r.id} value={r.id} suppressHydrationWarning>
+                                {`Run ${subj.runs.length - i} · ${RUN_STATE_LABEL[r.analysis.progress.state]} · ${timeAgo(r.created_at)}`}
                               </option>
                             ))}
                           </select>
@@ -123,21 +228,51 @@ export function Matrix({
                       <button className="btn-danger py-1 px-2 text-xs" onClick={() => onDelete(subj)}>Delete</button>
                     </div>
                   </td>
-                  <td className="border-b border-l border-ink-800 px-2 text-center align-middle">
+                  <td
+                    data-r={subj.id}
+                    data-hl={rowOn ? 'row' : undefined}
+                    className={`border-b border-l border-ink-800 px-2 text-center align-middle ${rowOn ? HL.line : ''}`}
+                  >
                     {run ? <RiskBadge score={run.analysis.risk.score} label={run.analysis.risk.label} /> : <span className="text-ink-600">—</span>}
                   </td>
                   {cats.flatMap((c) =>
                     c.signals.map((s, i) => {
                       const r = byId.get(s.id)
                       const st = STATUS_STYLE[r?.status ?? 'na']
+                      const ci = signals.indexOf(s)
+                      const line = lineCls(subj.id, s.id)
+                      const name = SIGNALS_BY_ID[s.id].name
                       return (
-                        <td key={s.id} className={`border-b border-ink-800 p-0.5 text-center align-middle ${i === 0 ? 'border-l' : ''}`}>
-                          <div
-                            className={`mx-auto grid h-6 w-6 place-items-center rounded-md text-[11px] font-bold ${st.bg} ${st.text}`}
-                            title={`${SIGNALS_BY_ID[s.id].name} — ${st.label}\n${r?.summary ?? 'No run yet'}`}
+                        <td
+                          key={s.id}
+                          data-r={subj.id}
+                          data-c={s.id}
+                          data-hl={line}
+                          className={`border-b border-ink-800 p-0 text-center align-middle ${i === 0 ? 'border-l' : ''} ${line === 'cross' ? HL.cross : line ? HL.line : ''}`}
+                        >
+                          <button
+                            type="button"
+                            data-cell={`${ri}:${ci}`}
+                            data-signal-cell={s.id}
+                            tabIndex={ri === ar && ci === ac ? 0 : -1}
+                            aria-haspopup="dialog"
+                            aria-label={`${name}, ${subj.name}: ${st.label}. Show details`}
+                            title={`${name} — ${st.label}\n${r?.summary ?? 'No run yet'}`}
+                            onClick={() =>
+                              setOpen({
+                                signal: s.id,
+                                subjectId: subj.id,
+                                observed: run ? { subjectName: subj.name, runLabel, runId: run.id, result: r } : undefined,
+                              })
+                            }
+                            onFocus={() => setActive({ r: ri, c: ci })}
+                            onKeyDown={(e) => onCellKey(e, ri, ci)}
+                            className="grid h-8 w-7 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal"
                           >
-                            {r ? st.glyph : ''}
-                          </div>
+                            <span className={`grid h-6 w-6 place-items-center rounded-md text-[11px] font-bold ${st.bg} ${st.text}`} aria-hidden>
+                              {r ? st.glyph : ''}
+                            </span>
+                          </button>
                         </td>
                       )
                     }),
@@ -161,7 +296,7 @@ export function Legend() {
           {STATUS_STYLE[k].label}
         </span>
       ))}
-      <span className="text-ink-500">· Hover a cell for evidence; click a column name to see how it works.</span>
+      <span className="text-ink-500">· Click a cell for that run's evidence, or a column name to see how the signal works.</span>
     </div>
   )
 }
