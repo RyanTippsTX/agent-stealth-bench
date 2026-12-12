@@ -22,6 +22,19 @@
   --color-warn: #fbbf24;
   --color-fail: #f87171;
   --color-info: #93c5fd;
+
+  /* /demo: a status or counter that just changed */
+  --animate-flash: flash 1.1s ease-out;
+  @keyframes flash {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-signal) 65%, transparent);
+      transform: scale(1.06);
+    }
+    100% {
+      box-shadow: 0 0 0 8px transparent;
+      transform: scale(1);
+    }
+  }
 }
 
 @layer base {
