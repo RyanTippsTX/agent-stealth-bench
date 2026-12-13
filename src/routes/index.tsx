@@ -52,8 +52,8 @@ function Landing() {
         <h2 className="font-display text-3xl font-semibold tracking-tight">How it works</h2>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
-            ['01', 'Pick your AI product', 'Choose ChatGPT, Claude Code, Grok Bot or dozens of others. We list the different ways it can reach the web, which look nothing alike to a website.'],
-            ['02', 'Send your agent', 'One copy-paste prompt tests every tool, each on its own private URL: read a code, type it in, submit, scroll to the footer, report back.'],
+            ['01', 'Pick your AI product', 'Choose ChatGPT, Claude Code, Grok Bot or any other. You do not need to know which web tools it has.'],
+            ['02', 'Send your agent', 'One copy-paste prompt tests a plain page fetch and its best browser, each on its own private URL: read a code, type it in, submit, report back.'],
             ['03', 'See how you got caught', 'A report compares the tools side by side, explains why they differ and says which to use. Drill into any run for evidence, raw headers and a bot risk score.'],
           ].map(([n, t, d]) => (
             <div key={n} className="card p-6">

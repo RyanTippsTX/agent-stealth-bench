@@ -5,6 +5,7 @@ import type { DashboardRun, DashboardSubject } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
+import { TierChip } from './TierChip'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
 
 function InfoIcon() {
@@ -189,6 +190,12 @@ export function Matrix({
                     className={`w-44 max-w-44 border-b border-ink-800 px-3 py-3 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
                   >
                     <div className="font-medium leading-snug">{subj.name}</div>
+                    {run?.analysis.observed && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-400">
+                        <TierChip tier={run.analysis.observed.tier} />
+                        {run.analysis.reportedTool && <span>{run.analysis.reportedTool}</span>}
+                      </div>
+                    )}
                     {subj.notes && <div className="text-xs text-ink-500 line-clamp-1" title={subj.notes}>{subj.notes}</div>}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       {subj.runs.length > 0 && run ? (

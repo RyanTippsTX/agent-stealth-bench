@@ -3,7 +3,7 @@
  * same per-run analysis the matrix uses, so nothing here needs its own storage.
  */
 import { CATEGORY_META, SIGNALS_BY_ID, type EvaluatedSignal, type RunAnalysis, type SignalStatus } from './signals'
-import { ANY_TOOL, findTool } from './suggestions'
+import { partOf, type PartKind } from './suggestions'
 import { TIER_META, checkTier, type TierCheck, type ToolTier } from './tiers'
 import type { Run, Subject } from './types'
 
@@ -16,11 +16,11 @@ export interface ReportSubject extends Subject {
 
 export interface ToolResult {
   subject: ReportSubject
-  /** display name of the tool */
+  /** display name: the tool name the agent reported, else the generic part label */
   tool: string
-  /** the type this tool is supposed to be (unknown for custom tools) */
-  expected: ToolTier | undefined
-  /** the type used for explanations: what was observed, else what was expected */
+  /** the kind of access the prompt asked for */
+  asked: PartKind
+  /** what the evidence says showed up; undefined until the page was visited */
   tier: ToolTier | undefined
   /** the run the report is based on: the newest one the agent visited, else the newest */
   run: ReportRun | null
@@ -41,7 +41,7 @@ export function toolResult(subject: ReportSubject): ToolResult {
   const newest = subject.runs[0] ?? null
   const visited = subject.runs.find((r) => r.analysis.observed) ?? null
   const run = visited ?? newest
-  const expected = findTool(subject.agent, subject.tool)?.tier
+  const asked = partOf(subject.tool)
   const observed = run?.analysis.observed ?? null
   const tells = (run?.analysis.signals ?? [])
     .filter((s) => (s.status === 'fail' || s.status === 'warn') && SIGNALS_BY_ID[s.id]?.weight)
@@ -49,15 +49,15 @@ export function toolResult(subject: ReportSubject): ToolResult {
     .sort((a, b) => Number(b.status === 'fail') - Number(a.status === 'fail') || b.weight - a.weight)
   return {
     subject,
-    tool: subject.tool || subject.name,
-    expected,
-    tier: observed?.tier ?? expected,
+    tool: run?.analysis.reportedTool || subject.tool || subject.name,
+    asked,
+    tier: observed?.tier,
     run,
     pendingRun: newest && newest !== run ? newest : null,
     tested: !!observed,
     completed: run?.analysis.progress.state === 'completed',
     score: observed ? (run?.analysis.risk.score ?? null) : null,
-    check: checkTier(expected, observed),
+    check: checkTier(asked, observed),
     tells,
   }
 }
@@ -213,7 +213,7 @@ export function buildSkill(product: string, results: ToolResult[]): string {
       lines.push('')
     }
   }
-  const untested = results.filter((r) => !r.tested && r.subject.tool !== ANY_TOOL)
+  const untested = results.filter((r) => !r.tested)
   if (untested.length) {
     lines.push('## Not tested', '', ...untested.map((r) => `- ${r.tool}: no result. Treat it as unknown until it is tested.`), '')
   }

@@ -2,7 +2,7 @@
 
 **Which AI agent + browser tool combos get detected as bots, and how can a site tell?**
 
-You pick the AI product you use (e.g. *ChatGPT*, *Claude Code*, *Grok Bot*). The app lists the ways that product can reach the web (a server-side fetcher, a cloud browser, an extension in your own browser, …) and writes a prompt that tests each one: one part per tool, each with its own private URL. On each test page the agent does a tiny task: read a code, type it in, submit, scroll to the footer, and report back a confirmation code. Meanwhile the page records the same signals a bot-detection system would use.
+You pick the AI product you use (e.g. *ChatGPT*, *Claude Code*, *Grok Bot*). The app writes one prompt with two parts, each on its own private URL: a plain page fetch, and the best real browser the agent can drive. The prompt never names a tool, because tool names change every few months. The agent picks its own tool for each part and says which it used. On each test page the agent does a tiny task: read a code, type it in, submit, scroll to the footer, and report back a confirmation code. Meanwhile the page records the same signals a bot-detection system would use, and labels the run by what actually showed up (server-side fetcher, cloud browser, your own browser, …).
 
 You get a **product report** that puts the tools side by side, explains why they differ, says which one to use, and builds one web-access skill for the agent from all of its tools. You read the skill text first, then paste it into the agent. The dashboard also has a subjects × signals matrix and a per-run drill-down with plain-language "how a site knows" explanations and a bot risk score.
 
@@ -24,7 +24,7 @@ pnpm typecheck
 pnpm test          # unit tests (vitest)
 pnpm build
 pnpm e2e [baseUrl] # headless Chrome + curl end-to-end check (see scripts/e2e.mjs)
-pnpm e2e:product [baseUrl] # product flow through the UI: multi-part prompt, report, skill
+pnpm e2e:product [baseUrl] # product flow through the UI: two-part prompt, report, skill
 ```
 
 Only the **publishable** key is used. A missing env var throws a clear error on first use. The schema lives in `supabase/migrations/`.
@@ -36,9 +36,9 @@ subjects ─< runs ─< run_events (raw jsonb)
 ```
 
 - **Products.** A subject is one agent + one web tool. A product is every subject that shares an agent name, so product tests and reports need no table of their own.
-  - `src/lib/suggestions.ts` is the catalog: each product's tools, the kind of web access each one is, and whether it lives in a separate mode or app (those get their own prompt).
-  - `src/lib/tiers.ts` explains each kind of tool and classifies what actually visited, so the report can say when an agent used a different tool than the one named.
-  - `src/lib/prompt.ts` writes the multi-part prompt; `src/lib/report.ts` ranks the tools, makes the recommendation and builds the skill.
+  - `src/lib/suggestions.ts` lists product names only, plus the generic parts (page fetch, best browser) each product is tested on. No tool names, so it does not go stale when a product renames a mode.
+  - `src/lib/tiers.ts` explains each kind of tool and classifies what actually visited, so the report can say when a "browser" part was really a fetch.
+  - `src/lib/prompt.ts` writes the prompt; `src/lib/report.ts` ranks the tools, makes the recommendation and builds the skill.
 
 - **Run page** `src/routes/r.$token.tsx` (public, no auth). Its server loader (`src/server/run.functions.ts`) validates the token, captures the request (headers with cookies and authorization redacted, IP, Vercel geo, any JA3/JA4 headers, and ipapi.is IP reputation cached per instance), and stores a `server_request` event. The task code and instructions are plain server-rendered HTML.
 - **No-JS detection:** an `<img>` pixel, a CSS background pixel and a `<noscript>` pixel (`/api/px/<token>/*.gif` → `pixel` events). The client sends a `js_beacon` on hydration.

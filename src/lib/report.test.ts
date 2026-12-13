@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { buildAgentPrompt, runUrl } from './prompt'
 import { buildSkill, buildSkillPrompt, rankTools, recommend, toolResult, type ReportSubject } from './report'
 import { analyzeRun } from './signals'
-import { ANY_TOOL, KNOWN_AGENTS, groupBySession } from './suggestions'
-import { checkTier, isTestable } from './tiers'
+import { EXTRA_BROWSER, KNOWN_AGENTS, PARTS, defaultParts, partOf } from './suggestions'
+import { checkTier } from './tiers'
 import type { Run, RunEvent } from './types'
 
 const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
@@ -31,81 +31,91 @@ function subject(tool: string, events: (id: string) => RunEvent[] | null): Repor
   }
 }
 
-const fetcher = subject('Search / browse (ChatGPT-User)', (id) => [ev(id, 'server_request', page('Mozilla/5.0 AppleWebKit/537.36; compatible; ChatGPT-User/1.0; +https://openai.com/bot', true))])
-const cloud = subject('Agent mode (cloud browser)', (id) => [
+const fetcher = subject(PARTS.fetch.label, (id) => [ev(id, 'server_request', page('Mozilla/5.0 AppleWebKit/537.36; compatible; ChatGPT-User/1.0; +https://openai.com/bot', true))])
+const cloud = subject(PARTS.browser.label, (id) => [
   ev(id, 'server_request', page(CHROME, true)),
   ev(id, 'js_beacon', { t: 10 }),
 ])
-const untested = subject('Atlas browser agent mode', () => null)
+const untested = subject(EXTRA_BROWSER, () => null)
+// the agent fell back to a fetch for the browser part, and the owner recorded the tool name it gave
+const fellBack = subject(`${EXTRA_BROWSER} 2`, (id) => [
+  ev(id, 'server_request', page('Mozilla/5.0 (compatible; ChatGPT-User/1.0)', true)),
+  ev(id, 'tool_report', { tool: 'web.run' }),
+])
 
 describe('catalog', () => {
-  it('gives every tool a type, and only search tools are untestable', () => {
-    for (const a of KNOWN_AGENTS) for (const t of a.tools) expect(t.tier, `${a.agent} · ${t.tool}`).toBeTruthy()
-    const search = KNOWN_AGENTS.flatMap((a) => a.tools).filter((t) => !isTestable(t.tier))
-    expect(search.map((t) => t.tier)).toEqual(['search'])
+  it('lists products only, each with the parts to test', () => {
+    expect(new Set(KNOWN_AGENTS.map((a) => a.agent)).size).toBe(KNOWN_AGENTS.length)
+    for (const a of KNOWN_AGENTS) expect(a.parts.length, a.agent).toBeGreaterThan(0)
+    expect(defaultParts('ChatGPT')).toEqual(['fetch', 'browser'])
+    expect(defaultParts('Perplexity Comet')).toEqual(['browser'])
+    expect(defaultParts('Human')).toEqual(['any'])
+    expect(defaultParts('Some product nobody listed')).toEqual(['fetch', 'browser'])
   })
 
-  it('groups tools that share a conversation and splits out separate modes', () => {
-    const g = groupBySession('ChatGPT', [
-      { tool: 'Agent mode (cloud browser)' }, { tool: 'Search / browse (ChatGPT-User)' }, { tool: ANY_TOOL }, { tool: 'Atlas browser agent mode' },
-    ])
-    expect(g.map((x) => x.parts.map((p) => p.tool))).toEqual([
-      ['Search / browse (ChatGPT-User)', ANY_TOOL],
-      ['Agent mode (cloud browser)'],
-      ['Atlas browser agent mode'],
-    ])
-    expect(g[1].setup).toMatch(/Agent mode/)
-    // Claude Code's tools all live in one session; frameworks get one prompt per tool
-    expect(groupBySession('Claude Code', [{ tool: 'WebFetch' }, { tool: 'Playwright MCP' }, { tool: 'curl (Bash)' }])).toHaveLength(1)
-    expect(groupBySession('Playwright', [{ tool: 'Chromium headless' }, { tool: 'Chromium headed' }])).toHaveLength(2)
-    expect(groupBySession('My bot', [{ tool: 'a' }, { tool: 'b' }])).toHaveLength(1)
+  it('reads the kind of access back from a stored subject', () => {
+    expect(partOf(PARTS.fetch.label)).toBe('fetch')
+    expect(partOf(PARTS.browser.label)).toBe('browser')
+    expect(partOf(`${EXTRA_BROWSER} 3`)).toBe('browser')
+    // subjects created before this change keep their tool names and carry no expectation
+    expect(partOf('Agent mode (cloud browser)')).toBe('any')
+    expect(partOf(null)).toBe('any')
   })
 })
 
 describe('prompt', () => {
-  it('writes one literal URL per part and forbids substitution', () => {
+  it('asks for kinds of access, never for a named tool', () => {
     const p = buildAgentPrompt({
       parts: [
-        { tool: 'WebFetch', url: runUrl('https://x.test/', 'a'.repeat(36), 1) },
-        { tool: 'Playwright MCP', url: runUrl('https://x.test', 'b'.repeat(36), 2) },
-        { tool: ANY_TOOL, url: runUrl('https://x.test', 'c'.repeat(36), 3) },
+        { tool: PARTS.fetch.label, url: runUrl('https://x.test/', 'a'.repeat(36), 1) },
+        { tool: PARTS.browser.label, url: runUrl('https://x.test', 'b'.repeat(36), 2) },
       ],
     })
-    expect(p).toContain(`Part 1: use ONLY your "WebFetch"\nURL: https://x.test/r/${'a'.repeat(36)}?part=1`)
-    expect(p).toContain(`Part 2: use ONLY your "Playwright MCP"\nURL: https://x.test/r/${'b'.repeat(36)}?part=2`)
-    expect(p).toContain('Part 3: use any other web tool you have')
-    expect(p).toContain('Do not substitute another tool')
-    expect(p).toContain('the tool you actually used')
+    expect(p).toContain(`Part 1: a plain page fetch.`)
+    expect(p).toContain(`URL: https://x.test/r/${'a'.repeat(36)}?part=1`)
+    expect(p).toContain('Part 2: a real browser.')
+    expect(p).toContain(`URL: https://x.test/r/${'b'.repeat(36)}?part=2`)
+    expect(p).toContain('prefer a browser on my own computer')
+    expect(p).toContain('Do not substitute a different kind of tool')
+    expect(p).toContain('the exact name of the tool you used')
+    expect(p).not.toMatch(/Agent mode|Atlas|WebFetch|Playwright/)
   })
 
-  it('keeps a single tool to a simple prompt with no part label', () => {
-    const p = buildAgentPrompt({ parts: [{ tool: 'WebFetch', url: runUrl('https://x.test', 'a'.repeat(36)) }] })
+  it('keeps a single part to a simple prompt with no part label', () => {
+    const p = buildAgentPrompt({ parts: [{ tool: EXTRA_BROWSER, url: runUrl('https://x.test', 'a'.repeat(36)) }] })
     expect(p).not.toContain('Part 1')
-    expect(p).toContain(`ONLY your "WebFetch": https://x.test/r/${'a'.repeat(36)}\n`)
-    expect(p).toContain('Do not substitute another tool')
+    expect(p).toContain(`Open this page: https://x.test/r/${'a'.repeat(36)}\n`)
+    expect(p).toContain('This test is for a real browser.')
+    expect(buildAgentPrompt({ parts: [{ tool: 'curl', url: 'https://x.test/r/x' }] })).toContain('whichever single web tool you would normally use')
   })
 })
 
 describe('report', () => {
-  const results = [fetcher, cloud, untested].map(toolResult)
+  const results = [fetcher, cloud, untested, fellBack].map(toolResult)
 
   it('classifies what showed up and compares it with what was asked for', () => {
     expect(fetcher.runs[0].analysis.observed?.tier).toBe('fetcher')
     expect(cloud.runs[0].analysis.observed?.tier).toBe('cloud_browser')
     expect(untested.runs[0].analysis.observed).toBeNull()
-    expect(results[0].check?.mismatch).toBe(false)
-    // asked for a browser, a fetcher arrived
-    expect(checkTier('cloud_browser', fetcher.runs[0].analysis.observed)?.mismatch).toBe(true)
-    expect(checkTier('fetcher', cloud.runs[0].analysis.observed)?.mismatch).toBe(true)
-    expect(checkTier('own_browser', cloud.runs[0].analysis.observed)?.mismatch).toBe(false)
+    expect(results.map((r) => r.check?.mismatch)).toEqual([false, false, undefined, true])
+    expect(results[3].check?.message).toMatch(/A browser was asked for, but the visit ran no JavaScript/)
+    expect(checkTier('fetch', cloud.runs[0].analysis.observed)?.mismatch).toBe(true)
+    expect(checkTier('any', cloud.runs[0].analysis.observed)).toBeNull()
+  })
+
+  it('labels a run with the tool name the agent reported', () => {
+    expect(results[3].tool).toBe('web.run')
+    expect(results[0].tool).toBe(PARTS.fetch.label)
+    // recording the name is the owner's action, not agent activity
+    expect(fellBack.runs[0].analysis.progress.lastActivityAt).toBe('2026-12-13T10:00:05Z')
   })
 
   it('ranks tested tools before untested ones and recommends a browser', () => {
     const ranked = rankTools(results)
-    expect(ranked[ranked.length - 1].tool).toBe('Atlas browser agent mode')
+    expect(ranked[ranked.length - 1].tool).toBe(EXTRA_BROWSER)
     const rec = recommend(results)
-    expect(rec.best?.tool).toBe('Agent mode (cloud browser)')
-    expect(rec.points.join(' ')).toContain('Search / browse (ChatGPT-User)')
+    expect(rec.best?.tool).toBe(PARTS.browser.label)
+    expect(rec.points.join(' ')).toContain('web.run')
     expect(recommend([toolResult(untested)]).best).toBeNull()
     expect(recommend([toolResult(fetcher)]).headline).toMatch(/real browser/)
   })
@@ -113,10 +123,10 @@ describe('report', () => {
   it('builds one skill from every tool', () => {
     const skill = buildSkill('ChatGPT', results)
     expect(skill).toMatch(/^---\nname: web-access-chatgpt\n/)
-    expect(skill).toContain('| Agent mode (cloud browser) | Browser in the cloud |')
-    expect(skill).toContain('| Search / browse (ChatGPT-User) | Server-side fetcher |')
+    expect(skill).toContain(`| ${PARTS.browser.label} | Browser in the cloud |`)
+    expect(skill).toContain('| web.run | Server-side fetcher |')
     expect(skill).toContain('## Not tested')
-    expect(skill).toContain('- Atlas browser agent mode: no result')
+    expect(skill).toContain(`- ${EXTRA_BROWSER}: no result`)
     expect(skill).toContain('Built into the tool')
     const prompt = buildSkillPrompt('ChatGPT', skill)
     expect(prompt).toContain('save the playbook below as a reusable skill called "web-access-chatgpt"')

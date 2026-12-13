@@ -86,6 +86,8 @@ export interface SignalContext {
   completion: { method: string; via?: string; at: string } | null
   wrongCodes: number
   humanReport: { reported: string; match: boolean } | null
+  /** the tool name the agent said it used, pasted in by the owner */
+  toolReport: string | null
   /** read-time run state (in progress / not completed / completed) */
   progress: RunProgress
 }

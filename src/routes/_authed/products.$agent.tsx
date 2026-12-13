@@ -1,7 +1,7 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useMemo, useState } from 'react'
-import { createProductTest, getProductReport } from '~/server/data.functions'
+import { createProductTest, getProductReport, reportToolName } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
 import { CopyButton } from '~/components/CopyButton'
 import { RunPrompts } from '~/components/RunPrompt'
@@ -9,6 +9,7 @@ import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from '~/componen
 import { TierChip } from '~/components/TierChip'
 import { KEY_FACTS, buildSkill, buildSkillPrompt, factFor, rankTools, recommend, toolResult } from '~/lib/report'
 import { isLive } from '~/lib/run-progress'
+import { EXTRA_BROWSER, PARTS } from '~/lib/suggestions'
 import { TIER_META, type ToolTier } from '~/lib/tiers'
 import { timeAgo } from '~/lib/time'
 
@@ -23,8 +24,19 @@ function ProductReport() {
   const { user } = Route.useRouteContext()
   const router = useRouter()
   const createTest = useServerFn(createProductTest)
+  const saveTool = useServerFn(reportToolName)
   const [busy, setBusy] = useState(false)
   const [showSkill, setShowSkill] = useState(true)
+
+  async function start(tools: string[]) {
+    setBusy(true)
+    try {
+      await createTest({ data: { agent, tools } })
+      await router.invalidate()
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const results = useMemo(() => rankTools(subjects.map(toolResult)), [subjects])
   const rec = useMemo(() => recommend(results), [results])
@@ -66,21 +78,23 @@ function ProductReport() {
                 {live && <span className="ml-3 inline-flex items-center gap-2 text-xs"><span className="h-2 w-2 rounded-full bg-signal animate-pulse" />Updating while runs are in progress</span>}
               </p>
             </div>
-            <button
-              className="btn-ghost"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true)
-                try {
-                  await createTest({ data: { agent, tools: subjects.map((s) => s.tool).filter((t): t is string => !!t) } })
-                  await router.invalidate()
-                } finally {
-                  setBusy(false)
-                }
-              }}
-            >
-              {busy ? 'Creating…' : 'Test all tools again'}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                className="btn-ghost"
+                disabled={busy}
+                title="For another app or mode of the same product, such as a browser extension or a desktop app. Paste the prompt there."
+                data-add-browser
+                onClick={() => {
+                  const n = subjects.filter((s) => (s.tool ?? '').startsWith(EXTRA_BROWSER)).length
+                  return start([n ? `${EXTRA_BROWSER} ${n + 1}` : EXTRA_BROWSER])
+                }}
+              >
+                + Test another browser
+              </button>
+              <button className="btn-ghost" disabled={busy} onClick={() => start(subjects.map((s) => s.tool).filter((t): t is string => !!t))}>
+                {busy ? 'Creating…' : 'Test everything again'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -88,10 +102,11 @@ function ProductReport() {
           <section className="card border-signal/40 p-5 sm:p-6">
             <p className="text-xs uppercase tracking-wider text-signal">Waiting for your agent</p>
             <p className="mt-1 text-sm text-ink-400">
-              {waiting.length} tool{waiting.length === 1 ? ' has' : 's have'} a test page nobody has visited yet. Paste this into a fresh chat with {agent}.
+              {waiting.length} test page{waiting.length === 1 ? ' has' : 's have'} not been visited yet. Paste this into {agent}. For "another browser", paste it in
+              the other app or mode you want to test (a browser extension, a desktop app).
             </p>
             <div className="mt-4">
-              <RunPrompts origin={origin} agent={agent} items={waiting} compact={tested.length > 0} />
+              <RunPrompts origin={origin} agent={agent} items={waiting} />
             </div>
           </section>
         )}
@@ -116,9 +131,19 @@ function ProductReport() {
                 <tr className="border-b border-ink-700 text-left align-bottom">
                   <th className="p-3 font-normal text-ink-400">Least detectable first</th>
                   {results.map((r) => (
-                    <th key={r.subject.id} className="p-3 font-normal" data-tool-column={r.tool}>
-                      <div className="font-medium text-ink-100">{r.tool}</div>
+                    <th key={r.subject.id} className="p-3 font-normal" data-tool-column={r.subject.tool ?? ''} data-observed={r.tier}>
+                      <div className="text-xs text-ink-400">{r.subject.tool || PARTS[r.asked].label}</div>
                       <div className="mt-1.5"><TierChip tier={r.tier} /></div>
+                      {r.tested && r.run && (
+                        <ToolName
+                          key={r.run.id}
+                          initial={r.run.analysis.reportedTool ?? ''}
+                          onSave={async (tool) => {
+                            await saveTool({ data: { runId: r.run!.id, tool } })
+                            await router.invalidate()
+                          }}
+                        />
+                      )}
                     </th>
                   ))}
                 </tr>
@@ -193,11 +218,12 @@ function ProductReport() {
         </section>
 
         {/* 3. Why they differ */}
+        {tiers.length > 0 && (
         <section className="space-y-3">
           <div>
             <h2 className="font-display text-xl font-semibold">Why these tools differ</h2>
             <p className="mt-1 text-sm text-ink-400 max-w-3xl">
-              Most of what a website can learn follows from the kind of tool, not the AI model behind it. These are the kinds {agent} has, from hardest to easiest to detect.
+              Most of what a website can learn follows from the kind of tool, not the AI model behind it. These are the kinds that showed up for {agent}, from hardest to easiest to detect.
             </p>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
@@ -218,6 +244,7 @@ function ProductReport() {
             })}
           </div>
         </section>
+        )}
 
         {/* 4. What exposes each tool */}
         {tested.length > 0 && (
@@ -300,5 +327,42 @@ function ProductReport() {
         </section>
       </main>
     </div>
+  )
+}
+
+/** Small inline field for the tool name the agent reported; it becomes the run's label everywhere. */
+function ToolName({ initial, onSave }: { initial: string; onSave: (tool: string) => Promise<void> }) {
+  const [value, setValue] = useState(initial)
+  const [saving, setSaving] = useState(false)
+  const dirty = value.trim() !== initial
+  return (
+    <form
+      className="mt-2 flex max-w-56 gap-1"
+      data-tool-name
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!dirty) return
+        setSaving(true)
+        try {
+          await onSave(value)
+        } finally {
+          setSaving(false)
+        }
+      }}
+    >
+      <input
+        className="min-w-0 flex-1 rounded-md border border-ink-700 bg-ink-950 px-2 py-1 text-xs text-ink-100 placeholder:text-ink-500"
+        placeholder="Tool the agent named"
+        aria-label="Tool the agent said it used"
+        value={value}
+        maxLength={80}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      {dirty && (
+        <button className="rounded-md border border-signal/50 px-2 text-xs text-signal" disabled={saving}>
+          {saving ? '…' : 'Save'}
+        </button>
+      )}
+    </form>
   )
 }

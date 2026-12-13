@@ -243,3 +243,23 @@ export const reportConfirmationCode = createServerFn({ method: 'POST' })
     if (e2) throw new Error(e2.message)
     return { match }
   })
+
+/**
+ * The owner pastes the tool name the agent said it used. The prompt never names tools, so this is
+ * what labels the run. Stored as a `tool_report` event, the same way as the confirmation check.
+ */
+export const reportToolName = createServerFn({ method: 'POST' })
+  .validator((d: { runId: string; tool: string }) => {
+    if (!isUuid(d?.runId)) throw new Error('Bad run id')
+    return { runId: d.runId, tool: String(d?.tool ?? '').trim().slice(0, 80) }
+  })
+  .handler(async ({ data }) => {
+    const { supabase } = await requireUser()
+    const { data: run, error } = await supabase.from('runs').select('token, started_at').eq('id', data.runId).maybeSingle()
+    if (error || !run) throw new Error('Run not found')
+    // recording an event marks a run as started, so only label runs the agent has already visited
+    if (!run.started_at) throw new Error('This run has not been visited yet')
+    const { error: e2 } = await getSupabaseAnonClient().rpc('record_run_event', { p_token: run.token, p_kind: 'tool_report', p_data: { tool: data.tool } })
+    if (e2) throw new Error(e2.message)
+    return { ok: true }
+  })

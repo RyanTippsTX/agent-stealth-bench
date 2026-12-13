@@ -5,7 +5,7 @@
  */
 import type { SignalContext } from './signals/types'
 
-export type ToolTier = 'human' | 'fetcher' | 'script' | 'search' | 'cloud_browser' | 'automated_browser' | 'own_browser'
+export type ToolTier = 'human' | 'fetcher' | 'script' | 'cloud_browser' | 'automated_browser' | 'own_browser'
 
 export interface TierMeta {
   label: string
@@ -70,18 +70,7 @@ export const TIER_META: Record<ToolTier, TierMeta> = {
     runsJs: false,
     exposure: 4,
   },
-  search: {
-    label: 'Search index',
-    what: 'A search engine query. The agent reads a search provider\'s stored copy and never contacts the site itself.',
-    sees: 'Nothing from the agent. Only the search provider\'s crawler ever visited, at some earlier time.',
-    outcome: 'Cannot be tested here: a private test link is not in any search index. It also cannot reach pages behind a login or fresh content.',
-    runsJs: false,
-    exposure: 6,
-  },
 }
-
-/** Search tools can't open a private link, so they can't be benchmarked. */
-export const isTestable = (tier: ToolTier | undefined) => tier !== 'search'
 
 export interface ObservedClient {
   /** the type of client the evidence points to */
@@ -118,23 +107,19 @@ export interface TierCheck {
 }
 
 /**
- * Compares the tool the human asked for with what arrived. Only the clear case counts as a mismatch:
- * a browser was asked for and something without JavaScript came (or the reverse). Differences inside
- * the browser family (cloud vs. local) depend on IP data and VPNs, so they are reported, not flagged.
+ * Compares the kind of access the prompt asked for with what arrived. Only the clear case counts as
+ * a mismatch: a browser was asked for and something without JavaScript came, or the reverse.
+ * Which browser it was (cloud vs. local) is reported by the classification, not judged here.
  */
-export function checkTier(expected: ToolTier | undefined, observed: ObservedClient | null): TierCheck | null {
-  if (!observed || !expected) return null
+export function checkTier(asked: 'fetch' | 'browser' | 'any', observed: ObservedClient | null): TierCheck | null {
+  if (!observed || asked === 'any') return null
   const seen = `What showed up looks like: ${TIER_META[observed.tier].label}.`
-  const exp = TIER_META[expected]
-  if (exp.runsJs !== observed.js) {
-    return {
-      mismatch: true,
-      message: exp.runsJs
-        ? `Expected a browser, but the visit ran no JavaScript. ${seen} The agent may have used a different tool than the one named.`
-        : `Expected a tool that only downloads the page, but the visit ran JavaScript like a real browser. ${seen} The agent may have used a different tool than the one named.`,
-    }
+  if (asked === 'browser') {
+    return observed.js
+      ? { mismatch: false, message: `A real browser, as asked. ${seen}` }
+      : { mismatch: true, message: `A browser was asked for, but the visit ran no JavaScript. ${seen} The agent may have fallen back to a simpler tool.` }
   }
-  if (expected === 'human' || expected === observed.tier) return { mismatch: false, message: `Matches the tool that was asked for (${TIER_META[observed.tier].label}).` }
-  if (exp.runsJs) return { mismatch: false, message: `A browser, as expected. ${seen}` }
-  return { mismatch: false, message: `No JavaScript, as expected. ${seen}` }
+  return observed.js
+    ? { mismatch: true, message: `A plain page fetch was asked for, but the visit ran JavaScript like a real browser. ${seen} The agent may have used its browser for this part.` }
+    : { mismatch: false, message: `No JavaScript, as asked. ${seen}` }
 }

@@ -39,7 +39,7 @@ export interface RunProgress {
 }
 
 /** Event kinds the owner writes; they don't count as agent activity. */
-const OWNER_KINDS = new Set(['human_report'])
+const OWNER_KINDS = new Set(['human_report', 'tool_report'])
 
 export function completionPath(method: string | undefined, via: string | undefined): CompletionPath {
   if (method === 'js') return 'js'
