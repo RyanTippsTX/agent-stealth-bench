@@ -23,13 +23,17 @@ export interface DashboardSubject extends Subject {
   runs: DashboardRun[]
 }
 
-export const getDashboard = createServerFn({ method: 'GET' }).handler(async () => {
-  const { supabase, user } = await requireUser()
-  const [{ data: subjects, error: e1 }, { data: runs, error: e2 }] = await Promise.all([
-    supabase.from('subjects').select('*').order('created_at', { ascending: true }),
-    supabase.from('runs').select('*').order('created_at', { ascending: false }),
-  ])
+type Db = ReturnType<typeof getSupabaseServerClient>
+
+/** The signed-in user's subjects with every run analysed. `agent` narrows it to one product. */
+async function loadSubjects(supabase: Db, agent?: string): Promise<DashboardSubject[]> {
+  let q = supabase.from('subjects').select('*').order('created_at', { ascending: true })
+  if (agent !== undefined) q = q.eq('agent', agent)
+  const { data: subjects, error: e1 } = await q
   if (e1) throw new Error(e1.message)
+  const subjectIds = ((subjects ?? []) as Subject[]).map((s) => s.id)
+  if (!subjectIds.length) return []
+  const { data: runs, error: e2 } = await supabase.from('runs').select('*').in('subject_id', subjectIds).order('created_at', { ascending: false })
   if (e2) throw new Error(e2.message)
   const runIds = (runs ?? []).map((r) => r.id)
   // Events for all runs (paged; behavior is flushed as cumulative snapshots so counts stay small).
@@ -53,7 +57,7 @@ export const getDashboard = createServerFn({ method: 'GET' }).handler(async () =
     list.push(ev)
     byRun.set(ev.run_id, list)
   }
-  const out: DashboardSubject[] = ((subjects ?? []) as Subject[]).map((s) => ({
+  return ((subjects ?? []) as Subject[]).map((s) => ({
     ...s,
     runs: ((runs ?? []) as Run[])
       .filter((r) => r.subject_id === s.id)
@@ -62,8 +66,73 @@ export const getDashboard = createServerFn({ method: 'GET' }).handler(async () =
         return { ...r, eventCount: evs.length, analysis: analyzeRun(r, evs) }
       }),
   }))
-  return { email: user.email ?? '', origin: getRequestOrigin(), subjects: out }
+}
+
+export const getDashboard = createServerFn({ method: 'GET' }).handler(async () => {
+  const { supabase, user } = await requireUser()
+  return { email: user.email ?? '', origin: getRequestOrigin(), subjects: await loadSubjects(supabase) }
 })
+
+/** Everything for one product's report: all of its tools (subjects sharing the agent name) and their runs. */
+export const getProductReport = createServerFn({ method: 'GET' })
+  .validator((d: { agent: string }) => {
+    const agent = typeof d?.agent === 'string' ? d.agent.trim().slice(0, 120) : ''
+    if (!agent) throw new Error('Bad product')
+    return { agent }
+  })
+  .handler(async ({ data }) => {
+    const { supabase } = await requireUser()
+    const subjects = await loadSubjects(supabase, data.agent)
+    if (!subjects.length) throw redirect({ to: '/dashboard' })
+    return { agent: data.agent, origin: getRequestOrigin(), subjects }
+  })
+
+const MAX_TOOLS_PER_TEST = 12
+
+/**
+ * Starts a test of a product: one subject per web tool (reused if that agent + tool already exists)
+ * and a fresh run for each. Subjects stay one-agent-one-tool rows, so this needs no schema change;
+ * the product is simply the shared agent name.
+ */
+export const createProductTest = createServerFn({ method: 'POST' })
+  .validator((d: { agent: string; tools: string[]; notes?: string }) => {
+    const clean = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
+    const agent = clean(d?.agent, 100)
+    if (!agent) throw new Error('Choose a product')
+    const seen = new Set<string>()
+    const tools: string[] = []
+    for (const t of Array.isArray(d?.tools) ? d.tools : []) {
+      const tool = clean(t, 100)
+      if (!tool || seen.has(tool.toLowerCase())) continue
+      seen.add(tool.toLowerCase())
+      tools.push(tool)
+    }
+    if (!tools.length) throw new Error('Pick at least one tool')
+    if (tools.length > MAX_TOOLS_PER_TEST) throw new Error(`At most ${MAX_TOOLS_PER_TEST} tools per test`)
+    return { agent, tools, notes: clean(d?.notes, 2000) }
+  })
+  .handler(async ({ data }) => {
+    const { supabase } = await requireUser()
+    const { data: existing, error } = await supabase.from('subjects').select('*').eq('agent', data.agent)
+    if (error) throw new Error(error.message)
+    const out: { subject: Subject; run: Run }[] = []
+    for (const tool of data.tools) {
+      let subject = ((existing ?? []) as Subject[]).find((s) => (s.tool ?? '').toLowerCase() === tool.toLowerCase())
+      if (!subject) {
+        const { data: row, error: e1 } = await supabase
+          .from('subjects')
+          .insert({ name: `${data.agent} · ${tool}`.slice(0, 120), agent: data.agent, tool, notes: data.notes })
+          .select('*')
+          .single()
+        if (e1) throw new Error(e1.message)
+        subject = row as Subject
+      }
+      const { data: run, error: e2 } = await supabase.from('runs').insert({ subject_id: subject.id }).select('*').single()
+      if (e2) throw new Error(e2.message)
+      out.push({ subject, run: run as Run })
+    }
+    return { agent: data.agent, items: out }
+  })
 
 export const createSubject = createServerFn({ method: 'POST' })
   .validator((d: { name: string; agent?: string; tool?: string; notes?: string }) => {

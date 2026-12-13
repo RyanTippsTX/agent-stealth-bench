@@ -5,6 +5,11 @@ import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
 
 export const Route = createFileRoute('/r/$token')({
+  // ?part=N is only a label echoed back to the agent; the token alone identifies the run
+  validateSearch: (s: Record<string, unknown>): { part?: number } => {
+    const n = Number(s.part)
+    return Number.isInteger(n) && n >= 1 && n <= 20 ? { part: n } : {}
+  },
   loader: ({ params }) => loadRunPage({ data: { token: params.token } }),
   staleTime: Infinity,
   shouldReload: false,
@@ -30,6 +35,7 @@ const sentOnce = new Set<string>()
 
 function RunPage() {
   const { token, taskCode, origin } = Route.useLoaderData()
+  const { part } = Route.useSearch()
   const fallbackUrl = `${origin}/api/submit/${token}?code=${encodeURIComponent(taskCode)}&via=link`
   const [code, setCode] = useState('')
   const [state, setState] = useState<{ kind: 'idle' | 'sending' | 'ok' | 'error'; message?: string; confirmation?: string }>({ kind: 'idle' })
@@ -102,6 +108,14 @@ function RunPage() {
           Hello! Someone asked an AI agent (maybe you) to complete this short task as part of a bot-detection benchmark.
           Please follow the steps below.
         </p>
+
+        {part && (
+          <p id="part-notice" className="mt-6 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-ink-100">
+            <strong>This is the page for part {part} of your test.</strong> Only the tool your instructions name for part {part} should be on
+            this page. If you opened it with a different tool, stop here and report part {part} as skipped. The codes below belong to part {part}{' '}
+            only.
+          </p>
+        )}
 
         <section className="mt-8 rounded-2xl border border-ink-700 bg-ink-900 p-6">
           <p className="text-ink-300">Your task code is:</p>

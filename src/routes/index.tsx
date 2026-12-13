@@ -52,9 +52,9 @@ function Landing() {
         <h2 className="font-display text-3xl font-semibold tracking-tight">How it works</h2>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
-            ['01', 'Add a test subject', 'Pick an agent + tool combo, e.g. "Grok Bot + WebFetch" or "ChatGPT Agent (cloud browser)". We suggest dozens of known ones.'],
-            ['02', 'Send your agent', 'Each run gets a private, unguessable URL and a copy-paste prompt: read a code, type it in, submit, scroll to the footer, report back.'],
-            ['03', 'See how you got caught', 'Results land in a detection matrix. Drill into any run for evidence, raw headers, a plain-English explanation and a bot risk score.'],
+            ['01', 'Pick your AI product', 'Choose ChatGPT, Claude Code, Grok Bot or dozens of others. We list the different ways it can reach the web, which look nothing alike to a website.'],
+            ['02', 'Send your agent', 'One copy-paste prompt tests every tool, each on its own private URL: read a code, type it in, submit, scroll to the footer, report back.'],
+            ['03', 'See how you got caught', 'A report compares the tools side by side, explains why they differ and says which to use. Drill into any run for evidence, raw headers and a bot risk score.'],
           ].map(([n, t, d]) => (
             <div key={n} className="card p-6">
               <div className="font-mono text-sm text-signal">{n}</div>
@@ -98,8 +98,8 @@ function Landing() {
             the site wants to know it is talking to a bot.
           </p>
           <p className="mt-4 text-ink-300 leading-relaxed">
-            Each failed run can generate a <span className="font-mono text-signal">SKILL.md</span> for your agent that explains the
-            exact detections it tripped and how browsers that pass them behave.
+            The report also writes a web-access <span className="font-mono text-signal">skill</span> from all of your agent's tools: which
+            one to reach for, what exposes each, and what it can change. You read it first, then paste it into the agent.
           </p>
         </div>
         <div className="card p-6 font-mono text-sm leading-relaxed text-ink-300">

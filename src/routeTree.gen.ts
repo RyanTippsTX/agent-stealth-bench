@@ -15,11 +15,11 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as SignalsRouteImport } from './routes/signals'
 import { Route as AuthedDashboardRouteImport } from './routes/_authed/dashboard'
 import { Route as RTokenRouteImport } from './routes/r.$token'
+import { Route as AuthedProductsAgentRouteImport } from './routes/_authed/products.$agent'
 import { Route as AuthedRunsRunIdRouteImport } from './routes/_authed/runs.$runId'
 import { Route as ApiCompleteTokenRouteImport } from './routes/api/complete.$token'
 import { Route as ApiDemoPxFileRouteImport } from './routes/api/demo-px.$file'
 import { Route as ApiEvTokenRouteImport } from './routes/api/ev.$token'
-import { Route as ApiSkillRunIdRouteImport } from './routes/api/skill.$runId'
 import { Route as ApiSubmitTokenRouteImport } from './routes/api/submit.$token'
 import { Route as ApiPxTokenFileRouteImport } from './routes/api/px.$token.$file'
 
@@ -52,6 +52,11 @@ const RTokenRoute = RTokenRouteImport.update({
   path: '/r/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthedProductsAgentRoute = AuthedProductsAgentRouteImport.update({
+  id: '/products/$agent',
+  path: '/products/$agent',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const AuthedRunsRunIdRoute = AuthedRunsRunIdRouteImport.update({
   id: '/runs/$runId',
   path: '/runs/$runId',
@@ -72,11 +77,6 @@ const ApiEvTokenRoute = ApiEvTokenRouteImport.update({
   path: '/api/ev/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiSkillRunIdRoute = ApiSkillRunIdRouteImport.update({
-  id: '/api/skill/$runId',
-  path: '/api/skill/$runId',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiSubmitTokenRoute = ApiSubmitTokenRouteImport.update({
   id: '/api/submit/$token',
   path: '/api/submit/$token',
@@ -94,11 +94,11 @@ export interface FileRoutesByFullPath {
   '/signals': typeof SignalsRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/r/$token': typeof RTokenRoute
+  '/products/$agent': typeof AuthedProductsAgentRoute
   '/runs/$runId': typeof AuthedRunsRunIdRoute
   '/api/complete/$token': typeof ApiCompleteTokenRoute
   '/api/demo-px/$file': typeof ApiDemoPxFileRoute
   '/api/ev/$token': typeof ApiEvTokenRoute
-  '/api/skill/$runId': typeof ApiSkillRunIdRoute
   '/api/submit/$token': typeof ApiSubmitTokenRoute
   '/api/px/$token/$file': typeof ApiPxTokenFileRoute
 }
@@ -108,11 +108,11 @@ export interface FileRoutesByTo {
   '/signals': typeof SignalsRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/r/$token': typeof RTokenRoute
+  '/products/$agent': typeof AuthedProductsAgentRoute
   '/runs/$runId': typeof AuthedRunsRunIdRoute
   '/api/complete/$token': typeof ApiCompleteTokenRoute
   '/api/demo-px/$file': typeof ApiDemoPxFileRoute
   '/api/ev/$token': typeof ApiEvTokenRoute
-  '/api/skill/$runId': typeof ApiSkillRunIdRoute
   '/api/submit/$token': typeof ApiSubmitTokenRoute
   '/api/px/$token/$file': typeof ApiPxTokenFileRoute
 }
@@ -124,11 +124,11 @@ export interface FileRoutesById {
   '/signals': typeof SignalsRoute
   '/_authed/dashboard': typeof AuthedDashboardRoute
   '/r/$token': typeof RTokenRoute
+  '/_authed/products/$agent': typeof AuthedProductsAgentRoute
   '/_authed/runs/$runId': typeof AuthedRunsRunIdRoute
   '/api/complete/$token': typeof ApiCompleteTokenRoute
   '/api/demo-px/$file': typeof ApiDemoPxFileRoute
   '/api/ev/$token': typeof ApiEvTokenRoute
-  '/api/skill/$runId': typeof ApiSkillRunIdRoute
   '/api/submit/$token': typeof ApiSubmitTokenRoute
   '/api/px/$token/$file': typeof ApiPxTokenFileRoute
 }
@@ -140,11 +140,11 @@ export interface FileRouteTypes {
     | '/signals'
     | '/dashboard'
     | '/r/$token'
+    | '/products/$agent'
     | '/runs/$runId'
     | '/api/complete/$token'
     | '/api/demo-px/$file'
     | '/api/ev/$token'
-    | '/api/skill/$runId'
     | '/api/submit/$token'
     | '/api/px/$token/$file'
   fileRoutesByTo: FileRoutesByTo
@@ -154,11 +154,11 @@ export interface FileRouteTypes {
     | '/signals'
     | '/dashboard'
     | '/r/$token'
+    | '/products/$agent'
     | '/runs/$runId'
     | '/api/complete/$token'
     | '/api/demo-px/$file'
     | '/api/ev/$token'
-    | '/api/skill/$runId'
     | '/api/submit/$token'
     | '/api/px/$token/$file'
   id:
@@ -169,11 +169,11 @@ export interface FileRouteTypes {
     | '/signals'
     | '/_authed/dashboard'
     | '/r/$token'
+    | '/_authed/products/$agent'
     | '/_authed/runs/$runId'
     | '/api/complete/$token'
     | '/api/demo-px/$file'
     | '/api/ev/$token'
-    | '/api/skill/$runId'
     | '/api/submit/$token'
     | '/api/px/$token/$file'
   fileRoutesById: FileRoutesById
@@ -187,7 +187,6 @@ export interface RootRouteChildren {
   ApiCompleteTokenRoute: typeof ApiCompleteTokenRoute
   ApiDemoPxFileRoute: typeof ApiDemoPxFileRoute
   ApiEvTokenRoute: typeof ApiEvTokenRoute
-  ApiSkillRunIdRoute: typeof ApiSkillRunIdRoute
   ApiSubmitTokenRoute: typeof ApiSubmitTokenRoute
   ApiPxTokenFileRoute: typeof ApiPxTokenFileRoute
 }
@@ -236,6 +235,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authed/products/$agent': {
+      id: '/_authed/products/$agent'
+      path: '/products/$agent'
+      fullPath: '/products/$agent'
+      preLoaderRoute: typeof AuthedProductsAgentRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/runs/$runId': {
       id: '/_authed/runs/$runId'
       path: '/runs/$runId'
@@ -264,13 +270,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiEvTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/skill/$runId': {
-      id: '/api/skill/$runId'
-      path: '/api/skill/$runId'
-      fullPath: '/api/skill/$runId'
-      preLoaderRoute: typeof ApiSkillRunIdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/submit/$token': {
       id: '/api/submit/$token'
       path: '/api/submit/$token'
@@ -290,11 +289,13 @@ declare module '@tanstack/react-router' {
 
 interface AuthedRouteChildren {
   AuthedDashboardRoute: typeof AuthedDashboardRoute
+  AuthedProductsAgentRoute: typeof AuthedProductsAgentRoute
   AuthedRunsRunIdRoute: typeof AuthedRunsRunIdRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedDashboardRoute: AuthedDashboardRoute,
+  AuthedProductsAgentRoute: AuthedProductsAgentRoute,
   AuthedRunsRunIdRoute: AuthedRunsRunIdRoute,
 }
 
@@ -310,7 +311,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCompleteTokenRoute: ApiCompleteTokenRoute,
   ApiDemoPxFileRoute: ApiDemoPxFileRoute,
   ApiEvTokenRoute: ApiEvTokenRoute,
-  ApiSkillRunIdRoute: ApiSkillRunIdRoute,
   ApiSubmitTokenRoute: ApiSubmitTokenRoute,
   ApiPxTokenFileRoute: ApiPxTokenFileRoute,
 }

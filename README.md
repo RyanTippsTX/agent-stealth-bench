@@ -2,7 +2,9 @@
 
 **Which AI agent + browser tool combos get detected as bots, and how can a site tell?**
 
-You add "test subjects" (e.g. *Grok Bot + WebFetch*, *ChatGPT Agent (cloud browser)*, *Claude in Chrome*, *Browser Use*), create a run, and paste the generated prompt into the agent. The agent visits a private test page and does a tiny task: read a code, type it in, submit, scroll to the footer, and report back a confirmation code. Meanwhile the page records the same signals a bot-detection system would use. The dashboard then shows a subjects × signals matrix, a per-run drill-down with plain-language "how a site knows" explanations, a bot risk score, and a generated `SKILL.md` for the agent.
+You pick the AI product you use (e.g. *ChatGPT*, *Claude Code*, *Grok Bot*). The app lists the ways that product can reach the web (a server-side fetcher, a cloud browser, an extension in your own browser, …) and writes a prompt that tests each one: one part per tool, each with its own private URL. On each test page the agent does a tiny task: read a code, type it in, submit, scroll to the footer, and report back a confirmation code. Meanwhile the page records the same signals a bot-detection system would use.
+
+You get a **product report** that puts the tools side by side, explains why they differ, says which one to use, and builds one web-access skill for the agent from all of its tools. You read the skill text first, then paste it into the agent. The dashboard also has a subjects × signals matrix and a per-run drill-down with plain-language "how a site knows" explanations and a bot risk score.
 
 Built for a Supabase hackathon. The detection reference is in [`docs/bot-detection-research.md`](docs/bot-detection-research.md).
 
@@ -22,6 +24,7 @@ pnpm typecheck
 pnpm test          # unit tests (vitest)
 pnpm build
 pnpm e2e [baseUrl] # headless Chrome + curl end-to-end check (see scripts/e2e.mjs)
+pnpm e2e:product [baseUrl] # product flow through the UI: multi-part prompt, report, skill
 ```
 
 Only the **publishable** key is used. A missing env var throws a clear error on first use. The schema lives in `supabase/migrations/`.
@@ -31,6 +34,11 @@ Only the **publishable** key is used. A missing env var throws a clear error on 
 ```
 subjects ─< runs ─< run_events (raw jsonb)
 ```
+
+- **Products.** A subject is one agent + one web tool. A product is every subject that shares an agent name, so product tests and reports need no table of their own.
+  - `src/lib/suggestions.ts` is the catalog: each product's tools, the kind of web access each one is, and whether it lives in a separate mode or app (those get their own prompt).
+  - `src/lib/tiers.ts` explains each kind of tool and classifies what actually visited, so the report can say when an agent used a different tool than the one named.
+  - `src/lib/prompt.ts` writes the multi-part prompt; `src/lib/report.ts` ranks the tools, makes the recommendation and builds the skill.
 
 - **Run page** `src/routes/r.$token.tsx` (public, no auth). Its server loader (`src/server/run.functions.ts`) validates the token, captures the request (headers with cookies and authorization redacted, IP, Vercel geo, any JA3/JA4 headers, and ipapi.is IP reputation cached per instance), and stores a `server_request` event. The task code and instructions are plain server-rendered HTML.
 - **No-JS detection:** an `<img>` pixel, a CSS background pixel and a `<noscript>` pixel (`/api/px/<token>/*.gif` → `pixel` events). The client sends a `js_beacon` on hydration.
@@ -57,7 +65,7 @@ Add an object to one of the arrays in `src/lib/signals/defs-*.ts`:
   name: 'Short name',
   category: 'automation',        // identity | network | javascript | automation | consistency | fingerprint | behavior
   weight: 3,                      // 0 = informational, 5 = decisive
-  how: 'How a site knows…',       // shown in drill-down, /signals and SKILL.md
+  how: 'How a site knows…',       // shown in drill-down and /signals
   evade: 'What agents do about it…',
   evaluate(ctx) {                 // ctx: page request, all requests, pixels, jsBeacon, fingerprint, behavior, completion…
     return { status: 'fail', summary: 'one-line evidence', evidence: { … } }
@@ -65,7 +73,7 @@ Add an object to one of the arrays in `src/lib/signals/defs-*.ts`:
 }
 ```
 
-If it needs new raw data, add the field in `src/probe/*` and to `src/lib/probe-types.ts`. Nothing else needs to change: the matrix, drill-down, risk score and SKILL.md all read from the registry.
+If it needs new raw data, add the field in `src/probe/*` and to `src/lib/probe-types.ts`. Nothing else needs to change: the matrix, drill-down, risk score and the generated skill all read from the registry.
 
 ## Risk score
 

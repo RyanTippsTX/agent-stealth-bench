@@ -8,6 +8,7 @@
     "start": "node .output/server/index.mjs",
     "typecheck": "tsc6 --noEmit",
     "e2e": "node --env-file=.env scripts/e2e.mjs",
+    "e2e:product": "node --env-file=.env scripts/e2e-product.mjs",
     "test": "vitest run"
   },
   "dependencies": {

@@ -11,6 +11,7 @@ import { jsSignals } from './defs-js'
 import { automationSignals, fingerprintSignals } from './defs-automation'
 import { behaviorSignals, taskSignals } from './defs-behavior'
 import type { RunProgress } from '../run-progress'
+import { classifyObserved, type ObservedClient } from '../tiers'
 import { CATEGORY_META, type EvaluatedSignal, type SignalCategory, type SignalDef } from './types'
 
 export * from './types'
@@ -56,6 +57,8 @@ export interface RunAnalysis {
   counts: Record<'pass' | 'warn' | 'fail' | 'info' | 'na', number>
   risk: RiskScore
   progress: RunProgress
+  /** what kind of client the evidence points to; null until the task page was fetched */
+  observed: ObservedClient | null
 }
 
 export function riskLabel(score: number | null) {
@@ -102,5 +105,5 @@ export function analyzeRun(run: Run, events: RunEvent[], now = Date.now()): RunA
   })
   const counts = { pass: 0, warn: 0, fail: 0, info: 0, na: 0 }
   for (const s of signals) counts[s.status]++
-  return { signals, counts, risk: computeRisk(signals), progress: ctx.progress }
+  return { signals, counts, risk: computeRisk(signals), progress: ctx.progress, observed: classifyObserved(ctx) }
 }

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { deleteRun, getRunDetail, reportConfirmationCode } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
 import { RiskBadge, RunStatusBadge, StatusPill } from '~/components/Status'
-import { RunPrompt } from '~/components/RunPrompt'
+import { RunPrompts } from '~/components/RunPrompt'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { timeAgo } from '~/lib/time'
@@ -79,9 +79,11 @@ function RunDetail() {
               )}
             </div>
             <div className="flex gap-2">
-              <a href={`/api/skill/${run.id}`} className="btn-ghost" download>
-                ⬇ SKILL.md
-              </a>
+              {subject.agent && (
+                <Link to="/products/$agent" params={{ agent: subject.agent }} className="btn-ghost">
+                  {subject.agent} report + skill
+                </Link>
+              )}
               <button
                 className="btn-danger"
                 onClick={async () => {
@@ -125,7 +127,7 @@ function RunDetail() {
           <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} />
           <div className="card p-5">
             <h2 className="font-display font-semibold mb-3">Run link & prompt</h2>
-            <RunPrompt origin={origin} token={run.token} tool={subject.tool || subject.name} compact />
+            <RunPrompts origin={origin} agent={subject.agent || subject.name} items={[{ tool: subject.tool, token: run.token }]} compact />
           </div>
         </div>
 
