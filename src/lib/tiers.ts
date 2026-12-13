@@ -116,8 +116,8 @@ export function checkTier(asked: 'fetch' | 'browser' | 'any', observed: Observed
   const seen = `What showed up looks like: ${TIER_META[observed.tier].label}.`
   if (asked === 'browser') {
     return observed.js
-      ? { mismatch: false, message: `A real browser, as asked. ${seen}` }
-      : { mismatch: true, message: `A browser was asked for, but the visit ran no JavaScript. ${seen} The agent may have fallen back to a simpler tool.` }
+      ? { mismatch: false, message: `A real browser, as expected. ${seen}` }
+      : { mismatch: true, message: `The agent was asked for its most capable tool, but the visit ran no JavaScript, so it was not a browser. ${seen} Either the agent has no browser tool, or it fell back to a simpler one.` }
   }
   return observed.js
     ? { mismatch: true, message: `A plain page fetch was asked for, but the visit ran JavaScript like a real browser. ${seen} The agent may have used its browser for this part.` }

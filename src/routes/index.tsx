@@ -53,8 +53,8 @@ function Landing() {
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
             ['01', 'Pick your AI product', 'Choose ChatGPT, Claude Code, Grok Bot or any other. You do not need to know which web tools it has.'],
-            ['02', 'Send your agent', 'One copy-paste prompt tests a plain page fetch and its best browser, each on its own private URL: read a code, type it in, submit, report back.'],
-            ['03', 'See how you got caught', 'A report compares the tools side by side, explains why they differ and says which to use. Drill into any run for evidence, raw headers and a bot risk score.'],
+            ['02', 'Send your agent', 'One copy-paste prompt sends it to a private test page with the best web tool it has: read a code, type it in, submit, report back.'],
+            ['03', 'See how you got caught', 'Compare products in one matrix. A report explains each result in plain words. Drill into any run for evidence, raw headers and a bot risk score.'],
           ].map(([n, t, d]) => (
             <div key={n} className="card p-6">
               <div className="font-mono text-sm text-signal">{n}</div>
@@ -98,8 +98,8 @@ function Landing() {
             the site wants to know it is talking to a bot.
           </p>
           <p className="mt-4 text-ink-300 leading-relaxed">
-            The report also writes a web-access <span className="font-mono text-signal">skill</span> from all of your agent's tools: which
-            one to reach for, what exposes each, and what it can change. You read it first, then paste it into the agent.
+            The report also writes a web-access <span className="font-mono text-signal">skill</span> for your agent: what gives it away,
+            what it can change, and when to ask you for a different tool. You read it first, then paste it into the agent.
           </p>
         </div>
         <div className="card p-6 font-mono text-sm leading-relaxed text-ink-300">

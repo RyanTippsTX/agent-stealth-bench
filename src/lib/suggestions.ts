@@ -9,44 +9,41 @@
  * Product names last checked against the web: 2026-12-13.
  */
 
-/** A kind of web access the prompt asks for. `any` = no expectation (control runs, scripts you run yourself). */
-export type PartKind = 'fetch' | 'browser' | 'any'
+/**
+ * What a run asks the agent for.
+ * - `browser`: the main test. The agent's most capable web tool, which should be a real browser.
+ * - `fetch`: an optional extra. A plain page download, to see how "it just read the link" looks.
+ * - `any`: no expectation (control runs, scripts and frameworks you run yourself).
+ */
+export type PartKind = 'browser' | 'fetch' | 'any'
 
 export interface PartMeta {
-  /** stored as the subject's tool, shown until the agent's own tool name is recorded */
+  /** stored as the subject's tool */
   label: string
-  /** shown in the form */
-  blurb: string
   /** what the prompt asks the agent to use */
   ask: string
 }
 
 export const PARTS: Record<PartKind, PartMeta> = {
+  browser: {
+    label: 'Best web tool',
+    ask: 'the most capable web tool you have: the one you would pick to log in to a website and use it. It should load the page in a real browser, run its JavaScript and let you type and click. If you have several, prefer a browser on my own computer (my own Chrome, a browser extension, a desktop app\'s built-in browser) over one in the cloud',
+  },
   fetch: {
     label: 'Page fetch (no browser)',
-    blurb: 'How it looks when it just reads a link: the page is downloaded, nothing is rendered or clicked.',
     ask: 'a plain page fetch. Use your simplest tool for downloading a web page without a browser (a fetch or "read URL" tool, or curl)',
-  },
-  browser: {
-    label: 'Best browser tool',
-    blurb: 'How it looks when it really browses: the most capable browser it can drive, ideally on your own computer.',
-    ask: 'a real browser. Use the most capable browser tool you have, one that loads the page, runs its JavaScript and lets you type and click. If you have several, prefer a browser on my own computer (my own Chrome, a browser extension, a desktop app\'s built-in browser) over one in the cloud',
   },
   any: {
     label: 'Web tool',
-    blurb: 'One visit with whatever you point at the page.',
     ask: 'whichever single web tool you would normally use',
   },
 }
 
-/** Label for an extra browser run made from another app or mode of the same product. */
-export const EXTRA_BROWSER = 'Another browser tool'
-
 /** Which kind of access a subject was asked for, from its stored tool label. Older and custom subjects are `any`. */
 export function partOf(tool: string | null | undefined): PartKind {
   const t = (tool ?? '').trim()
+  if (t === PARTS.browser.label) return 'browser'
   if (t === PARTS.fetch.label) return 'fetch'
-  if (t === PARTS.browser.label || t.startsWith(EXTRA_BROWSER)) return 'browser'
   return 'any'
 }
 
@@ -54,14 +51,12 @@ export interface KnownAgent {
   agent: string
   /** Vendor / category, shown as secondary text. */
   group: string
-  /** Parts tested by default. Most products get both; browser-only products and things you run yourself differ. */
-  parts: PartKind[]
+  /** True for things you run yourself (a control run, a script, a framework): there is no agent to choose a tool. */
+  selfRun?: boolean
 }
 
 export const HUMAN_AGENT = 'Human'
-const BOTH: PartKind[] = ['fetch', 'browser']
-
-const AGENTS: [agent: string, group: string, parts?: PartKind[]][] = [
+const AGENTS: [agent: string, group: string, selfRun?: boolean][] = [
   // assistants
   ['ChatGPT', 'OpenAI'],
   ['Claude', 'Anthropic'],
@@ -75,9 +70,9 @@ const AGENTS: [agent: string, group: string, parts?: PartKind[]][] = [
   ['Genspark', 'Genspark'],
   ['OpenClaw', 'Open source'],
   // AI browsers: the product is the browser
-  ['Perplexity Comet', 'AI browser', ['browser']],
-  ['Dia', 'AI browser', ['browser']],
-  ['Opera Neon', 'AI browser', ['browser']],
+  ['Perplexity Comet', 'AI browser'],
+  ['Dia', 'AI browser'],
+  ['Opera Neon', 'AI browser'],
   // coding agents
   ['Claude Code', 'Coding agent'],
   ['Codex', 'Coding agent'],
@@ -85,19 +80,19 @@ const AGENTS: [agent: string, group: string, parts?: PartKind[]][] = [
   ['GitHub Copilot', 'Coding agent'],
   ['Grok Build (formerly Cursor)', 'Coding agent'],
   // things you run yourself
-  ['Playwright', 'Developer tool', ['any']],
-  ['Puppeteer', 'Developer tool', ['any']],
-  ['Selenium', 'Developer tool', ['any']],
-  ['Browser Use', 'Developer tool', ['any']],
-  ['Browserbase', 'Developer tool', ['any']],
-  ['Amazon Nova Act', 'Developer tool', ['any']],
-  ['HTTP script (curl, Python)', 'Developer tool', ['any']],
+  ['Playwright', 'Developer tool', true],
+  ['Puppeteer', 'Developer tool', true],
+  ['Selenium', 'Developer tool', true],
+  ['Browser Use', 'Developer tool', true],
+  ['Browserbase', 'Developer tool', true],
+  ['Amazon Nova Act', 'Developer tool', true],
+  ['HTTP script (curl, Python)', 'Developer tool', true],
 ]
 
 /** Human (the baseline) first, then the rest in catalog order. */
 export const KNOWN_AGENTS: KnownAgent[] = [
-  { agent: HUMAN_AGENT, group: 'Baseline', parts: ['any'] },
-  ...AGENTS.map(([agent, group, parts]) => ({ agent, group, parts: parts ?? BOTH })),
+  { agent: HUMAN_AGENT, group: 'Baseline', selfRun: true },
+  ...AGENTS.map(([agent, group, selfRun]) => ({ agent, group, selfRun })),
 ]
 
 /** Case-insensitive lookup; returns undefined for custom products. */
@@ -107,7 +102,12 @@ export function findAgent(name: string): KnownAgent | undefined {
   return KNOWN_AGENTS.find((a) => a.agent.toLowerCase() === n)
 }
 
-/** Parts to test by default for a product, known or not. */
-export function defaultParts(agent: string): PartKind[] {
-  return findAgent(agent)?.parts ?? BOTH
+/** The main thing to test for a product, known or not. */
+export function mainPart(agent: string): PartKind {
+  return findAgent(agent)?.selfRun ? 'any' : 'browser'
+}
+
+/** Row title for a test: the product, plus the user's own label for a variant ("via home network"). */
+export function testName(agent: string, label?: string | null, kind: PartKind = 'browser'): string {
+  return [agent.trim(), label?.trim(), kind === 'fetch' ? 'page fetch' : ''].filter(Boolean).join(' · ').slice(0, 120)
 }

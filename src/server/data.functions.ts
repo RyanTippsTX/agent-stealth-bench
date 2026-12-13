@@ -4,6 +4,7 @@ import { getSupabaseAnonClient, getSupabaseServerClient } from './supabase.serve
 import { getRequestOrigin } from './request.server'
 import type { Run, RunEvent, Subject } from '~/lib/types'
 import { analyzeRun, type RunAnalysis } from '~/lib/signals'
+import { PARTS, mainPart, testName, type PartKind } from '~/lib/suggestions'
 
 async function requireUser() {
   const supabase = getSupabaseServerClient()
@@ -87,41 +88,33 @@ export const getProductReport = createServerFn({ method: 'GET' })
     return { agent: data.agent, origin: getRequestOrigin(), subjects }
   })
 
-const MAX_TOOLS_PER_TEST = 12
-
 /**
- * Starts a test of a product: one subject per web tool (reused if that agent + tool already exists)
- * and a fresh run for each. Subjects stay one-agent-one-tool rows, so this needs no schema change;
- * the product is simply the shared agent name.
+ * Starts a test of a product: one subject (reused when the same product + title already exists) and
+ * a fresh run. `label` names a variant of the same product, e.g. "traffic via home network".
+ * `fetch` adds the optional plain-page-fetch run; `'only'` creates just that run for a product already tested. A subject is still one row with an agent and a
+ * tool, so this needs no schema change; the product is simply the shared agent name.
  */
 export const createProductTest = createServerFn({ method: 'POST' })
-  .validator((d: { agent: string; tools: string[]; notes?: string }) => {
+  .validator((d: { agent: string; label?: string; notes?: string; fetch?: boolean | 'only' }) => {
     const clean = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
     const agent = clean(d?.agent, 100)
     if (!agent) throw new Error('Choose a product')
-    const seen = new Set<string>()
-    const tools: string[] = []
-    for (const t of Array.isArray(d?.tools) ? d.tools : []) {
-      const tool = clean(t, 100)
-      if (!tool || seen.has(tool.toLowerCase())) continue
-      seen.add(tool.toLowerCase())
-      tools.push(tool)
-    }
-    if (!tools.length) throw new Error('Pick at least one tool')
-    if (tools.length > MAX_TOOLS_PER_TEST) throw new Error(`At most ${MAX_TOOLS_PER_TEST} tools per test`)
-    return { agent, tools, notes: clean(d?.notes, 2000) }
+    return { agent, label: clean(d?.label, 60), notes: clean(d?.notes, 2000), fetch: d?.fetch === 'only' ? ('only' as const) : d?.fetch === true }
   })
   .handler(async ({ data }) => {
     const { supabase } = await requireUser()
     const { data: existing, error } = await supabase.from('subjects').select('*').eq('agent', data.agent)
     if (error) throw new Error(error.message)
+    const main = mainPart(data.agent)
+    const kinds: PartKind[] = main !== 'browser' || !data.fetch ? [main] : data.fetch === 'only' ? ['fetch'] : [main, 'fetch']
     const out: { subject: Subject; run: Run }[] = []
-    for (const tool of data.tools) {
-      let subject = ((existing ?? []) as Subject[]).find((s) => (s.tool ?? '').toLowerCase() === tool.toLowerCase())
+    for (const kind of kinds) {
+      const name = testName(data.agent, data.label, kind)
+      let subject = ((existing ?? []) as Subject[]).find((s) => s.name.toLowerCase() === name.toLowerCase() && s.tool === PARTS[kind].label)
       if (!subject) {
         const { data: row, error: e1 } = await supabase
           .from('subjects')
-          .insert({ name: `${data.agent} · ${tool}`.slice(0, 120), agent: data.agent, tool, notes: data.notes })
+          .insert({ name, agent: data.agent, tool: PARTS[kind].label, notes: data.notes })
           .select('*')
           .single()
         if (e1) throw new Error(e1.message)
@@ -132,6 +125,23 @@ export const createProductTest = createServerFn({ method: 'POST' })
       out.push({ subject, run: run as Run })
     }
     return { agent: data.agent, items: out }
+  })
+
+/** Rename a test or change its note, e.g. to say which setting a run of the same product used. */
+export const updateSubject = createServerFn({ method: 'POST' })
+  .validator((d: { id: string; name: string; notes?: string | null }) => {
+    if (!isUuid(d?.id)) throw new Error('Bad id')
+    const name = String(d?.name ?? '').trim().slice(0, 120)
+    if (!name) throw new Error('Name is required')
+    return { id: d.id, name, notes: typeof d?.notes === 'string' ? d.notes.trim().slice(0, 2000) || null : undefined }
+  })
+  .handler(async ({ data }) => {
+    const { supabase } = await requireUser()
+    const patch: { name: string; notes?: string | null } = { name: data.name }
+    if (data.notes !== undefined) patch.notes = data.notes
+    const { error } = await supabase.from('subjects').update(patch).eq('id', data.id)
+    if (error) throw new Error(error.message)
+    return { ok: true }
   })
 
 export const createSubject = createServerFn({ method: 'POST' })

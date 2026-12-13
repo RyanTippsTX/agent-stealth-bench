@@ -16,7 +16,7 @@ export interface ReportSubject extends Subject {
 
 export interface ToolResult {
   subject: ReportSubject
-  /** display name: the tool name the agent reported, else the generic part label */
+  /** display name: the test's title, with the tool name the agent reported when it is known */
   tool: string
   /** the kind of access the prompt asked for */
   asked: PartKind
@@ -49,7 +49,7 @@ export function toolResult(subject: ReportSubject): ToolResult {
     .sort((a, b) => Number(b.status === 'fail') - Number(a.status === 'fail') || b.weight - a.weight)
   return {
     subject,
-    tool: run?.analysis.reportedTool || subject.tool || subject.name,
+    tool: run?.analysis.reportedTool ? `${subject.name} (${run.analysis.reportedTool})` : subject.name,
     asked,
     tier: observed?.tier,
     run,

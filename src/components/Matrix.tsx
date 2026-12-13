@@ -32,6 +32,7 @@ export function Matrix({
   onSelectRun,
   onNewRun,
   onShowPrompt,
+  onRename,
   onDelete,
   busySubject,
 }: {
@@ -40,6 +41,7 @@ export function Matrix({
   onSelectRun: (subjectId: string, runId: string) => void
   onNewRun: (s: DashboardSubject) => void
   onShowPrompt: (s: DashboardSubject, r: DashboardRun) => void
+  onRename: (s: DashboardSubject) => void
   onDelete: (s: DashboardSubject) => void
   busySubject: string | null
 }) {
@@ -197,6 +199,11 @@ export function Matrix({
                       </div>
                     )}
                     {subj.notes && <div className="text-xs text-ink-500 line-clamp-1" title={subj.notes}>{subj.notes}</div>}
+                    {subj.agent && (
+                      <Link to="/products/$agent" params={{ agent: subj.agent }} data-report-link className="mt-1 inline-block text-xs text-signal hover:underline">
+                        Report + skill →
+                      </Link>
+                    )}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       {subj.runs.length > 0 && run ? (
                         <>
@@ -232,6 +239,7 @@ export function Matrix({
                       <button className="btn-ghost py-1 px-2.5 text-xs" disabled={busySubject === subj.id} onClick={() => onNewRun(subj)}>
                         {busySubject === subj.id ? 'Creating…' : '+ New run'}
                       </button>
+                      <button className="text-xs text-ink-400 hover:text-ink-100" data-rename onClick={() => onRename(subj)}>Rename</button>
                       <button className="btn-danger py-1 px-2 text-xs" onClick={() => onDelete(subj)}>Delete</button>
                     </div>
                   </td>

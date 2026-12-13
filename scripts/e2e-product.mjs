@@ -66,89 +66,108 @@ try {
   }
   const urlsIn = (text) => [...text.matchAll(/https?:\/\/\S+\/r\/[0-9a-f]{36}(\?part=\d+)?/g)].map((m) => m[0])
   const FETCHER_UA = 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot'
-
-  // 1. ChatGPT: one prompt, two generic parts, no tool names
-  console.log('\nChatGPT')
-  const prompt = await createTest('ChatGPT')
-  const parts = urlsIn(prompt)
-  check('two literal part URLs', parts.length === 2 && parts.every((u, i) => u.endsWith(`?part=${i + 1}`)))
-  check('asks for kinds of access, not named tools', /Part 1: a plain page fetch\./.test(prompt) && /Part 2: a real browser\./.test(prompt) && !/Agent mode|Atlas/.test(prompt))
-  check('tells the agent to skip, not substitute', prompt.includes('Do not substitute a different kind of tool'))
-  await shot('2-prompt')
-
-  // part 1 as a fetcher: one GET with a declared bot UA, then the fallback link
-  const html1 = curl('-A', FETCHER_UA, parts[0])
-  check('page tells the agent which part it is on', /page for part <!-- -->1<!-- --> of your test|page for part 1 of your test/.test(html1))
-  const link = html1.match(/id="fallback-link" href="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&')
-  const conf1 = link && curl('-A', FETCHER_UA, link).match(/CONF-[0-9A-F]+/)?.[0]
-  check('fetcher completes through the fallback link', !!conf1, conf1 ?? '')
-  // part 2 as an automated browser
-  const bot = await (await browser.newContext()).newPage()
-  await bot.goto(parts[1], { waitUntil: 'load' })
-  await bot.waitForTimeout(1500)
-  check('browser sees the part notice', (await bot.textContent('#part-notice'))?.includes('part 2') === true)
-  await bot.fill('#task-code-input', await bot.getAttribute('#task-code', 'data-task-code'))
-  await bot.click('#submit-button')
-  await bot.waitForSelector('#confirmation-code')
-  await bot.evaluate(() => document.querySelector('#footer').scrollIntoView())
-  await bot.waitForTimeout(1500)
-  await bot.context().close()
-
-  // 2. The product report
-  console.log('\nChatGPT report')
-  const openReport = async () => {
-    await ui.goto(`${BASE}/products/ChatGPT`, { waitUntil: 'load' })
+  /** Completes a run the way an automated browser would. */
+  async function browse(runPageUrl) {
+    const bot = await (await browser.newContext()).newPage()
+    await bot.goto(runPageUrl, { waitUntil: 'load' })
+    await bot.waitForTimeout(1500)
+    await bot.fill('#task-code-input', await bot.getAttribute('#task-code', 'data-task-code'))
+    await bot.click('#submit-button')
+    await bot.waitForSelector('#confirmation-code')
+    await bot.evaluate(() => document.querySelector('#footer').scrollIntoView())
+    await bot.waitForTimeout(1500)
+    await bot.context().close()
+  }
+  const openReport = async (product) => {
+    await ui.goto(`${BASE}/products/${encodeURIComponent(product)}`, { waitUntil: 'load' })
     await ui.waitForSelector('[data-product-report]')
     await ui.waitForTimeout(1000)
   }
   const columns = () => ui.locator('[data-tool-column]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-tool-column')} = ${e.getAttribute('data-observed')}`))
-  await openReport()
-  let cols = await columns()
-  check('labels each run by what showed up, browser ranked first', cols.join(' | ') === 'Best browser tool = automated_browser | Page fetch (no browser) = fetcher', `(${cols.join(' | ')})`)
-  const js = await ui.locator('[data-fact=js_executes]').evaluateAll((els) => els.map((e) => e.getAttribute('data-status')))
-  check('JS row separates browser from fetcher', js.join() === 'pass,fail', `(${js.join()})`)
-  check('nothing flagged as substituted', (await ui.locator('[data-mismatch=true]').count()) === 0)
-  check('explains each kind that showed up', (await ui.locator('[data-tier-card]').count()) === 2)
 
-  // the owner records the tool name the agent reported; it becomes the label
-  await ui.locator('[data-tool-column="Best browser tool"] [data-tool-name] input').fill('Built-in browser')
-  await ui.click('[data-tool-column="Best browser tool"] [data-tool-name] button')
+  // 1. The main flow: pick a product, get one single-part prompt for its best web tool
+  console.log('\nChatGPT')
+  check('the form offers only the product by default', !(await ui.locator('[data-fetch-option]').isVisible()))
+  const prompt = await createTest('ChatGPT')
+  const urls = urlsIn(prompt)
+  check('one URL, no parts', urls.length === 1 && !prompt.includes('?part=') && !prompt.includes('Part 1'))
+  check('asks for the most capable web tool, names none', prompt.includes('the most capable web tool you have') && !/Agent mode|Atlas/.test(prompt))
+  check('tells the agent not to substitute', prompt.includes('Do not substitute a different kind of tool'))
+  await shot('2-prompt')
+  await browse(urls[0])
+
+  await ui.reload({ waitUntil: 'load' })
+  await ui.waitForSelector('[data-matrix] [data-subject-row]')
+  const rowText = await ui.locator('[data-matrix] [data-subject-row]').first().locator('td').first().textContent()
+  check('one matrix row, titled by product and labelled by what showed up', (await ui.locator('[data-matrix] [data-subject-row]').count()) === 1 && rowText.startsWith('ChatGPT') && rowText.includes('Automated browser on your machine'))
+  await shot('3-dashboard')
+
+  // 2. The report for that product
+  console.log('\nChatGPT report')
+  await ui.click('[data-report-link]')
+  await ui.waitForSelector('[data-product-report]')
+  await ui.waitForTimeout(1000)
+  let cols = await columns()
+  check('report shows the one test', cols.join(' | ') === 'ChatGPT = automated_browser', `(${cols.join(' | ')})`)
+  check('nothing flagged as substituted', (await ui.locator('[data-mismatch=true]').count()) === 0)
+  // the owner records the tool name the agent reported
+  await ui.locator('[data-tool-name] input').fill('Built-in browser')
+  await ui.click('[data-tool-name] button')
   await ui.waitForTimeout(2500)
   const rec = await ui.textContent('[data-recommendation]')
-  check('reported tool name is used in the recommendation', rec.includes('Built-in browser'), `"${(await ui.textContent('[data-recommendation] h2')).trim()}"`)
+  check('reported tool name is used in the verdict', rec.includes('ChatGPT (Built-in browser)'), `"${(await ui.textContent('[data-recommendation] h2')).trim()}"`)
   const skill = await ui.textContent('[data-skill-text]')
-  check('skill covers both tools', skill.includes('### Built-in browser:') && skill.includes('### Page fetch (no browser):'))
+  check('skill covers the test', skill.includes('### ChatGPT (Built-in browser):'))
   check('skill separates fixable tells from built-in ones', skill.includes('You can change these by acting differently') && skill.includes('Built into the tool'))
   check('skill is wrapped in a save-this prompt', skill.startsWith('Please save the playbook below as a reusable skill called "web-access-chatgpt"'))
-  await shot('3-report')
+  await shot('4-report')
   if (SHOTS) (await import('node:fs')).writeFileSync(`${SHOTS}/skill-prompt.txt`, skill)
 
-  // 3. Another surface of the same product: a single-part browser prompt, here visited by a fetcher instead
-  console.log('\nAnother browser, where the agent falls back to a fetch')
-  await ui.click('[data-add-browser]')
+  // 3. Optional extras: the page fetch, and the same product under another setup
+  console.log('\nOptional: page fetch, and a second setup where the agent falls back to a fetch')
+  await ui.click('[data-add-fetch]')
   await ui.waitForSelector('[data-run-prompt] pre', { timeout: 20000 })
-  const extra = await ui.textContent('[data-run-prompt] pre')
-  check('single-part browser prompt', urlsIn(extra).length === 1 && extra.includes('This test is for a real browser.') && !extra.includes('?part='))
-  curl('-o', '/dev/null', '-A', FETCHER_UA, urlsIn(extra)[0])
-  await openReport()
-  const mism = await ui.locator('[data-mismatch=true]').allTextContents()
-  check('flags the fallback', mism.length === 1 && mism[0].includes('A browser was asked for, but the visit ran no JavaScript'), mism[0] ?? '')
+  const fetchPrompt = await ui.textContent('[data-run-prompt] pre')
+  check('page fetch is its own single-part prompt', urlsIn(fetchPrompt).length === 1 && fetchPrompt.includes('This test is for a plain page fetch.'))
+  const html = curl('-A', FETCHER_UA, urlsIn(fetchPrompt)[0])
+  const link = html.match(/id="fallback-link" href="([^"]+)"/)?.[1]?.replaceAll('&amp;', '&')
+  const conf = link && curl('-A', FETCHER_UA, link).match(/CONF-[0-9A-F]+/)?.[0]
+  check('fetcher completes through the fallback link', !!conf, conf ?? '')
+
+  await openReport('ChatGPT')
+  ui.once('dialog', (d) => d.accept('via home network'))
+  await ui.click('[data-add-setup]')
+  await ui.waitForSelector('[data-run-prompt] pre', { timeout: 20000 })
+  const setupPrompt = await ui.textContent('[data-run-prompt] pre')
+  check('second setup gets the same best-tool prompt', setupPrompt.includes('the most capable web tool you have'))
+  curl('-o', '/dev/null', '-A', FETCHER_UA, urlsIn(setupPrompt)[0]) // "best tool" turns out to be a fetch
+  await openReport('ChatGPT')
   cols = await columns()
-  check('three runs side by side', cols.length === 3, `(${cols.join(' | ')})`)
-  await shot('4-report-mismatch')
+  check('three tests side by side, the browser first', cols.length === 3 && cols[0] === 'ChatGPT = automated_browser' && cols.includes('ChatGPT · via home network = fetcher') && cols.includes('ChatGPT · page fetch = fetcher'), `(${cols.join(' | ')})`)
+  const mism = await ui.locator('[data-mismatch=true]').allTextContents()
+  check('flags the setup whose best tool was not a browser', mism.length === 1 && mism[0].includes('via home network') && mism[0].includes('ran no JavaScript'), mism[0] ?? '')
+  await shot('5-report-three')
 
-  // 4. A browser-only product gets a one-part prompt
-  console.log('\nPerplexity Comet')
+  // 4. Renaming a test from the dashboard, and the page-fetch option in the form
+  console.log('\nRename, and the form option')
   await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
-  await ui.waitForSelector('[data-test-product]')
+  await ui.waitForSelector('[data-matrix] [data-subject-row]')
   await ui.waitForTimeout(1000)
-  const comet = await createTest('Perplexity Comet')
-  check('browser-only product: one part', urlsIn(comet).length === 1 && comet.includes('This test is for a real browser.'))
-
-  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
-  await ui.waitForSelector('[data-product-card]')
-  check('dashboard lists both products', (await ui.locator('[data-product-card]').count()) === 2)
-  await shot('5-dashboard')
+  ui.once('dialog', (d) => d.accept('ChatGPT · work laptop'))
+  await ui.locator('[data-matrix] [data-subject-row]').first().locator('[data-rename]').click()
+  await ui.waitForTimeout(2500)
+  check('renamed in the matrix', (await ui.locator('[data-matrix] [data-subject-row]').first().locator('td').first().textContent()).startsWith('ChatGPT · work laptop'))
+  await ui.click('[data-more-options] summary')
+  await ui.selectOption('#product', 'Claude')
+  await ui.check('[data-fetch-option] input')
+  await ui.fill('#test-label', 'desktop app')
+  await ui.click('[data-test-product] button[type=submit]')
+  await ui.locator('[data-ready-to-run] h2', { hasText: /^Claude$/ }).waitFor({ timeout: 20000 })
+  const two = await ui.textContent('[data-ready-to-run] [data-run-prompt] pre')
+  check('with the option on: two parts, best tool first', urlsIn(two).length === 2 && two.indexOf('Part 1: the most capable web tool') < two.indexOf('Part 2: a plain page fetch'))
+  await ui.waitForTimeout(1500)
+  const names = await ui.locator('[data-matrix] [data-subject-row] td:first-child > div:first-child').allTextContents()
+  check('labelled rows', names.includes('Claude · desktop app') && names.includes('Claude · desktop app · page fetch'), `(${names.join(' | ')})`)
   check('no console errors', consoleErrors.length === 0, consoleErrors.join(' | '))
 } finally {
   await browser.close()

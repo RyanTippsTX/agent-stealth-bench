@@ -1,7 +1,7 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useMemo, useState } from 'react'
-import { createProductTest, getProductReport, reportToolName } from '~/server/data.functions'
+import { createProductTest, createRun, getProductReport, reportToolName } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
 import { CopyButton } from '~/components/CopyButton'
 import { RunPrompts } from '~/components/RunPrompt'
@@ -9,7 +9,7 @@ import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from '~/componen
 import { TierChip } from '~/components/TierChip'
 import { KEY_FACTS, buildSkill, buildSkillPrompt, factFor, rankTools, recommend, toolResult } from '~/lib/report'
 import { isLive } from '~/lib/run-progress'
-import { EXTRA_BROWSER, PARTS } from '~/lib/suggestions'
+import { PARTS, mainPart, partOf } from '~/lib/suggestions'
 import { TIER_META, type ToolTier } from '~/lib/tiers'
 import { timeAgo } from '~/lib/time'
 
@@ -25,18 +25,20 @@ function ProductReport() {
   const router = useRouter()
   const createTest = useServerFn(createProductTest)
   const saveTool = useServerFn(reportToolName)
+  const newRun = useServerFn(createRun)
   const [busy, setBusy] = useState(false)
   const [showSkill, setShowSkill] = useState(true)
 
-  async function start(tools: string[]) {
+  async function busyWhile(fn: () => Promise<unknown>) {
     setBusy(true)
     try {
-      await createTest({ data: { agent, tools } })
+      await fn()
       await router.invalidate()
     } finally {
       setBusy(false)
     }
   }
+  const hasFetch = subjects.some((s) => partOf(s.tool) === 'fetch')
 
   const results = useMemo(() => rankTools(subjects.map(toolResult)), [subjects])
   const rec = useMemo(() => recommend(results), [results])
@@ -48,7 +50,7 @@ function ProductReport() {
   const waiting = subjects
     .map((s) => ({ subject: s, run: s.runs[0] }))
     .filter((x) => x.run && !x.run.analysis.observed)
-    .map((x) => ({ tool: x.subject.tool, token: x.run.token }))
+    .map((x) => ({ tool: x.subject.tool, token: x.run.token, name: x.subject.name }))
 
   const live = subjects.some((s) => s.runs.some((r) => isLive(r.analysis.progress.state, r.created_at)))
   useEffect(() => {
@@ -74,25 +76,30 @@ function ProductReport() {
             <div>
               <h1 className="font-display text-3xl font-semibold tracking-tight">{agent}</h1>
               <p className="mt-1 text-ink-400">
-                {tested.length} of {results.length} web tool{results.length === 1 ? '' : 's'} tested
+                {tested.length} of {results.length} test{results.length === 1 ? '' : 's'} run
                 {live && <span className="ml-3 inline-flex items-center gap-2 text-xs"><span className="h-2 w-2 rounded-full bg-signal animate-pulse" />Updating while runs are in progress</span>}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {mainPart(agent) === 'browser' && !hasFetch && (
+                <button className="text-xs text-ink-400 hover:text-ink-100" disabled={busy} data-add-fetch onClick={() => busyWhile(() => createTest({ data: { agent, fetch: 'only' } }))}>
+                  + Also test a plain page fetch
+                </button>
+              )}
               <button
                 className="btn-ghost"
                 disabled={busy}
-                title="For another app or mode of the same product, such as a browser extension or a desktop app. Paste the prompt there."
-                data-add-browser
+                title="Test the same product again with a different setting, app or mode, under its own title."
+                data-add-setup
                 onClick={() => {
-                  const n = subjects.filter((s) => (s.tool ?? '').startsWith(EXTRA_BROWSER)).length
-                  return start([n ? `${EXTRA_BROWSER} ${n + 1}` : EXTRA_BROWSER])
+                  const label = prompt('Title for this setup, e.g. "traffic via home network" or "desktop app"')?.trim()
+                  if (label) return busyWhile(() => createTest({ data: { agent, label } }))
                 }}
               >
-                + Test another browser
+                + Test another setup
               </button>
-              <button className="btn-ghost" disabled={busy} onClick={() => start(subjects.map((s) => s.tool).filter((t): t is string => !!t))}>
-                {busy ? 'Creating…' : 'Test everything again'}
+              <button className="btn-ghost" disabled={busy} onClick={() => busyWhile(() => Promise.all(subjects.map((s) => newRun({ data: { subjectId: s.id } }))))}>
+                {busy ? 'Creating…' : 'Test again'}
               </button>
             </div>
           </div>
@@ -102,18 +109,22 @@ function ProductReport() {
           <section className="card border-signal/40 p-5 sm:p-6">
             <p className="text-xs uppercase tracking-wider text-signal">Waiting for your agent</p>
             <p className="mt-1 text-sm text-ink-400">
-              {waiting.length} test page{waiting.length === 1 ? ' has' : 's have'} not been visited yet. Paste this into {agent}. For "another browser", paste it in
-              the other app or mode you want to test (a browser extension, a desktop app).
+              {waiting.length} test page{waiting.length === 1 ? ' has' : 's have'} not been visited yet. Paste the prompt into {agent}, set up the way that test's title says.
             </p>
-            <div className="mt-4">
-              <RunPrompts origin={origin} agent={agent} items={waiting} />
+            <div className="mt-4 space-y-4">
+              {waiting.map((w) => (
+                <div key={w.token}>
+                  {waiting.length > 1 && <div className="mb-1.5 text-sm font-medium text-ink-100">{w.name}</div>}
+                  <RunPrompts origin={origin} agent={agent} items={[w]} />
+                </div>
+              ))}
             </div>
           </section>
         )}
 
         {/* 1. Which tool to use */}
         <section className="card p-5 sm:p-6" data-recommendation>
-          <p className="text-xs uppercase tracking-wider text-ink-400">Which tool to use</p>
+          <p className="text-xs uppercase tracking-wider text-ink-400">Verdict</p>
           <h2 className="mt-1 font-display text-2xl font-semibold">{rec.headline}</h2>
           <ul className="mt-3 list-disc space-y-1.5 pl-5 text-ink-200">
             {rec.points.map((p) => (
@@ -124,15 +135,16 @@ function ProductReport() {
 
         {/* 2. Side by side */}
         <section className="space-y-3">
-          <h2 className="font-display text-xl font-semibold">Tools side by side</h2>
+          <h2 className="font-display text-xl font-semibold">{results.length > 1 ? 'Side by side' : 'What a website saw'}</h2>
           <div className="card overflow-x-auto">
             <table className="w-full min-w-[640px] text-sm" data-tool-comparison>
               <thead>
                 <tr className="border-b border-ink-700 text-left align-bottom">
-                  <th className="p-3 font-normal text-ink-400">Least detectable first</th>
+                  <th className="p-3 font-normal text-ink-400">{results.length > 1 ? 'Least detectable first' : ''}</th>
                   {results.map((r) => (
-                    <th key={r.subject.id} className="p-3 font-normal" data-tool-column={r.subject.tool ?? ''} data-observed={r.tier}>
-                      <div className="text-xs text-ink-400">{r.subject.tool || PARTS[r.asked].label}</div>
+                    <th key={r.subject.id} className="p-3 font-normal" data-tool-column={r.subject.name} data-observed={r.tier}>
+                      <div className="font-medium text-ink-100">{r.subject.name}</div>
+                      {r.asked === 'fetch' && <div className="text-xs text-ink-400">{PARTS.fetch.label}</div>}
                       <div className="mt-1.5"><TierChip tier={r.tier} /></div>
                       {r.tested && r.run && (
                         <ToolName
@@ -221,9 +233,9 @@ function ProductReport() {
         {tiers.length > 0 && (
         <section className="space-y-3">
           <div>
-            <h2 className="font-display text-xl font-semibold">Why these tools differ</h2>
+            <h2 className="font-display text-xl font-semibold">What kind of tool this is</h2>
             <p className="mt-1 text-sm text-ink-400 max-w-3xl">
-              Most of what a website can learn follows from the kind of tool, not the AI model behind it. These are the kinds that showed up for {agent}, from hardest to easiest to detect.
+              Most of what a website can learn follows from the kind of tool, not the AI model behind it. This is what showed up for {agent}.
             </p>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
@@ -249,7 +261,7 @@ function ProductReport() {
         {/* 4. What exposes each tool */}
         {tested.length > 0 && (
           <section className="space-y-3">
-            <h2 className="font-display text-xl font-semibold">What exposes each tool</h2>
+            <h2 className="font-display text-xl font-semibold">What gives it away</h2>
             <div className="grid gap-3 md:grid-cols-2">
               {tested.map((r) => (
                 <div key={r.subject.id} className="card p-4">
@@ -289,7 +301,7 @@ function ProductReport() {
               <p className="text-xs uppercase tracking-wider text-ink-400">Teach your agent</p>
               <h2 className="mt-1 font-display text-xl font-semibold">Web access skill for {agent}</h2>
               <p className="mt-1 text-sm text-ink-400">
-                A playbook built from {tested.length === 1 ? 'the tested tool' : `all ${tested.length} tested tools`}: which one to reach for, what exposes each, and what the agent can change.
+                A playbook built from {tested.length === 1 ? 'this test' : `all ${tested.length} tests`}: what exposes the agent, what it can change, and when to ask you for a different tool.
                 Read it, then paste the prompt into {agent} and it saves the playbook as a skill.
               </p>
             </div>
