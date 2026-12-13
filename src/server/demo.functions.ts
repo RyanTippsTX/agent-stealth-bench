@@ -6,7 +6,7 @@ import type { ServerRequestData } from '~/lib/probe-types'
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
 /**
- * Loader for the public /demo page. Runs on the server for the initial document request, so the
+ * Loader for the public /signals page. Runs on the server for the initial document request, so the
  * capture is the visitor's real navigation request. Nothing is stored: the snapshot (and its IP
  * reputation lookup) is returned to the page and evaluated there.
  */

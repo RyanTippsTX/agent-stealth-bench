@@ -206,8 +206,8 @@ async function signalPopover() {
   const backdropCloses = (await ui.locator('dialog[open]').count()) === 0
   await ui.click('[data-signal-header=js_executes]')
   await ui.click('dialog[open] [data-see-all-signals]')
-  await ui.waitForURL(/\/signals#signal-js_executes$/, { timeout: 10000 })
-  const card = ui.locator('#signal-js_executes')
+  await ui.waitForURL(/\/signals#sig-js_executes$/, { timeout: 10000 })
+  const card = ui.locator('#sig-js_executes')
   await card.waitFor()
   await ui.waitForTimeout(500)
   const inView = await card.evaluate((el) => {
@@ -216,7 +216,7 @@ async function signalPopover() {
   })
   const res = { title, href, escCloses, focusBack, fitsPhone, backdropCloses, inView, colDesktop, colPhone }
   console.log('signal popover:', JSON.stringify(res))
-  return title === 'navigator.webdriver' && href === '/signals#signal-webdriver' && escCloses && focusBack === 'webdriver' && fitsPhone && backdropCloses && inView && colOk
+  return title === 'navigator.webdriver' && href === '/signals#sig-webdriver' && escCloses && focusBack === 'webdriver' && fitsPhone && backdropCloses && inView && colOk
 }
 const popoverOk = await signalPopover()
 

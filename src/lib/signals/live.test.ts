@@ -23,7 +23,7 @@ function request(overrides: Partial<ServerRequestData> = {}, headers: Record<str
     ...headers,
   }
   return {
-    path: '/demo',
+    path: '/signals',
     method: 'GET',
     headers: h,
     headerOrder: Object.keys(h),
@@ -111,7 +111,7 @@ const empty: LiveObservation = { page: null, jsRan: false, beacon: null, pixels:
 const status = (obs: LiveObservation, id: string) => analyzeLive(obs, Date.now()).signals.find((s) => s.id === id)?.status
 
 describe('analyzeLive', () => {
-  it('evaluates every registered signal, so /demo stays in sync with the benchmark', () => {
+  it('evaluates every registered signal, so /signals stays in sync with the benchmark', () => {
     const a = analyzeLive({ ...empty, page: request() }, Date.now())
     expect(a.signals.map((s) => s.id)).toEqual(SIGNALS.map((s) => s.id))
   })
