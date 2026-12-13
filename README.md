@@ -44,7 +44,7 @@ subjects ─< runs ─< run_events (raw jsonb)
   - `GET /api/submit/<token>?code=…` for fetch-only tools
 - **Writes from anonymous visitors** go only through the token-validated `SECURITY DEFINER` RPCs (`record_run_event`, `get_run_task`, `complete_run`). Abuse guard: tokens must match `^[0-9a-f]{36}$` before any DB call, bodies are capped at 200 KB, client event kinds are allow-listed, and the DB caps each run at 3000 events.
 - **Analysis** runs in app code (`src/lib/signals`), so new signals never need a migration.
-- **Signals (live)** `src/routes/signals.tsx` (public, `noindex`; `/demo` redirects here). Runs every signal on the visitor's own session: the loader returns the server's capture of the page request, the page runs the same fingerprint and behavior probes, and `analyzeLive()` (`src/lib/signals/live.ts`) feeds them through `analyzeRun()` as in-memory events. Nothing is written to the database.
+- **Signals (live)** `src/routes/signals.tsx` (public, `noindex`). Runs every signal on the visitor's own session: the loader returns the server's capture of the page request, the page runs the same fingerprint and behavior probes, and `analyzeLive()` (`src/lib/signals/live.ts`) feeds them through `analyzeRun()` as in-memory events. Nothing is written to the database.
 - **"Did the agent really do it?"** The human pastes the code the agent reported. It is compared with the run's `confirmation_code` and stored as a `human_report` event.
 
 ## Adding a signal
