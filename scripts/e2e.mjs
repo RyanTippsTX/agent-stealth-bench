@@ -4,40 +4,28 @@
  *
  *   node --env-file=.env scripts/e2e.mjs [baseUrl]
  *
- * Auth: set E2E_EMAIL / E2E_PASSWORD to use an existing account; otherwise a throwaway
- * e2e-<ts>@example.invalid user is signed up (only works when email confirmation is OFF).
- * Test subjects are deleted at the end (pass --keep to keep them).
+ * Data is created directly in Postgres (DATABASE_URL, the same database the app server uses) for a
+ * throwaway owner, and the UI is read as that owner by giving the browser its owner cookie. No login.
+ * The owner and everything it owns are deleted at the end (pass --keep to keep them).
  */
 import { execFileSync } from 'node:child_process'
-import { createClient } from '@supabase/supabase-js'
+import { createHash, randomBytes } from 'node:crypto'
+import postgres from 'postgres'
 import { chromium } from 'playwright'
 
 const BASE = (process.argv.find((a) => a.startsWith('http')) ?? 'http://localhost:3000').replace(/\/$/, '')
 const KEEP = process.argv.includes('--keep')
-const url = process.env.VITE_SUPABASE_URL
-const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY
-if (!url || !key) throw new Error('VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY missing (use --env-file=.env)')
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL missing (use --env-file=.env)')
+const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1 })
 
-const sb = createClient(url, key, { auth: { persistSession: false } })
-let email = process.env.E2E_EMAIL
-let password = process.env.E2E_PASSWORD
-if (email && password) {
-  const { error } = await sb.auth.signInWithPassword({ email, password })
-  if (error) throw error
-} else {
-  email = `e2e-${Date.now()}@example.invalid`
-  password = `e2e-${Math.random().toString(36).slice(2)}A1!`
-  const { data, error } = await sb.auth.signUp({ email, password })
-  if (error) throw error
-  if (!data.session) throw new Error('Sign-up returned no session: email confirmation is ON. Set E2E_EMAIL/E2E_PASSWORD instead.')
-}
-console.log('signed in as', email)
+const secret = randomBytes(32).toString('base64url')
+const [owner] = await sql`insert into public.owners default values returning id`
+await sql`insert into public.owner_credentials (owner_id, kind, key) values (${owner.id}, 'browser', ${createHash('sha256').update(secret).digest('hex')})`
+console.log('owner', owner.id)
 
 async function makeRun(name, tool) {
-  const { data: subj, error } = await sb.from('subjects').insert({ name, agent: 'E2E', tool }).select().single()
-  if (error) throw error
-  const { data: run, error: e2 } = await sb.from('runs').insert({ subject_id: subj.id }).select().single()
-  if (e2) throw e2
+  const [subj] = await sql`insert into public.subjects (name, agent, tool, owner_id) values (${name}, 'E2E', ${tool}, ${owner.id}) returning *`
+  const [run] = await sql`insert into public.runs (subject_id) values (${subj.id}) returning *`
   return { subj, run }
 }
 
@@ -123,15 +111,7 @@ const ui = await ctx.newPage()
 const consoleErrors = []
 ui.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
 ui.on('pageerror', (e) => consoleErrors.push(String(e)))
-await ui.goto(`${BASE}/login`, { waitUntil: 'load' })
-await ui.waitForTimeout(1500) // let React hydrate so the form submits via the server fn
-await ui.fill('#email', email)
-await ui.fill('#password', password)
-await ui.click('button[type=submit]')
-await ui.waitForURL(/\/dashboard/, { timeout: 20000 }).catch(async (e) => {
-  console.error('login failed; page says:', (await ui.textContent('body')).slice(0, 500))
-  throw e
-})
+await ctx.addCookies([{ name: 'asb_owner', value: secret, url: BASE, httpOnly: true }])
 
 async function statuses(runId) {
   await ui.goto(`${BASE}/runs/${runId}`, { waitUntil: 'load' })
@@ -334,11 +314,11 @@ const infoOk = await infoIcon()
 console.log('console errors:', consoleErrors.length ? consoleErrors : 'none')
 await browser.close()
 
-const { count: evA } = await sb.from('run_events').select('*', { count: 'exact', head: true }).eq('run_id', chromeRun.run.id)
-const { count: evB } = await sb.from('run_events').select('*', { count: 'exact', head: true }).eq('run_id', curlRun.run.id)
+const [{ n: evA }] = await sql`select count(*)::int as n from public.run_events where run_id = ${chromeRun.run.id}`
+const [{ n: evB }] = await sql`select count(*)::int as n from public.run_events where run_id = ${curlRun.run.id}`
 console.log(`events stored: chrome=${evA} curl=${evB}`)
 
-const { data: pageEv } = await sb.from('run_events').select('data').eq('run_id', curlRun.run.id).eq('kind', 'server_request').limit(1)
+const pageEv = await sql`select data from public.run_events where run_id = ${curlRun.run.id} and kind = 'server_request' limit 1`
 console.log('curl ip intel:', JSON.stringify(pageEv?.[0]?.data?.ipIntel))
 const ids = Object.keys(a)
 const diff = ids.filter((id) => a[id] !== b[id])
@@ -347,9 +327,10 @@ for (const id of ids) console.log(id.padEnd(25), String(a[id]).padEnd(16), Strin
 console.log(`\n${diff.length}/${ids.length} signals differ`)
 
 if (!KEEP) {
-  await sb.from('subjects').delete().in('id', [chromeRun.subj.id, curlRun.subj.id, humanRun.subj.id, linkRun.subj.id, abandonRun.subj.id])
-  console.log('cleaned up test subjects/runs/events')
+  await sql`delete from public.owners where id = ${owner.id}`
+  console.log('cleaned up the test owner and its subjects/runs/events')
 }
+await sql.end()
 const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

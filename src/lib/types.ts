@@ -19,6 +19,9 @@ export interface Run {
   created_at: string
   started_at: string | null
   completed_at: string | null
+  /** the prompt this run was given and its template version; absent on older runs */
+  prompt?: string | null
+  prompt_template?: string | null
 }
 
 export interface RunEvent {

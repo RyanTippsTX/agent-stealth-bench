@@ -5,6 +5,8 @@ import type { DashboardRun, DashboardSubject } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
+import { TierChip } from './TierChip'
+import { pathOf, setupSubtitle, setupTitle } from '~/lib/suggestions'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
 
 function InfoIcon() {
@@ -29,16 +31,18 @@ export function Matrix({
   subjects,
   selectedRun,
   onSelectRun,
-  onNewRun,
-  onShowPrompt,
+  onRunAgain,
+  onDuplicate,
   onDelete,
   busySubject,
 }: {
   subjects: DashboardSubject[]
   selectedRun: Record<string, string>
   onSelectRun: (subjectId: string, runId: string) => void
-  onNewRun: (s: DashboardSubject) => void
-  onShowPrompt: (s: DashboardSubject, r: DashboardRun) => void
+  /** a fresh run of the same setup, appended to its history */
+  onRunAgain: (s: DashboardSubject) => void
+  /** a separate setup starting from this one's labels */
+  onDuplicate: (s: DashboardSubject) => void
   onDelete: (s: DashboardSubject) => void
   busySubject: string | null
 }) {
@@ -120,7 +124,7 @@ export function Matrix({
           <thead>
             <tr>
               <th data-matrix-subject-col className="w-44 min-w-44 bg-ink-900 border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[300px]" rowSpan={2}>
-                <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Subject · run</div>
+                <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Test · run</div>
               </th>
               <th className="border-b border-l border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400" rowSpan={2}>
                 Risk
@@ -181,6 +185,8 @@ export function Matrix({
                 : ''
               const byId = new Map(run?.analysis.signals.map((s) => [s.id, s]) ?? [])
               const rowOn = hl.row === subj.id
+              const title = setupTitle(subj)
+              const subtitle = setupSubtitle(subj)
               return (
                 <tr key={subj.id} data-subject-row={subj.id}>
                   <td
@@ -188,8 +194,26 @@ export function Matrix({
                     data-hl={rowOn ? 'row' : undefined}
                     className={`w-44 max-w-44 border-b border-ink-800 px-3 py-3 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
                   >
-                    <div className="font-medium leading-snug">{subj.name}</div>
+                    <div className="font-medium leading-snug" data-row-title>
+                      {run ? (
+                        <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">{title}</Link>
+                      ) : (
+                        title
+                      )}
+                    </div>
+                    {subtitle && <div className="text-xs text-ink-400" data-row-subtitle>{subtitle}</div>}
+                    {run?.analysis.observed && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-400">
+                        <TierChip tier={run.analysis.observed.tier} />
+                        {run.analysis.reportedTool && <span>{run.analysis.reportedTool}</span>}
+                      </div>
+                    )}
                     {subj.notes && <div className="text-xs text-ink-500 line-clamp-1" title={subj.notes}>{subj.notes}</div>}
+                    {pathOf(subj) === 'ai' && subj.agent && (
+                      <Link to="/products/$agent" params={{ agent: subj.agent }} data-report-link className="mt-1 inline-block text-xs text-signal hover:underline">
+                        Report + skill →
+                      </Link>
+                    )}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       {subj.runs.length > 0 && run ? (
                         <>
@@ -210,9 +234,6 @@ export function Matrix({
                           <Link to="/runs/$runId" params={{ runId: run.id }} className="text-xs text-signal hover:underline">
                             Details →
                           </Link>
-                          <button className="text-xs text-ink-400 hover:text-ink-100" onClick={() => onShowPrompt(subj, run)}>
-                            Prompt
-                          </button>
                         </>
                       ) : (
                         <span className="text-xs text-ink-500">No runs yet</span>
@@ -222,9 +243,10 @@ export function Matrix({
                       <div className="mt-1 text-xs text-ink-500" data-run-reached>{run.analysis.progress.reached}</div>
                     )}
                     <div className="mt-2 flex items-center gap-2">
-                      <button className="btn-ghost py-1 px-2.5 text-xs" disabled={busySubject === subj.id} onClick={() => onNewRun(subj)}>
-                        {busySubject === subj.id ? 'Creating…' : '+ New run'}
+                      <button className="btn-ghost py-1 px-2.5 text-xs" data-run-again disabled={!!busySubject} onClick={() => onRunAgain(subj)}>
+                        {busySubject === subj.id ? 'Starting…' : 'Run again'}
                       </button>
+                      <button className="text-xs text-ink-400 hover:text-ink-100" data-duplicate onClick={() => onDuplicate(subj)}>Duplicate & edit</button>
                       <button className="btn-danger py-1 px-2 text-xs" onClick={() => onDelete(subj)}>Delete</button>
                     </div>
                   </td>
@@ -256,13 +278,13 @@ export function Matrix({
                             data-signal-cell={s.id}
                             tabIndex={ri === ar && ci === ac ? 0 : -1}
                             aria-haspopup="dialog"
-                            aria-label={`${name}, ${subj.name}: ${st.label}. Show details`}
+                            aria-label={`${name}, ${title}: ${st.label}. Show details`}
                             title={`${name} — ${st.label}\n${r?.summary ?? 'No run yet'}`}
                             onClick={() =>
                               setOpen({
                                 signal: s.id,
                                 subjectId: subj.id,
-                                observed: run ? { subjectName: subj.name, runLabel, runId: run.id, result: r } : undefined,
+                                observed: run ? { subjectName: title, runLabel, runId: run.id, result: r } : undefined,
                               })
                             }
                             onFocus={() => setActive({ r: ri, c: ci })}

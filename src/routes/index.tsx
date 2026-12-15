@@ -1,5 +1,6 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { SiteHeader } from '~/components/SiteHeader'
+import { useStartTest } from '~/hooks/useStartTest'
 import { SIGNALS, SIGNALS_BY_CATEGORY } from '~/lib/signals'
 import { STATUS_STYLE, StatusGlyph } from '~/components/Status'
 import type { SignalStatus } from '~/lib/signals'
@@ -19,6 +20,7 @@ const DEMO_COLS = ['Bot UA', 'Headers', 'IP rep.', 'Runs JS', 'webdriver', 'Head
 
 function Landing() {
   const { user } = Route.useRouteContext()
+  const { start, busy, error } = useStartTest()
   return (
     <div className="min-h-screen">
       <SiteHeader user={user} />
@@ -37,12 +39,14 @@ function Landing() {
               test page that measures everything a bot-detection system would. Then it shows you, signal by signal, <em>how</em> the site knew.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link to={user ? '/dashboard' : '/login'} className="btn-primary px-5 py-3 text-base">
-                {user ? 'Open your bench' : 'Start benchmarking'}
-              </Link>
+              <button className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai" disabled={!!busy} onClick={() => start('ai')}>
+                {busy ? 'Starting…' : 'Test my AI'}
+              </button>
               {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
-              <a href="/signals" className="btn-ghost px-5 py-3 text-base">Explore the signals</a>
+              <a href="/signals" className="btn-ghost px-5 py-3 text-base" data-cta="test-myself">Test myself</a>
             </div>
+            <p className="mt-3 text-sm text-ink-400">You and your AI do the same task, so you can compare what the website observes.</p>
+            {error && <p className="mt-2 text-sm text-fail" role="alert">{error}</p>}
           </div>
           <DemoMatrix />
         </div>
@@ -52,9 +56,9 @@ function Landing() {
         <h2 className="font-display text-3xl font-semibold tracking-tight">How it works</h2>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
-            ['01', 'Add a test subject', 'Pick an agent + tool combo, e.g. "Grok Bot + WebFetch" or "ChatGPT Agent (cloud browser)". We suggest dozens of known ones.'],
-            ['02', 'Send your agent', 'Each run gets a private, unguessable URL and a copy-paste prompt: read a code, type it in, submit, scroll to the footer, report back.'],
-            ['03', 'See how you got caught', 'Results land in a detection matrix. Drill into any run for evidence, raw headers, a plain-English explanation and a bot risk score.'],
+            ['01', 'Copy one prompt', 'Click Test my AI and paste the prompt into ChatGPT, Claude, Gemini or any other AI. No account, no setup.'],
+            ['02', 'Your AI does a small task', 'It visits a private test page, reads a code, types it in and submits. The page measures everything a bot-detection system would.'],
+            ['03', 'Compare with yourself', 'Do the same task yourself, then compare both in one matrix, signal by signal. Label tests by product or browsing method if you like.'],
           ].map(([n, t, d]) => (
             <div key={n} className="card p-6">
               <div className="font-mono text-sm text-signal">{n}</div>
@@ -98,8 +102,8 @@ function Landing() {
             the site wants to know it is talking to a bot.
           </p>
           <p className="mt-4 text-ink-300 leading-relaxed">
-            Each failed run can generate a <span className="font-mono text-signal">SKILL.md</span> for your agent that explains the
-            exact detections it tripped and how browsers that pass them behave.
+            The report also writes a web-access <span className="font-mono text-signal">skill</span> for your agent: what gives it away,
+            what it can change, and when to ask you for a different tool. You read it first, then paste it into the agent.
           </p>
         </div>
         <div className="card p-6 font-mono text-sm leading-relaxed text-ink-300">

@@ -36,7 +36,10 @@ function LoginPage() {
         setMode('signin')
       } else {
         await router.invalidate()
-        await router.navigate({ to: '/dashboard' })
+        await router.navigate({
+          to: '/dashboard',
+          search: res.claimFailed ? { claim: 'failed' } : res.moved ? { moved: res.moved } : {},
+        })
       }
     } catch (err) {
       setMsg({ tone: 'error', text: err instanceof Error ? err.message : 'Something went wrong' })
@@ -67,8 +70,9 @@ function LoginPage() {
           </div>
           <h1 className="font-display text-2xl font-semibold mt-6">{mode === 'signin' ? 'Welcome back' : 'Start benchmarking'}</h1>
           <p className="text-sm text-ink-400 mt-1">
-            {mode === 'signin' ? 'Sign in to see your agents\' results.' : 'Free. Email + password, no magic links.'}
+            {mode === 'signin' ? 'Optional. Tests you ran in this browser move to your account.' : 'Free. Email + password, no magic links.'}
           </p>
+
           <form onSubmit={submit} className="mt-6 space-y-4">
             <div>
               <label className="label" htmlFor="email">Email</label>

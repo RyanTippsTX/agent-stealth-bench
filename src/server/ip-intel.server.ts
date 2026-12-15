@@ -13,7 +13,8 @@
  * Failed lookups are never written. Any cache read/write problem logs a warning and falls back to
  * the live lookup, so the pages never break because of the cache.
  */
-import { getSupabaseAnonClient } from './supabase.server'
+import type postgres from 'postgres'
+import { getSql, withTimeout } from './sql.server'
 import type { IpIntel } from '~/lib/probe-types'
 
 export function isPrivateIp(ip: string) {
@@ -123,13 +124,8 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slic
 
 async function readSupabaseCache(ip: string): Promise<IpIntel | null> {
   try {
-    const { data, error } = await getSupabaseAnonClient()
-      .rpc('get_ip_reputation_cache', { p_ip: ip })
-      .abortSignal(AbortSignal.timeout(CACHE_RPC_TIMEOUT_MS))
-    if (error) {
-      console.warn('ip_reputation_cache read failed:', error.message)
-      return null
-    }
+    const [row] = await withTimeout(getSql()`select public.get_ip_reputation_cache(${ip}) as payload`, CACHE_RPC_TIMEOUT_MS)
+    const data = row?.payload
     if (data == null) return null
     const parsed = parseCachedPayload(data)
     if (!parsed) console.warn('ip_reputation_cache: unrecognised cached payload, refetching')
@@ -142,11 +138,11 @@ async function readSupabaseCache(ip: string): Promise<IpIntel | null> {
 
 async function writeSupabaseCache(ip: string, payload: Record<string, unknown>) {
   try {
-    const { data, error } = await getSupabaseAnonClient()
-      .rpc('upsert_ip_reputation_cache', { p_ip: ip, p_payload: payload })
-      .abortSignal(AbortSignal.timeout(CACHE_RPC_TIMEOUT_MS))
-    if (error) console.warn('ip_reputation_cache write failed:', error.message)
-    else if (data !== true) console.warn('ip_reputation_cache write rejected (ip or payload out of bounds)')
+    const [row] = await withTimeout(
+      getSql()`select public.upsert_ip_reputation_cache(${ip}, ${getSql().json(payload as postgres.JSONValue)}::jsonb) as ok`,
+      CACHE_RPC_TIMEOUT_MS,
+    )
+    if (row?.ok !== true) console.warn('ip_reputation_cache write rejected (ip or payload out of bounds)')
   } catch (e) {
     console.warn('ip_reputation_cache write failed:', errMsg(e))
   }

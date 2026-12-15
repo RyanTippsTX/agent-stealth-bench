@@ -1,9 +1,13 @@
 import { createServerClient } from '@supabase/ssr'
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { getCookies, setCookie } from '@tanstack/react-start/server'
 import { getSupabasePublishableKey, getSupabaseUrl } from '~/lib/env'
 
-/** Cookie-based Supabase client acting as the signed-in user (RLS applies). */
+/**
+ * Cookie-based Supabase client, used ONLY for authentication (sign in, sign up, sign out, "who is
+ * this"). It never reads or writes tables: all data goes through the server's Postgres connection
+ * (sql.server.ts). Swapping auth providers means replacing this file, identity.server.ts and
+ * auth.functions.ts.
+ */
 export function getSupabaseServerClient() {
   return createServerClient(getSupabaseUrl(), getSupabasePublishableKey(), {
     cookies: {
@@ -15,19 +19,4 @@ export function getSupabaseServerClient() {
       },
     },
   })
-}
-
-// Untyped (no generated DB types): RPC args/results are validated at the call sites.
-let anon: SupabaseClient<any> | null = null
-/**
- * Anonymous client used by the public run page. It can only call the token-validated
- * SECURITY DEFINER RPCs (record_run_event, get_run_task, complete_run).
- */
-export function getSupabaseAnonClient(): SupabaseClient<any> {
-  if (!anon) {
-    anon = createClient<any>(getSupabaseUrl(), getSupabasePublishableKey(), {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    })
-  }
-  return anon
 }

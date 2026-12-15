@@ -1,18 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The Supabase client is mocked: every .rpc(name, args) call is recorded and answered by rpcImpl.
+// The Postgres client is mocked: every `select public.<fn>(...)` is recorded as an RPC call and
+// answered by rpcImpl. A result with `error` is thrown, the way the driver reports a failed query.
 type RpcResult = { data: unknown; error: { message: string } | null }
 const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = []
 let rpcImpl: (name: string, args: Record<string, unknown>) => Promise<RpcResult>
 
-vi.mock('./supabase.server', () => ({
-  getSupabaseAnonClient: () => ({
-    rpc: (name: string, args: Record<string, unknown>) => {
-      rpcCalls.push({ name, args })
-      const p = rpcImpl(name, args)
-      return { abortSignal: () => p }
-    },
-  }),
+vi.mock('./sql.server', () => ({
+  getSql: () => Object.assign(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const name = /public\.(\w+)\(/.exec(strings.join('?'))![1]
+    const args = name === 'get_ip_reputation_cache' ? { p_ip: values[0] } : { p_ip: values[0], p_payload: values[1] }
+    rpcCalls.push({ name, args })
+    const r = await rpcImpl(name, args)
+    if (r.error) throw new Error(r.error.message)
+    return [name === 'get_ip_reputation_cache' ? { payload: r.data } : { ok: r.data }]
+  }, { json: (v: unknown) => v }),
+  withTimeout: <T,>(p: Promise<T>) => p,
 }))
 
 const { lookupIp, parseCachedPayload, clearIpMemoryCache } = await import('./ip-intel.server')

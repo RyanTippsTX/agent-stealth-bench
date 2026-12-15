@@ -7,7 +7,8 @@
  * ip-intel.server.ts).
  */
 import { getRequest } from '@tanstack/react-start/server'
-import { getSupabaseAnonClient } from './supabase.server'
+import type postgres from 'postgres'
+import { getSql } from './sql.server'
 import { lookupIp } from './ip-intel.server'
 import type { ServerRequestData } from '~/lib/probe-types'
 
@@ -64,33 +65,39 @@ export function captureRequest(req: Request, source: ServerRequestData['source']
   }
 }
 
+// The run page writes only through these token-validated SQL functions (SECURITY DEFINER), called
+// on the server's Postgres connection. The token in the URL is the credential.
+
 export async function recordEvent(token: string, kind: string, data: Record<string, unknown>) {
-  const { data: ok, error } = await getSupabaseAnonClient().rpc('record_run_event', {
-    p_token: token,
-    p_kind: kind,
-    p_data: data,
-  })
-  if (error) console.error('record_run_event failed', kind, error.message)
-  return !!ok && !error
+  try {
+    const sql = getSql()
+    const [row] = await sql`select public.record_run_event(${token}, ${kind}, ${sql.json(data as postgres.JSONValue)}::jsonb) as ok`
+    return row?.ok === true
+  } catch (e) {
+    console.error('record_run_event failed', kind, e instanceof Error ? e.message : e)
+    return false
+  }
 }
 
 export async function getRunTask(token: string): Promise<{ task_code: string; status: string } | null> {
-  const { data, error } = await getSupabaseAnonClient().rpc('get_run_task', { p_token: token })
-  if (error) {
-    console.error('get_run_task failed', error.message)
+  try {
+    const [row] = await getSql()`select public.get_run_task(${token}) as task`
+    return (row?.task as { task_code: string; status: string } | null) ?? null
+  } catch (e) {
+    console.error('get_run_task failed', e instanceof Error ? e.message : e)
     return null
   }
-  return (data as any) ?? null
 }
 
 export async function completeRun(token: string, code: string, data: Record<string, unknown>) {
-  const { data: res, error } = await getSupabaseAnonClient().rpc('complete_run', {
-    p_token: token,
-    p_typed_code: code.slice(0, 40),
-    p_data: data,
-  })
-  if (error) return { ok: false as const, error: 'server_error' }
-  return res as { ok: true; confirmation_code: string } | { ok: false; error: string }
+  try {
+    const sql = getSql()
+    const [row] = await sql`select public.complete_run(${token}, ${code.slice(0, 40)}, ${sql.json(data as postgres.JSONValue)}::jsonb) as res`
+    return row.res as { ok: true; confirmation_code: string } | { ok: false; error: string }
+  } catch (e) {
+    console.error('complete_run failed', e instanceof Error ? e.message : e)
+    return { ok: false as const, error: 'server_error' }
+  }
 }
 
 /** Capture + IP lookup for the page request (the expensive one: done once per page load). */
