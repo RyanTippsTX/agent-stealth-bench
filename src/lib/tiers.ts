@@ -99,27 +99,3 @@ export function classifyObserved(ctx: Pick<SignalContext, 'page' | 'jsBeacon' | 
   else tier = 'own_browser'
   return { tier, js, datacenter, automation, userAgent }
 }
-
-export interface TierCheck {
-  /** true when a different kind of tool than the one asked for did the visit */
-  mismatch: boolean
-  message: string
-}
-
-/**
- * Compares the kind of access the prompt asked for with what arrived. Only the clear case counts as
- * a mismatch: a browser was asked for and something without JavaScript came, or the reverse.
- * Which browser it was (cloud vs. local) is reported by the classification, not judged here.
- */
-export function checkTier(asked: 'fetch' | 'browser' | 'any', observed: ObservedClient | null): TierCheck | null {
-  if (!observed || asked === 'any') return null
-  const seen = `What showed up looks like: ${TIER_META[observed.tier].label}.`
-  if (asked === 'browser') {
-    return observed.js
-      ? { mismatch: false, message: `A real browser, as expected. ${seen}` }
-      : { mismatch: true, message: `The agent was asked for its most capable tool, but the visit ran no JavaScript, so it was not a browser. ${seen} Either the agent has no browser tool, or it fell back to a simpler one.` }
-  }
-  return observed.js
-    ? { mismatch: true, message: `A plain page fetch was asked for, but the visit ran JavaScript like a real browser. ${seen} The agent may have used its browser for this part.` }
-    : { mismatch: false, message: `No JavaScript, as asked. ${seen}` }
-}

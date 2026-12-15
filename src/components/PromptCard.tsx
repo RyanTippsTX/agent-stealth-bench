@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import type { RunState } from '~/lib/run-progress'
 
 /** Copies text and reports honestly whether it worked. */
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text)
     return true
@@ -39,40 +39,32 @@ export function VisitStatus({ state, live }: { state: RunState; live: boolean })
   if (state === 'in_progress')
     return (
       <p className="inline-flex items-center gap-2 text-sm text-warn" data-visit-status="in_progress">
-        <span className="h-2 w-2 rounded-full bg-warn animate-pulse" /> Visit in progress. Results update below as they arrive.
+        <span className="h-2 w-2 rounded-full bg-warn animate-pulse" /> Visit in progress. Results update as they arrive.
       </p>
     )
   if (state === 'not_completed')
     return (
       <p className="text-sm text-ink-300" data-visit-status="not_completed">
-        The visit stopped before the task was finished. Everything observed up to that point is below.
+        The visit stopped before the task was finished. Everything observed up to that point is recorded.
       </p>
     )
   return (
     <p className="text-sm text-pass" data-visit-status="completed">
-      ✓ Task completed. Results are below.
+      ✓ Task completed.
     </p>
   )
 }
 
 /**
- * The prompt for one run. Copying never counts as a visit; only the test page records visits.
- * If the clipboard is blocked, the text is selected so it can be copied by hand.
+ * The prompt for one run, readable in full, with a copy button. Copying never counts as a visit;
+ * only the run page records visits. If the clipboard is blocked, the text is selected instead.
  */
-export function PromptCard({ prompt, state, live, ready }: { prompt: string; state: RunState; live: boolean; ready: boolean }) {
+export function PromptBox({ prompt, primary = false }: { prompt: string; primary?: boolean }) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const areaRef = useRef<HTMLTextAreaElement>(null)
-  const rows = Math.min(6, Math.max(3, Math.ceil(prompt.length / 70)))
+  const rows = Math.min(12, Math.max(4, prompt.split('\n').length + Math.ceil(prompt.length / 90)))
   return (
-    <section className={`card p-5 sm:p-6 ${ready ? 'border-signal/40' : ''}`} data-prompt-card>
-      {ready ? (
-        <>
-          <h2 className="font-display text-xl font-semibold">Your test is ready</h2>
-          <p className="mt-1 text-sm text-ink-300">Copy this prompt and paste it into your AI.</p>
-        </>
-      ) : (
-        <h2 className="font-display font-semibold">Prompt given to your AI</h2>
-      )}
+    <div data-prompt-card>
       <textarea
         ref={areaRef}
         readOnly
@@ -81,12 +73,12 @@ export function PromptCard({ prompt, state, live, ready }: { prompt: string; sta
         rows={rows}
         value={prompt}
         onFocus={(e) => e.currentTarget.select()}
-        className="mt-3 w-full resize-none rounded-lg border border-ink-700 bg-ink-950 p-3 font-mono text-sm leading-relaxed text-ink-200"
+        className="w-full resize-y rounded-lg border border-ink-700 bg-ink-950 p-3 font-mono text-sm leading-relaxed text-ink-200"
       />
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+      <div className="mt-2 flex flex-wrap items-center gap-3">
         <button
           type="button"
-          className={ready ? 'btn-primary' : 'btn-ghost py-1.5'}
+          className={primary ? 'btn-primary' : 'btn-ghost py-1.5'}
           data-copy-prompt
           onClick={async () => {
             const ok = await copyText(prompt)
@@ -105,8 +97,7 @@ export function PromptCard({ prompt, state, live, ready }: { prompt: string; sta
             Couldn't copy automatically. The text is selected: press Ctrl+C (⌘C on a Mac) or copy it from the box.
           </span>
         )}
-        {ready && <VisitStatus state={state} live={live} />}
       </div>
-    </section>
+    </div>
   )
 }

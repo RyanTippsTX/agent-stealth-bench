@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { SiteHeader } from '~/components/SiteHeader'
-import { useStartTest } from '~/hooks/useStartTest'
+import { useNewRun } from '~/hooks/useNewRun'
 import { SIGNALS, SIGNALS_BY_CATEGORY } from '~/lib/signals'
 import { STATUS_STYLE, StatusGlyph } from '~/components/Status'
 import type { SignalStatus } from '~/lib/signals'
@@ -19,11 +19,10 @@ const DEMO: { name: string; cells: SignalStatus[]; score: number }[] = [
 const DEMO_COLS = ['Bot UA', 'Headers', 'IP rep.', 'Runs JS', 'webdriver', 'Headless', 'GPU', 'Timezone', 'Mouse', 'Typing', 'isTrusted', 'Scroll']
 
 function Landing() {
-  const { user } = Route.useRouteContext()
-  const { start, busy, error } = useStartTest()
+  const { start, busy, error } = useNewRun()
   return (
     <div className="min-h-screen">
-      <SiteHeader user={user} />
+      <SiteHeader />
       <section className="relative overflow-hidden border-b border-ink-800">
         <div className="absolute inset-0 grid-bg [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]" />
         <div className="relative mx-auto max-w-7xl px-4 sm:px-6 pt-16 pb-20 sm:pt-24 grid gap-12 lg:grid-cols-[1.1fr_1fr] items-center [&>*]:min-w-0">
@@ -36,16 +35,15 @@ function Landing() {
             </h1>
             <p className="mt-5 text-lg text-ink-300 max-w-xl leading-relaxed">
               Agent Stealth Bench sends your agent — ChatGPT Agent, Claude in Chrome, Comet, Grok, Browser Use, a plain fetch tool — to a
-              test page that measures everything a bot-detection system would. Then it shows you, signal by signal, <em>how</em> the site knew.
+              private page that measures everything a bot-detection system would. Then it shows you, signal by signal, <em>how</em> the site knew.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <button className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai" disabled={!!busy} onClick={() => start('ai')}>
+              <button className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai" disabled={!!busy} onClick={start}>
                 {busy ? 'Starting…' : 'Test my AI'}
               </button>
               {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
-              <a href="/signals" className="btn-ghost px-5 py-3 text-base" data-cta="test-myself">Test myself</a>
+              <a href="/signals" className="btn-ghost px-5 py-3 text-base" data-cta="explore-signals">Explore the signals</a>
             </div>
-            <p className="mt-3 text-sm text-ink-400">You and your AI do the same task, so you can compare what the website observes.</p>
             {error && <p className="mt-2 text-sm text-fail" role="alert">{error}</p>}
           </div>
           <DemoMatrix />
@@ -57,8 +55,8 @@ function Landing() {
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
             ['01', 'Copy one prompt', 'Click Test my AI and paste the prompt into ChatGPT, Claude, Gemini or any other AI. No account, no setup.'],
-            ['02', 'Your AI does a small task', 'It visits a private test page, reads a code, types it in and submits. The page measures everything a bot-detection system would.'],
-            ['03', 'Compare with yourself', 'Do the same task yourself, then compare both in one matrix, signal by signal. Label tests by product or browsing method if you like.'],
+            ['02', 'Your AI does a small task', 'It visits a private page, reads a code, types it in and submits. The page measures everything a bot-detection system would.'],
+            ['03', 'See how the site knew', 'Every run lands in one matrix, signal by signal. Open the same link yourself to compare with a human visit.'],
           ].map(([n, t, d]) => (
             <div key={n} className="card p-6">
               <div className="font-mono text-sm text-signal">{n}</div>
@@ -100,10 +98,6 @@ function Landing() {
             If your agent keeps hitting CAPTCHAs, "access denied" pages or silently-degraded content, it is being classified. Knowing
             <em> which</em> signal gave it away tells you whether to switch tools, run the agent in your own browser, or simply accept that
             the site wants to know it is talking to a bot.
-          </p>
-          <p className="mt-4 text-ink-300 leading-relaxed">
-            The report also writes a web-access <span className="font-mono text-signal">skill</span> for your agent: what gives it away,
-            what it can change, and when to ask you for a different tool. You read it first, then paste it into the agent.
           </p>
         </div>
         <div className="card p-6 font-mono text-sm leading-relaxed text-ink-300">

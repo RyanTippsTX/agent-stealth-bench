@@ -5,7 +5,7 @@ import { STATUS_STYLE, StatusGlyph, StatusPill } from './Status'
 
 /** One matrix cell's outcome, shown above the explanation when the dialog is opened from a cell. */
 export interface ObservedSignal {
-  subjectName: string
+  runTitle: string
   /** e.g. "Run 3 · Completed · 2h ago" */
   runLabel: string
   runId: string
@@ -25,7 +25,7 @@ function Observed({ observed, signalId }: { observed: ObservedSignal; signalId: 
         </span>
       </div>
       <div className="mt-1 text-xs text-ink-400">
-        <span className="text-ink-200" data-observed-subject>{observed.subjectName}</span>
+        <span className="text-ink-200" data-observed-run>{observed.runTitle}</span>
         <span className="mx-1.5 text-ink-600">·</span>
         {observed.runLabel}
       </div>

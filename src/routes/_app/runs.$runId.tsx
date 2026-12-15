@@ -1,35 +1,30 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useState } from 'react'
-import { deleteRun, getRunDetail, reportConfirmationCode } from '~/server/data.functions'
+import { getRunDetail, reportConfirmationCode } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
 import { RiskBadge, RunStatusBadge, StatusPill } from '~/components/Status'
-import { PromptCard, VisitStatus } from '~/components/PromptCard'
-import { SetupLabels } from '~/components/Labels'
+import { PromptBox, VisitStatus } from '~/components/PromptCard'
+import { RunFields, SaveStatus, useRunFields } from '~/components/RunFields'
 import { TierChip } from '~/components/TierChip'
-import { openSelfTest, useStartTest } from '~/hooks/useStartTest'
-import { pathOf, setupSubtitle, setupTitle } from '~/lib/suggestions'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { timeAgo } from '~/lib/time'
+import { runUrl } from '~/lib/prompt'
 import { COMPLETION_PATH_LABEL, STALE_AFTER_MS, isLive } from '~/lib/run-progress'
 
 export const Route = createFileRoute('/_app/runs/$runId')({
   loader: ({ params }) => getRunDetail({ data: { runId: params.runId } }),
-  head: () => ({ meta: [{ title: 'Test — Agent Stealth Bench' }] }),
+  head: () => ({ meta: [{ title: 'Run — Agent Stealth Bench' }] }),
   component: RunDetail,
 })
 
 function RunDetail() {
-  const { run, subject, events, siblings, analysis, origin, prompt, products } = Route.useLoaderData()
-  const { user } = Route.useRouteContext()
+  const { run, events, analysis, origin } = Route.useLoaderData()
   const router = useRouter()
-  const del = useServerFn(deleteRun)
-  const { start, runAgain: again, busy, error } = useStartTest()
   const byId = new Map(analysis.signals.map((s) => [s.id, s]))
   const page = (events.find((e) => e.kind === 'server_request')?.data ?? null) as ServerRequestData | null
-  const path = pathOf(subject)
-  const subtitle = setupSubtitle(subject)
+  const url = runUrl(origin, run.token)
 
   const progress = analysis.progress
   const live = isLive(progress.state, run.created_at)
@@ -42,98 +37,29 @@ function RunDetail() {
 
   return (
     <div className="min-h-screen">
-      <SiteHeader user={user} />
+      <SiteHeader />
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8">
         <div>
-          <Link to="/dashboard" className="text-sm text-ink-400 hover:text-ink-100">← Your bench</Link>
-          <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-xs uppercase tracking-wider text-ink-400">{path === 'myself' ? 'Test myself' : 'Test my AI'}</p>
-              <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight" data-setup-title>{setupTitle(subject)}</h1>
-              {subtitle && <p className="mt-1 text-sm text-ink-400">{subtitle}</p>}
-              {siblings.length > 1 && (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5" data-run-history>
-                  <span className="text-xs text-ink-500">History:</span>
-                  {siblings.map((s, i) => (
-                    <Link
-                      key={s.id}
-                      to="/runs/$runId"
-                      params={{ runId: s.id }}
-                      className={`rounded-md px-2 py-1 text-xs border ${s.id === run.id ? 'border-signal text-signal' : 'border-ink-700 text-ink-400 hover:text-ink-100'}`}
-                    >
-                      Run {siblings.length - i}
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button className="btn-ghost" data-run-again disabled={!!busy} onClick={() => again(subject.id, path)}>
-                {busy === subject.id ? 'Starting…' : 'Run again'}
-              </button>
-              <Link to="/dashboard" search={{ duplicate: subject.id }} className="btn-ghost" data-duplicate>
-                Duplicate & edit
-              </Link>
-              <button className="btn-ghost" data-complement disabled={!!busy} onClick={() => start(path === 'ai' ? 'myself' : 'ai')}>
-                {busy === 'ai' || busy === 'myself' ? 'Starting…' : path === 'ai' ? 'Compare with myself' : 'Test my AI'}
-              </button>
-              {path === 'ai' && subject.agent && (
-                <Link to="/products/$agent" params={{ agent: subject.agent }} className="btn-ghost">
-                  {subject.agent} report + skill
-                </Link>
-              )}
-            </div>
-          </div>
-          {error && <p className="mt-2 text-sm text-fail" role="alert">{error}</p>}
+          <Link to="/dashboard" className="text-sm text-ink-400 hover:text-ink-100">← Your runs</Link>
+          <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight" data-run-title>{run.title}</h1>
+          <p className="mt-1 text-sm text-ink-400">
+            <a href={url} target="_blank" rel="noopener" className="font-mono break-all text-signal hover:underline" data-run-url>{url}</a>
+          </p>
         </div>
 
-        {path === 'ai' && waiting && <PromptCard prompt={prompt.text} state={progress.state} live={live} ready />}
-        {path === 'myself' && waiting && (
-          <section className="card border-signal/40 p-5 sm:p-6" data-self-test>
-            <h2 className="font-display text-xl font-semibold">Take the test</h2>
-            <p className="mt-1 text-sm text-ink-300">It's the same task your AI gets. Do it the way you normally would, then come back here.</p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <button className="btn-primary" data-open-task onClick={() => openSelfTest(run.token, run.id)}>
-                Open the task
-              </button>
-              <VisitStatus state={progress.state} live={live} />
-            </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <RunEditor key={run.id} run={run} />
+          <section className="card p-5 sm:p-6">
+            <h2 className="font-display font-semibold">Prompt</h2>
+            <p className="mt-1 mb-3 text-sm text-ink-400">Copy it into your AI. Testing yourself? Read it, then open the link above.</p>
+            <PromptBox prompt={run.prompt} primary={waiting} />
+            {waiting && <div className="mt-3"><VisitStatus state={progress.state} live={live} /></div>}
           </section>
-        )}
-
-        <section className="card p-5 sm:p-6" data-what-you-told-us>
-          <p className="text-xs uppercase tracking-wider text-ink-400">What you told us</p>
-          <dl className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-            <dt className="text-ink-500">Who's taking the test</dt>
-            <dd className="text-ink-200">{path === 'myself' ? 'You, in your own browser' : 'Your AI'}</dd>
-            {path === 'ai' && (
-              <>
-                <dt className="text-ink-500">Product</dt>
-                <dd className={subject.agent ? 'text-ink-200' : 'text-ink-500'}>{subject.agent || 'Unspecified'}</dd>
-                <dt className="text-ink-500">Browsing method</dt>
-                <dd className={subject.tool ? 'text-ink-200' : 'text-ink-500'}>{subject.tool || 'Unspecified'}</dd>
-              </>
-            )}
-          </dl>
-          <div className="mt-5 border-t border-ink-800 pt-5">
-            <SetupLabels
-              key={subject.id}
-              subjectId={subject.id}
-              path={path}
-              initial={path === 'myself' ? { name: subject.name } : { agent: subject.agent, tool: subject.tool }}
-              products={products}
-              runCount={siblings.length}
-              onSaved={() => router.invalidate()}
-            />
-          </div>
-        </section>
+        </div>
 
         <div>
           <h2 className="font-display text-2xl font-semibold">What we observed</h2>
-          <p className="mt-1 text-sm text-ink-400">
-            Measured from the visit alone. Who you said was taking the test, and any labels, are never used in the assessment
-            {path === 'ai' && subject.tool ? ', so the browsing method above is what you intended, not something the site verified' : ''}.
-          </p>
+          <p className="mt-1 text-sm text-ink-400">Measured from the visit alone. The title and notes are never used in the assessment.</p>
           {!waiting && <div className="mt-3"><VisitStatus state={progress.state} live={live} /></div>}
           <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-ink-400">
             <RunStatusBadge state={progress.state} />
@@ -165,7 +91,7 @@ function RunDetail() {
           <div className="card p-5">
             <h2 className="font-display font-semibold">Why this score</h2>
             {analysis.risk.score === null ? (
-              <p className="mt-2 text-sm text-ink-400">Nothing observed yet. Results appear here automatically once the test page is visited.</p>
+              <p className="mt-2 text-sm text-ink-400">Nothing observed yet. Results appear here automatically once the run page is visited.</p>
             ) : (
               <>
                 <p className="mt-1 text-sm text-ink-400">
@@ -185,12 +111,7 @@ function RunDetail() {
           </div>
         </div>
 
-        {path === 'ai' && !waiting && (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} />
-            <PromptCard prompt={prompt.text} state={progress.state} live={live} ready={false} />
-          </div>
-        )}
+        {!waiting && <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} />}
 
         <section className="space-y-6">
           <h2 className="font-display text-2xl font-semibold">Signals</h2>
@@ -248,20 +169,32 @@ function RunDetail() {
             ))}
           </div>
         </section>
-        <div className="flex justify-end">
-          <button
-            className="btn-danger"
-            onClick={async () => {
-              if (!confirm('Delete this run and its events?')) return
-              await del({ data: { id: run.id } })
-              router.navigate({ to: '/dashboard' })
-            }}
-          >
-            Delete this run
-          </button>
-        </div>
       </main>
     </div>
+  )
+}
+
+function RunEditor({ run }: { run: { id: string; number: number; title: string; notes: string | null } }) {
+  const f = useRunFields(run)
+  return (
+    <section className="card p-5 sm:p-6" data-run-editor>
+      <h2 className="font-display font-semibold">Title &amp; notes</h2>
+      <form
+        className="mt-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void f.flush()
+        }}
+      >
+        <RunFields f={f} idPrefix="run" notesRows={6} />
+        <div className="mt-3 flex items-center gap-3">
+          <button type="submit" className="btn-primary" data-run-save disabled={!f.dirty || f.state === 'saving'}>
+            Save
+          </button>
+          <SaveStatus f={f} />
+        </div>
+      </form>
+    </section>
   )
 }
 

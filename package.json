@@ -7,13 +7,12 @@
     "build": "vite build",
     "start": "node .output/server/index.mjs",
     "typecheck": "tsc6 --noEmit",
-    "e2e": "node --env-file=.env scripts/e2e.mjs",
-    "e2e:flow": "node --env-file=.env scripts/e2e-flow.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:local": "node scripts/local-db.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:flow": "node scripts/e2e-flow.mjs"
   },
   "dependencies": {
-    "@supabase/ssr": "0.12.7",
-    "@supabase/supabase-js": "2.120.0",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-start": "1.170.1",
     "postgres": "^3.4.11",
@@ -21,6 +20,8 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite-socket": "0.3.4",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",

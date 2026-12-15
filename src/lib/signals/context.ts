@@ -13,7 +13,6 @@ export function buildContext(run: Run, events: RunEvent[], now = Date.now()): Si
   let completion: SignalContext['completion'] = null
   let wrongCodes = 0
   let humanReport: SignalContext['humanReport'] = null
-  let toolReport: string | null = null
 
   for (const ev of events) {
     const d = ev.data ?? {}
@@ -48,11 +47,8 @@ export function buildContext(run: Run, events: RunEvent[], now = Date.now()): Si
       case 'human_report':
         humanReport = { reported: String(d.reported ?? ''), match: !!d.match }
         break
-      case 'tool_report':
-        toolReport = String(d.tool ?? '').trim() || null
-        break
     }
   }
-  const base = { run, events, page, requests, pixels, jsBeacon, fingerprint, behavior, completion, wrongCodes, humanReport, toolReport }
+  const base = { run, events, page, requests, pixels, jsBeacon, fingerprint, behavior, completion, wrongCodes, humanReport }
   return { ...base, progress: computeProgress(base, now) }
 }

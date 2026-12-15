@@ -69,7 +69,7 @@ export interface SignalResult {
   /** one-line human readable evidence */
   summary: string
   /** small structured evidence for the drill-down */
-  evidence?: Record<string, unknown>
+  evidence?: Record<string, any>
 }
 
 export interface SignalContext {
@@ -86,8 +86,6 @@ export interface SignalContext {
   completion: { method: string; via?: string; at: string } | null
   wrongCodes: number
   humanReport: { reported: string; match: boolean } | null
-  /** the tool name the agent said it used, pasted in by the owner */
-  toolReport: string | null
   /** read-time run state (in progress / not completed / completed) */
   progress: RunProgress
 }
@@ -100,7 +98,7 @@ export interface SignalDef {
   weight: number
   /** plain-language: how does a site know? */
   how: string
-  /** what agents/tools do to avoid this detection (used for the generated SKILL.md) */
+  /** what agents/tools do to avoid this detection */
   evade: string
   evaluate: (ctx: SignalContext) => SignalResult
 }
@@ -109,5 +107,5 @@ export interface EvaluatedSignal {
   id: string
   status: SignalStatus
   summary: string
-  evidence?: Record<string, unknown>
+  evidence?: Record<string, any>
 }

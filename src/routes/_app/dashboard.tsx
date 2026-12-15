@@ -1,51 +1,42 @@
-import { createFileRoute, Link, useNavigate, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
-import { useEffect, useState } from 'react'
-import { deleteSubject, getDashboard } from '~/server/data.functions'
+import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
+import { useEffect } from 'react'
+import { getDashboard } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
-import { DuplicateDraft, NewTestChooser } from '~/components/NewTest'
 import { Legend, Matrix } from '~/components/Matrix'
-import { useStartTest } from '~/hooks/useStartTest'
+import { RunModal } from '~/components/RunModal'
+import { useNewRun } from '~/hooks/useNewRun'
 import { isLive } from '~/lib/run-progress'
-import { pathOf, setupTitle } from '~/lib/suggestions'
 
 interface DashboardSearch {
-  /** subject id to copy into a Duplicate & edit draft */
-  duplicate?: string
-  /** guest tests moved to the account at login */
-  moved?: number
-  claim?: 'failed'
+  /** run whose modal is open */
+  run?: string
+  /** the run was just created */
+  new?: boolean
 }
 
 export const Route = createFileRoute('/_app/dashboard')({
   validateSearch: (s: Record<string, unknown>): DashboardSearch => {
     const out: DashboardSearch = {}
-    if (typeof s.duplicate === 'string' && /^[0-9a-f-]{36}$/i.test(s.duplicate)) out.duplicate = s.duplicate
-    const n = Number(s.moved)
-    if (Number.isInteger(n) && n > 0) out.moved = n
-    if (s.claim === 'failed') out.claim = 'failed'
+    if (typeof s.run === 'string' && /^[0-9a-f-]{36}$/i.test(s.run)) out.run = s.run
+    if (out.run && (s.new === true || s.new === 'true' || s.new === 1 || s.new === '1')) out.new = true
     return out
   },
   loader: () => getDashboard(),
-  head: () => ({ meta: [{ title: 'Your bench — Agent Stealth Bench' }] }),
+  head: () => ({ meta: [{ title: 'Your runs — Agent Stealth Bench' }] }),
   component: Dashboard,
 })
 
 function Dashboard() {
   const data = Route.useLoaderData()
   const search = Route.useSearch()
-  const { user } = Route.useRouteContext()
   const router = useRouter()
   const navigate = useNavigate({ from: '/dashboard' })
-  const del = useServerFn(deleteSubject)
-  const { runAgain, busy } = useStartTest()
-  const [selectedRun, setSelectedRun] = useState<Record<string, string>>({})
-  const [choosing, setChoosing] = useState(false)
-  const empty = data.subjects.length === 0
-  const duplicateFrom = search.duplicate ? data.subjects.find((s) => s.id === search.duplicate) : undefined
+  const { start, busy, error } = useNewRun()
+  const empty = data.runs.length === 0
+  const openRun = search.run ? data.runs.find((r) => r.id === search.run) : undefined
 
   // Live updates while any run is in flight (or was just created and is waiting for its first visit).
-  const inFlight = data.subjects.some((s) => s.runs.some((r) => isLive(r.analysis.progress.state, r.created_at)))
+  const inFlight = data.runs.some((r) => isLive(r.analysis.progress.state, r.created_at))
   useEffect(() => {
     if (!inFlight) return
     const id = setInterval(() => {
@@ -54,86 +45,54 @@ function Dashboard() {
     return () => clearInterval(id)
   }, [inFlight, router])
 
-  const clearSearch = () => navigate({ search: {}, replace: true })
-
   return (
     <div className="min-h-screen">
-      <SiteHeader user={user} />
+      <SiteHeader />
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-3xl font-semibold tracking-tight">Your bench</h1>
-            <p className="mt-1 text-ink-400 max-w-2xl">You and your AI do the same task, so you can compare what the website observes.</p>
+            <h1 className="font-display text-3xl font-semibold tracking-tight">Your runs</h1>
+            <p className="mt-1 text-ink-400 max-w-2xl">Each run is one visit to its own private page, scored signal by signal.</p>
           </div>
           <div className="flex items-center gap-3">
-            {inFlight && <span className="text-xs text-ink-400 inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-signal animate-pulse" />Updating while tests are in progress</span>}
-            {!empty && !choosing && (
-              <button className="btn-primary" data-new-test-button onClick={() => setChoosing(true)}>
-                + New test
-              </button>
-            )}
+            {inFlight && <span className="text-xs text-ink-400 inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-signal animate-pulse" />Updating while runs are in progress</span>}
+            <button className="btn-primary" data-new-run-button disabled={busy} onClick={start}>
+              {busy ? 'Starting…' : '+ New run'}
+            </button>
           </div>
         </div>
+        {error && <p className="text-sm text-fail" role="alert">{error}</p>}
 
-        {search.moved && (
-          <Notice onClose={clearSearch}>
-            Moved {search.moved} test{search.moved === 1 ? '' : 's'} from this browser into your account.
-          </Notice>
-        )}
-        {search.claim === 'failed' && (
-          <Notice tone="warn" onClose={clearSearch}>
-            You're signed in, but the tests you ran in this browser couldn't be moved to your account yet. Signing in again retries.
-          </Notice>
-        )}
-
-        {duplicateFrom && (
-          <DuplicateDraft key={duplicateFrom.id} from={duplicateFrom} products={data.products} onCancel={clearSearch} />
-        )}
-        {(empty || choosing) && !duplicateFrom && <NewTestChooser onCancel={empty ? undefined : () => setChoosing(false)} />}
-
-        {data.browserOnly && !empty && (
-          <p className="text-sm text-ink-400" data-guest-hint>
-            Your tests are saved in this browser.{' '}
-            <Link to="/login" className="text-signal hover:underline">Sign in</Link> (optional) to keep them in an account and see them on other devices.
-          </p>
-        )}
-
-        {!empty && (
+        {empty ? (
+          <section className="card p-8 text-center" data-empty-runs>
+            <h2 className="font-display text-xl font-semibold">No runs yet</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm text-ink-400">
+              Start one to get a prompt for your AI and a private page to send it to. Your runs are saved in this browser.
+            </p>
+            <button className="btn-primary mt-5" disabled={busy} onClick={start}>
+              {busy ? 'Starting…' : 'Test my AI'}
+            </button>
+          </section>
+        ) : (
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-xl font-semibold">Detection matrix</h2>
               <Legend />
             </div>
-            <Matrix
-              subjects={data.subjects}
-              selectedRun={selectedRun}
-              onSelectRun={(sid, rid) => setSelectedRun((m) => ({ ...m, [sid]: rid }))}
-              busySubject={busy}
-              onRunAgain={(s) => runAgain(s.id, pathOf(s))}
-              onDuplicate={(s) => {
-                navigate({ search: { duplicate: s.id } })
-                window.scrollTo({ top: 0, behavior: 'smooth' })
-              }}
-              onDelete={async (s) => {
-                if (!confirm(`Delete "${setupTitle(s)}" and all its runs?`)) return
-                await del({ data: { id: s.id } })
-                await router.invalidate()
-              }}
-            />
+            <Matrix runs={data.runs} onEdit={(r) => navigate({ search: { run: r.id } })} />
+            <p className="text-xs text-ink-500">Your runs are saved in this browser.</p>
           </section>
         )}
       </main>
-    </div>
-  )
-}
-
-function Notice({ children, tone = 'info', onClose }: { children: React.ReactNode; tone?: 'info' | 'warn'; onClose: () => void }) {
-  return (
-    <div className={`flex items-start justify-between gap-4 rounded-lg px-4 py-3 text-sm ${tone === 'warn' ? 'bg-warn/10 text-warn' : 'bg-info/10 text-info'}`} role="status">
-      <span>{children}</span>
-      <button className="text-ink-400 hover:text-ink-100" onClick={onClose} aria-label="Dismiss">
-        ✕
-      </button>
+      {openRun && (
+        <RunModal
+          key={openRun.id}
+          run={openRun}
+          origin={data.origin}
+          isNew={!!search.new}
+          onClose={() => navigate({ search: {}, replace: true })}
+        />
+      )}
     </div>
   )
 }

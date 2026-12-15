@@ -5,8 +5,9 @@
  *   node --env-file=.env scripts/e2e.mjs [baseUrl]
  *
  * Data is created directly in Postgres (DATABASE_URL, the same database the app server uses) for a
- * throwaway owner, and the UI is read as that owner by giving the browser its owner cookie. No login.
- * The owner and everything it owns are deleted at the end (pass --keep to keep them).
+ * throwaway user, and the UI is read as that user by giving the browser its user cookie. No login.
+ * The user and everything it owns are deleted at the end (pass --keep to keep them).
+ * Run it against a local database (scripts/local-db.mjs), never production.
  */
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
@@ -19,21 +20,24 @@ if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL missing (use --env-
 const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1 })
 
 const secret = randomBytes(32).toString('base64url')
-const [owner] = await sql`insert into public.owners default values returning id`
-await sql`insert into public.owner_credentials (owner_id, kind, key) values (${owner.id}, 'browser', ${createHash('sha256').update(secret).digest('hex')})`
-console.log('owner', owner.id)
+const [user] = await sql`insert into public.users (token_hash) values (${createHash('sha256').update(secret).digest('hex')}) returning id`
+console.log('user', user.id)
 
-async function makeRun(name, tool) {
-  const [subj] = await sql`insert into public.subjects (name, agent, tool, owner_id) values (${name}, 'E2E', ${tool}, ${owner.id}) returning *`
-  const [run] = await sql`insert into public.runs (subject_id) values (${subj.id}) returning *`
-  return { subj, run }
+let n = 0
+async function makeRun(title) {
+  const [u] = await sql`update public.users set runs_created = runs_created + 1 where id = ${user.id} returning runs_created`
+  n = u.runs_created
+  const [run] = await sql`
+    insert into public.runs (user_id, number, title, prompt, prompt_template)
+    values (${user.id}, ${n}, ${title}, 'e2e', 'e2e') returning *`
+  return { run }
 }
 
-const chromeRun = await makeRun('E2E: Playwright headless Chrome', 'Playwright headless')
-const curlRun = await makeRun('E2E: curl', 'curl')
-const humanRun = await makeRun('E2E: humanized Playwright', 'Playwright + human-like input')
-const linkRun = await makeRun('E2E: fetch-only, follows fallback link', 'curl GET only')
-const abandonRun = await makeRun('E2E: fetch-only, gives up', 'curl GET only')
+const chromeRun = await makeRun('E2E: Playwright headless Chrome')
+const curlRun = await makeRun('E2E: curl')
+const humanRun = await makeRun('E2E: humanized Playwright')
+const linkRun = await makeRun('E2E: fetch-only, follows fallback link')
+const abandonRun = await makeRun('E2E: fetch-only, gives up')
 
 // (a) headless Chrome, scripted like a naive automation tool
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -111,7 +115,7 @@ const ui = await ctx.newPage()
 const consoleErrors = []
 ui.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
 ui.on('pageerror', (e) => consoleErrors.push(String(e)))
-await ctx.addCookies([{ name: 'asb_owner', value: secret, url: BASE, httpOnly: true }])
+await ctx.addCookies([{ name: 'asb_user', value: secret, url: BASE, httpOnly: true }])
 
 async function statuses(runId) {
   await ui.goto(`${BASE}/runs/${runId}`, { waitUntil: 'load' })
@@ -169,12 +173,12 @@ async function signalPopover() {
   const escCloses = (await ui.locator('dialog[open]').count()) === 0
   const focusBack = await ui.evaluate(() => document.activeElement?.getAttribute('data-signal-header'))
 
-  const subjCol = () => ui.locator('[data-matrix-subject-col]').evaluate((el) => ({ pos: getComputedStyle(el).position, w: Math.round(el.getBoundingClientRect().width) }))
+  const subjCol = () => ui.locator('[data-matrix-run-col]').evaluate((el) => ({ pos: getComputedStyle(el).position, w: Math.round(el.getBoundingClientRect().width) }))
   const colDesktop = await subjCol()
 
   await ui.setViewportSize({ width: 390, height: 844 })
   await ui.waitForTimeout(200)
-  // Phone: the subject column scrolls away with the table (not sticky) and leaves room for signal columns.
+  // Phone: the run column scrolls away with the table (not sticky) and leaves room for signal columns.
   const colPhone = await subjCol()
   const colOk = colDesktop.pos === 'sticky' && colPhone.pos !== 'sticky' && colPhone.w <= 200
   await ui.click('[data-signal-header=js_executes]')
@@ -209,9 +213,9 @@ async function matrixCells() {
   await ui.setViewportSize({ width: 1280, height: 900 })
   await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
   await ui.waitForTimeout(1500)
-  const row = await ui.getAttribute('[data-subject-row]', 'data-subject-row')
-  const cell = ui.locator(`[data-subject-row="${row}"] [data-signal-cell=webdriver]`)
-  const nRows = await ui.locator('[data-subject-row]').count()
+  const row = await ui.getAttribute('[data-run-row]', 'data-run-row')
+  const cell = ui.locator(`[data-run-row="${row}"] [data-signal-cell=webdriver]`)
+  const nRows = await ui.locator('[data-run-row]').count()
   const nSignals = await ui.locator('[data-signal-header]').count()
 
   // hovering a cell: whole row (title + risk + every signal) and whole column (header + every row), one crossing
@@ -232,10 +236,10 @@ async function matrixCells() {
   const headerHover = h2.length === nRows + 1 && h2.every((x) => x.c === 'js_executes' && x.hl === 'col')
 
   // hovering a row title: just that row
-  await ui.hover(`[data-subject-row="${row}"] td[data-r]:first-child`, { position: { x: 20, y: 10 } })
+  await ui.hover(`[data-run-row="${row}"] td[data-r]:first-child`, { position: { x: 20, y: 10 } })
   const h3 = await hl()
   const rowHover = h3.length === nSignals + 2 && h3.every((x) => x.r === row && x.hl === 'row')
-  const sticky = await ui.locator(`[data-subject-row="${row}"] td`).first().evaluate((el) => getComputedStyle(el).position)
+  const sticky = await ui.locator(`[data-run-row="${row}"] td`).first().evaluate((el) => getComputedStyle(el).position)
 
   // click a cell: explainer with this run's outcome
   await cell.click()
@@ -327,8 +331,8 @@ for (const id of ids) console.log(id.padEnd(25), String(a[id]).padEnd(16), Strin
 console.log(`\n${diff.length}/${ids.length} signals differ`)
 
 if (!KEEP) {
-  await sql`delete from public.owners where id = ${owner.id}`
-  console.log('cleaned up the test owner and its subjects/runs/events')
+  await sql`delete from public.users where id = ${user.id}`
+  console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
 const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5

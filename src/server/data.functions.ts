@@ -1,62 +1,35 @@
 import { createServerFn } from '@tanstack/react-start'
 import { redirect } from '@tanstack/react-router'
+import { randomBytes } from 'node:crypto'
 import { getSql } from './sql.server'
 import { getRequestOrigin } from './request.server'
-import { ensureOwner, getViewer } from './owner.server'
+import { ensureUserId, getUserId } from './user.server'
 import { recordEvent } from './ingest.server'
-import type { Run, RunEvent, Subject } from '~/lib/types'
+import { NOTES_MAX, TITLE_MAX, type Run, type RunEvent } from '~/lib/types'
 import { analyzeRun, type RunAnalysis } from '~/lib/signals'
-import { HUMAN_AGENT, MYSELF_NAME, cleanLabel, nextSetupName, pathOf, type TestPath } from '~/lib/suggestions'
-import { PROMPT_TEMPLATE, buildPrompt, promptForRun, runUrl } from '~/lib/prompt'
+import { PROMPT_TEMPLATE, buildPrompt, defaultRunTitle, runUrl } from '~/lib/prompt'
 
-// Every owner-scoped query filters by owner_id: that filter is the access check. Runs and events
-// are owned through their subject.
+// Every run query filters by user_id: that filter is the access check.
 
 const isUuid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)
 
-/** Pages about a specific test need an owner; without one there is nothing to show. */
-async function requireOwner(): Promise<string> {
-  const v = await getViewer()
-  if (!v.ownerId) throw redirect({ to: '/dashboard' })
-  return v.ownerId
-}
-
-const SUBJECT_COLS = ['id', 'name', 'agent', 'tool', 'notes', 'created_at'] as const
-
-async function getOwnedSubject(ownerId: string, subjectId: string): Promise<Subject | null> {
-  const [s] = await getSql()`select ${getSql()(SUBJECT_COLS as unknown as string[])} from public.subjects where id = ${subjectId} and owner_id = ${ownerId}`
-  return (s as Subject | undefined) ?? null
-}
-
-async function getOwnedRun(ownerId: string, runId: string): Promise<{ run: Run; subject: Subject } | null> {
-  const sql = getSql()
-  const [run] = await sql`
-    select r.* from public.runs r join public.subjects s on s.id = r.subject_id
-    where r.id = ${runId} and s.owner_id = ${ownerId}`
-  if (!run) return null
-  const subject = await getOwnedSubject(ownerId, run.subject_id)
-  return subject ? { run: run as unknown as Run, subject } : null
+async function getOwnedRun(userId: string, runId: string): Promise<Run | null> {
+  const [run] = await getSql()`select * from public.runs where id = ${runId} and user_id = ${userId}`
+  return (run as unknown as Run | undefined) ?? null
 }
 
 export interface DashboardRun extends Run {
   analysis: RunAnalysis
   eventCount: number
 }
-export interface DashboardSubject extends Subject {
-  runs: DashboardRun[]
-}
 
-/** The owner's subjects with every run analysed. `agent` narrows it to one product label. */
-async function loadSubjects(ownerId: string, agent?: string): Promise<DashboardSubject[]> {
+/** Works for everyone: a visitor without a user cookie just has no runs. Newest first. */
+export const getDashboard = createServerFn({ method: 'GET' }).handler(async () => {
+  const userId = await getUserId()
+  const origin = getRequestOrigin()
+  if (!userId) return { origin, runs: [] as DashboardRun[] }
   const sql = getSql()
-  const cols = sql(SUBJECT_COLS as unknown as string[])
-  const subjects = (
-    agent === undefined
-      ? await sql`select ${cols} from public.subjects where owner_id = ${ownerId} order by created_at`
-      : await sql`select ${cols} from public.subjects where owner_id = ${ownerId} and agent = ${agent} order by created_at`
-  ) as unknown as Subject[]
-  if (!subjects.length) return []
-  const runs = (await sql`select * from public.runs where subject_id in ${sql(subjects.map((s) => s.id))} order by created_at desc`) as unknown as Run[]
+  const runs = (await sql`select * from public.runs where user_id = ${userId} order by created_at desc`) as unknown as Run[]
   const events = runs.length
     ? ((await sql`select * from public.run_events where run_id in ${sql(runs.map((r) => r.id))} order by id`) as unknown as RunEvent[])
     : []
@@ -66,168 +39,60 @@ async function loadSubjects(ownerId: string, agent?: string): Promise<DashboardS
     list.push(ev)
     byRun.set(ev.run_id, list)
   }
-  return subjects.map((s) => ({
-    ...s,
-    runs: runs
-      .filter((r) => r.subject_id === s.id)
-      .map((r) => {
-        const evs = byRun.get(r.id) ?? []
-        return { ...r, eventCount: evs.length, analysis: analyzeRun(r, evs) }
-      }),
-  }))
-}
-
-/** Product labels this owner typed before, for the autocomplete. */
-function productHistory(subjects: Pick<Subject, 'agent'>[]): string[] {
-  const seen = new Map<string, string>()
-  for (const s of subjects) {
-    const a = s.agent?.trim()
-    if (a && pathOf(s) === 'ai' && !seen.has(a.toLowerCase())) seen.set(a.toLowerCase(), a)
-  }
-  return [...seen.values()]
-}
-
-/** Works for everyone: a visitor who hasn't started a test yet just has an empty bench. */
-export const getDashboard = createServerFn({ method: 'GET' }).handler(async () => {
-  const v = await getViewer()
-  const subjects = v.ownerId ? await loadSubjects(v.ownerId) : []
   return {
-    origin: getRequestOrigin(),
-    subjects,
-    products: productHistory(subjects),
-    /** not logged in: the tests live in this browser only */
-    browserOnly: !v.account,
+    origin,
+    runs: runs.map((r): DashboardRun => {
+      const evs = byRun.get(r.id) ?? []
+      return { ...r, eventCount: evs.length, analysis: analyzeRun(r, evs) }
+    }),
   }
 })
 
-/** Everything for one product's report: all setups sharing the product label, and their runs. */
-export const getProductReport = createServerFn({ method: 'GET' })
-  .validator((d: { agent: string }) => {
-    const agent = typeof d?.agent === 'string' ? d.agent.trim().slice(0, 120) : ''
-    if (!agent) throw new Error('Bad product')
-    return { agent }
-  })
-  .handler(async ({ data }) => {
-    const ownerId = await requireOwner()
-    const subjects = await loadSubjects(ownerId, data.agent)
-    if (!subjects.length) throw redirect({ to: '/dashboard' })
-    return { agent: data.agent, origin: getRequestOrigin(), subjects }
-  })
-
 /**
- * Inserts a run and saves the prompt it is given, in one transaction. The prompt holds the run URL,
- * whose token the database generates, so it is written right after the insert.
+ * Creates a run right away: auto title "Run #N", its URL and the prompt that contains it.
+ * A visitor without a user gets one here (a secret in an httpOnly cookie).
  */
-async function insertRun(subjectId: string): Promise<Run> {
-  const origin = getRequestOrigin()
-  return getSql().begin(async (tx) => {
-    const [run] = await tx`insert into public.runs (subject_id) values (${subjectId}) returning *`
-    const prompt = buildPrompt(runUrl(origin, run.token))
-    const [saved] = await tx`
-      update public.runs set prompt = ${prompt}, prompt_template = ${PROMPT_TEMPLATE}
-      where id = ${run.id} returning *`
-    return saved as unknown as Run
+export const createRun = createServerFn({ method: 'POST' }).handler(async (): Promise<{ runId: string }> => {
+  const userId = await ensureUserId()
+  const token = randomBytes(18).toString('hex')
+  const prompt = buildPrompt(runUrl(getRequestOrigin(), token))
+  const run = await getSql().begin(async (tx) => {
+    const [u] = await tx`update public.users set runs_created = runs_created + 1 where id = ${userId} returning runs_created`
+    const n = u.runs_created as number
+    const [r] = await tx`
+      insert into public.runs (user_id, number, title, token, prompt, prompt_template)
+      values (${userId}, ${n}, ${defaultRunTitle(n)}, ${token}, ${prompt}, ${PROMPT_TEMPLATE})
+      returning id`
+    return r
   })
-}
+  return { runId: run.id as string }
+})
 
-export type StartTestResult = { runId: string; subjectId: string; token: string }
-
-/**
- * Starts a new setup with one fresh run. Nothing is required: with no labels, an AI test is named
- * "AI test #N" and a self test "Myself". Labels (from Duplicate & edit) are copied as given.
- * A visitor without an owner gets one here (a browser secret in an httpOnly cookie).
- */
-export const startTest = createServerFn({ method: 'POST' })
-  .validator((d: { path: TestPath; agent?: string | null; tool?: string | null; name?: string | null }) => {
-    const path: TestPath = d?.path === 'myself' ? 'myself' : 'ai'
-    const agent = path === 'myself' ? HUMAN_AGENT : cleanLabel(d?.agent)
-    if (path === 'ai' && agent && pathOf({ agent }) === 'myself') throw new Error('Use "Test myself" for a test you take yourself')
-    return { path, agent, tool: path === 'myself' ? null : cleanLabel(d?.tool), name: cleanLabel(d?.name, 120) }
-  })
-  .handler(async ({ data }): Promise<StartTestResult> => {
-    const { ownerId } = await ensureOwner()
-    const sql = getSql()
-    const existing = (await sql`select name, agent from public.subjects where owner_id = ${ownerId}`) as unknown as Pick<Subject, 'name' | 'agent'>[]
-    const name = data.name ?? nextSetupName(data.path, existing)
-    const [subject] = await sql`
-      insert into public.subjects (name, agent, tool, owner_id)
-      values (${name}, ${data.agent}, ${data.tool}, ${ownerId}) returning id`
-    const run = await insertRun(subject.id)
-    return { runId: run.id, subjectId: subject.id, token: run.token }
-  })
-
-/** Run again: the same setup, a fresh URL, appended to the setup's history. */
-export const runAgain = createServerFn({ method: 'POST' })
-  .validator((d: { subjectId: string }) => {
-    if (!isUuid(d?.subjectId)) throw new Error('Bad subject id')
-    return d
-  })
-  .handler(async ({ data }) => {
-    const ownerId = await requireOwner()
-    if (!(await getOwnedSubject(ownerId, data.subjectId))) throw new Error('Test not found')
-    const run = await insertRun(data.subjectId)
-    return { runId: run.id, token: run.token }
-  })
-
-/**
- * Edit a setup's labels. Labels belong to the setup, so the change shows on every run of it; runs,
- * prompts and evidence are untouched. Empty means unspecified. Self tests keep a name.
- */
-export const updateLabels = createServerFn({ method: 'POST' })
-  .validator((d: { subjectId: string; agent?: string | null; tool?: string | null; name?: string | null }) => {
-    if (!isUuid(d?.subjectId)) throw new Error('Bad subject id')
-    const out: { subjectId: string; agent?: string | null; tool?: string | null; name?: string | null } = { subjectId: d.subjectId }
-    if (d.agent !== undefined) out.agent = cleanLabel(d.agent)
-    if (d.tool !== undefined) out.tool = cleanLabel(d.tool)
-    if (d.name !== undefined) out.name = cleanLabel(d.name, 120)
+/** Edit a run's title and notes. An empty title goes back to the auto title; empty notes are cleared. */
+export const updateRun = createServerFn({ method: 'POST' })
+  .validator((d: { runId: string; title?: string | null; notes?: string | null }) => {
+    if (!isUuid(d?.runId)) throw new Error('Bad run id')
+    const out: { runId: string; title?: string | null; notes?: string | null } = { runId: d.runId }
+    if (d.title !== undefined) {
+      const t = String(d.title ?? '').trim()
+      if (t.length > TITLE_MAX) throw new Error(`Title is limited to ${TITLE_MAX} characters`)
+      out.title = t || null
+    }
+    if (d.notes !== undefined) {
+      const n = String(d.notes ?? '').trim()
+      if (n.length > NOTES_MAX) throw new Error(`Notes are limited to ${NOTES_MAX.toLocaleString()} characters`)
+      out.notes = n || null
+    }
     return out
   })
   .handler(async ({ data }) => {
-    const ownerId = await requireOwner()
-    const current = await getOwnedSubject(ownerId, data.subjectId)
-    if (!current) throw new Error('Test not found')
-    const patch: Record<string, string | null> = {}
-    if (pathOf(current) === 'myself') {
-      if (data.name !== undefined) patch.name = data.name ?? MYSELF_NAME
-    } else {
-      if (data.agent !== undefined) {
-        if (data.agent && pathOf({ agent: data.agent }) === 'myself') throw new Error('"Human" is reserved for tests you take yourself')
-        patch.agent = data.agent
-      }
-      if (data.tool !== undefined) patch.tool = data.tool
-    }
-    const keys = Object.keys(patch)
-    if (!keys.length) return { ok: true }
-    const sql = getSql()
-    await sql`update public.subjects set ${sql(patch, keys)} where id = ${data.subjectId} and owner_id = ${ownerId}`
-    return { ok: true }
-  })
-
-export const deleteSubject = createServerFn({ method: 'POST' })
-  .validator((d: { id: string }) => {
-    if (!isUuid(d?.id)) throw new Error('Bad id')
-    return d
-  })
-  .handler(async ({ data }) => {
-    const ownerId = await requireOwner()
-    // runs and events cascade
-    await getSql()`delete from public.subjects where id = ${data.id} and owner_id = ${ownerId}`
-    return { ok: true }
-  })
-
-export const deleteRun = createServerFn({ method: 'POST' })
-  .validator((d: { id: string }) => {
-    if (!isUuid(d?.id)) throw new Error('Bad id')
-    return d
-  })
-  .handler(async ({ data }) => {
-    const ownerId = await requireOwner()
-    const rows = await getSql()`
-      delete from public.runs r using public.subjects s
-      where r.id = ${data.id} and s.id = r.subject_id and s.owner_id = ${ownerId}
-      returning r.id`
-    if (!rows.length) throw new Error('Run not found')
-    return { ok: true }
+    const userId = await getUserId()
+    const run = userId ? await getOwnedRun(userId, data.runId) : null
+    if (!userId || !run) throw new Error('Run not found')
+    const title = data.title === undefined ? run.title : (data.title ?? defaultRunTitle(run.number))
+    const notes = data.notes === undefined ? run.notes : data.notes
+    await getSql()`update public.runs set title = ${title}, notes = ${notes} where id = ${run.id} and user_id = ${userId}`
+    return { title, notes }
   })
 
 export const getRunDetail = createServerFn({ method: 'GET' })
@@ -236,33 +101,16 @@ export const getRunDetail = createServerFn({ method: 'GET' })
     return d
   })
   .handler(async ({ data }) => {
-    const ownerId = await requireOwner()
-    const owned = await getOwnedRun(ownerId, data.runId)
-    if (!owned) throw redirect({ to: '/dashboard' })
-    const { run, subject } = owned
-    const sql = getSql()
-    const [events, siblings, all] = await Promise.all([
-      sql`select * from public.run_events where run_id = ${run.id} order by id limit 3000`,
-      sql`select id, created_at, status from public.runs where subject_id = ${run.subject_id} order by created_at desc`,
-      sql`select agent from public.subjects where owner_id = ${ownerId}`,
-    ])
-    const evs = events as unknown as RunEvent[]
-    const origin = getRequestOrigin()
-    return {
-      run,
-      subject,
-      events: evs,
-      siblings: siblings as unknown as Pick<Run, 'id' | 'created_at' | 'status'>[],
-      analysis: analyzeRun(run, evs),
-      origin,
-      prompt: promptForRun(origin, run, subject.tool),
-      products: productHistory(all as unknown as Pick<Subject, 'agent'>[]),
-    }
+    const userId = await getUserId()
+    const run = userId ? await getOwnedRun(userId, data.runId) : null
+    if (!run) throw redirect({ to: '/dashboard' })
+    const evs = (await getSql()`select * from public.run_events where run_id = ${run.id} order by id limit 3000`) as unknown as RunEvent[]
+    return { run, events: evs, analysis: analyzeRun(run, evs), origin: getRequestOrigin() }
   })
 
 /**
- * The human pastes what the agent reported. Stored as a `human_report` run event through
- * record_run_event, the same path the test page writes through.
+ * The human pastes the confirmation code the agent reported. Stored as a `human_report` run event
+ * through record_run_event, the same path the run page writes through.
  */
 export const reportConfirmationCode = createServerFn({ method: 'POST' })
   .validator((d: { runId: string; reported: string }) => {
@@ -270,26 +118,10 @@ export const reportConfirmationCode = createServerFn({ method: 'POST' })
     return { runId: d.runId, reported: String(d?.reported ?? '').trim().slice(0, 80) }
   })
   .handler(async ({ data }) => {
-    const ownerId = await requireOwner()
-    const owned = await getOwnedRun(ownerId, data.runId)
-    if (!owned) throw new Error('Run not found')
-    const match = data.reported.toUpperCase() === owned.run.confirmation_code.toUpperCase()
-    if (!(await recordEvent(owned.run.token, 'human_report', { reported: data.reported, match }))) throw new Error('Could not save')
+    const userId = await getUserId()
+    const run = userId ? await getOwnedRun(userId, data.runId) : null
+    if (!run) throw new Error('Run not found')
+    const match = data.reported.toUpperCase() === run.confirmation_code.toUpperCase()
+    if (!(await recordEvent(run.token, 'human_report', { reported: data.reported, match }))) throw new Error('Could not save')
     return { match }
-  })
-
-/** The owner types the tool name the agent said it used. Stored as a `tool_report` event, like the confirmation check. */
-export const reportToolName = createServerFn({ method: 'POST' })
-  .validator((d: { runId: string; tool: string }) => {
-    if (!isUuid(d?.runId)) throw new Error('Bad run id')
-    return { runId: d.runId, tool: String(d?.tool ?? '').trim().slice(0, 80) }
-  })
-  .handler(async ({ data }) => {
-    const ownerId = await requireOwner()
-    const owned = await getOwnedRun(ownerId, data.runId)
-    if (!owned) throw new Error('Run not found')
-    // recording an event marks a run as started, so only label runs the agent has already visited
-    if (!owned.run.started_at) throw new Error('This run has not been visited yet')
-    if (!(await recordEvent(owned.run.token, 'tool_report', { tool: data.tool }))) throw new Error('Could not save')
-    return { ok: true }
   })

@@ -1,12 +1,11 @@
 import { Link } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID } from '~/lib/signals'
-import type { DashboardRun, DashboardSubject } from '~/server/data.functions'
+import type { DashboardRun } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { TierChip } from './TierChip'
-import { pathOf, setupSubtitle, setupTitle } from '~/lib/suggestions'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
 
 function InfoIcon() {
@@ -27,37 +26,20 @@ const HL = {
   cross: 'bg-ink-700 inset-ring inset-ring-signal/45',
 } as const
 
-export function Matrix({
-  subjects,
-  selectedRun,
-  onSelectRun,
-  onRunAgain,
-  onDuplicate,
-  onDelete,
-  busySubject,
-}: {
-  subjects: DashboardSubject[]
-  selectedRun: Record<string, string>
-  onSelectRun: (subjectId: string, runId: string) => void
-  /** a fresh run of the same setup, appended to its history */
-  onRunAgain: (s: DashboardSubject) => void
-  /** a separate setup starting from this one's labels */
-  onDuplicate: (s: DashboardSubject) => void
-  onDelete: (s: DashboardSubject) => void
-  busySubject: string | null
-}) {
+/** Runs × signals, one row per run, newest first. */
+export function Matrix({ runs, onEdit }: { runs: DashboardRun[]; onEdit: (r: DashboardRun) => void }) {
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length)
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
-  const [open, setOpen] = useState<{ signal: string; subjectId?: string; observed?: ObservedSignal } | null>(null)
+  const [open, setOpen] = useState<{ signal: string; runId?: string; observed?: ObservedSignal } | null>(null)
   const [hover, setHover] = useState<Hover>(NO_HOVER)
   // roving tabindex: one signal cell is in the tab order, arrow keys move between cells
   const [active, setActive] = useState({ r: 0, c: 0 })
-  const ar = Math.min(active.r, Math.max(subjects.length - 1, 0))
+  const ar = Math.min(active.r, Math.max(runs.length - 1, 0))
   const ac = Math.min(active.c, signals.length - 1)
 
   // while the explainer is open, keep the crosshair on what opened it
-  const hl: Hover = open ? { row: open.subjectId ?? null, col: open.signal } : hover
+  const hl: Hover = open ? { row: open.runId ?? null, col: open.signal } : hover
   const lineCls = (row: string | null, col: string | null) => {
     const r = row !== null && row === hl.row
     const c = col !== null && col === hl.col
@@ -76,7 +58,7 @@ export function Matrix({
     tableRef.current?.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`)?.focus()
   }
   const onCellKey = (e: React.KeyboardEvent, r: number, c: number) => {
-    const last = { r: subjects.length - 1, c: signals.length - 1 }
+    const last = { r: runs.length - 1, c: signals.length - 1 }
     const to: Record<string, [number, number] | undefined> = {
       ArrowLeft: [r, Math.max(c - 1, 0)],
       ArrowRight: [r, Math.min(c + 1, last.c)],
@@ -96,7 +78,7 @@ export function Matrix({
     focusCell(t[0], t[1])
   }
   const onHeaderKey = (e: React.KeyboardEvent, c: number) => {
-    if (e.key !== 'ArrowDown' || !subjects.length) return
+    if (e.key !== 'ArrowDown' || !runs.length) return
     e.preventDefault()
     setActive({ r: 0, c })
     focusCell(0, c)
@@ -123,8 +105,8 @@ export function Matrix({
         >
           <thead>
             <tr>
-              <th data-matrix-subject-col className="w-44 min-w-44 bg-ink-900 border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[300px]" rowSpan={2}>
-                <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Test · run</div>
+              <th data-matrix-run-col className="w-44 min-w-44 bg-ink-900 border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[300px]" rowSpan={2}>
+                <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Run</div>
               </th>
               <th className="border-b border-l border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400" rowSpan={2}>
                 Risk
@@ -177,97 +159,58 @@ export function Matrix({
             </tr>
           </thead>
           <tbody>
-            {subjects.map((subj, ri) => {
-              const runIdx = Math.max(subj.runs.findIndex((r) => r.id === selectedRun[subj.id]), 0)
-              const run = subj.runs[runIdx] as DashboardRun | undefined
-              const runLabel = run
-                ? `Run ${subj.runs.length - runIdx} · ${RUN_STATE_LABEL[run.analysis.progress.state]} · ${timeAgo(run.created_at)}`
-                : ''
-              const byId = new Map(run?.analysis.signals.map((s) => [s.id, s]) ?? [])
-              const rowOn = hl.row === subj.id
-              const title = setupTitle(subj)
-              const subtitle = setupSubtitle(subj)
+            {runs.map((run, ri) => {
+              const runLabel = `${RUN_STATE_LABEL[run.analysis.progress.state]} · ${timeAgo(run.created_at)}`
+              const byId = new Map(run.analysis.signals.map((s) => [s.id, s]))
+              const rowOn = hl.row === run.id
+              const title = run.title
               return (
-                <tr key={subj.id} data-subject-row={subj.id}>
+                <tr key={run.id} data-run-row={run.id}>
                   <td
-                    data-r={subj.id}
+                    data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
                     className={`w-44 max-w-44 border-b border-ink-800 px-3 py-3 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
                   >
                     <div className="font-medium leading-snug" data-row-title>
-                      {run ? (
-                        <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">{title}</Link>
-                      ) : (
-                        title
-                      )}
+                      <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">{title}</Link>
                     </div>
-                    {subtitle && <div className="text-xs text-ink-400" data-row-subtitle>{subtitle}</div>}
-                    {run?.analysis.observed && (
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-400">
-                        <TierChip tier={run.analysis.observed.tier} />
-                        {run.analysis.reportedTool && <span>{run.analysis.reportedTool}</span>}
-                      </div>
-                    )}
-                    {subj.notes && <div className="text-xs text-ink-500 line-clamp-1" title={subj.notes}>{subj.notes}</div>}
-                    {pathOf(subj) === 'ai' && subj.agent && (
-                      <Link to="/products/$agent" params={{ agent: subj.agent }} data-report-link className="mt-1 inline-block text-xs text-signal hover:underline">
-                        Report + skill →
-                      </Link>
-                    )}
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      {subj.runs.length > 0 && run ? (
-                        <>
-                          <select
-                            aria-label="Pick run"
-                            className="max-w-full rounded-md border border-ink-700 bg-ink-950 px-1.5 py-1 text-xs text-ink-200"
-                            value={run.id}
-                            onChange={(e) => onSelectRun(subj.id, e.target.value)}
-                          >
-                            {subj.runs.map((r, i) => (
-                              // relative time differs between the server render and hydration
-                              <option key={r.id} value={r.id} suppressHydrationWarning>
-                                {`Run ${subj.runs.length - i} · ${RUN_STATE_LABEL[r.analysis.progress.state]} · ${timeAgo(r.created_at)}`}
-                              </option>
-                            ))}
-                          </select>
-                          <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
-                          <Link to="/runs/$runId" params={{ runId: run.id }} className="text-xs text-signal hover:underline">
-                            Details →
-                          </Link>
-                        </>
-                      ) : (
-                        <span className="text-xs text-ink-500">No runs yet</span>
-                      )}
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-400">
+                      <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
+                      {run.analysis.observed && <TierChip tier={run.analysis.observed.tier} />}
+                      {/* relative time differs between the server render and hydration */}
+                      <span suppressHydrationWarning>{timeAgo(run.created_at)}</span>
                     </div>
-                    {run && run.analysis.progress.state !== 'waiting' && (
+                    {run.analysis.progress.state !== 'waiting' && (
                       <div className="mt-1 text-xs text-ink-500" data-run-reached>{run.analysis.progress.reached}</div>
                     )}
-                    <div className="mt-2 flex items-center gap-2">
-                      <button className="btn-ghost py-1 px-2.5 text-xs" data-run-again disabled={!!busySubject} onClick={() => onRunAgain(subj)}>
-                        {busySubject === subj.id ? 'Starting…' : 'Run again'}
+                    {run.notes && <div className="mt-1 text-xs text-ink-400 line-clamp-2 whitespace-pre-line" title={run.notes} data-row-notes>{run.notes}</div>}
+                    <div className="mt-2 flex items-center gap-3">
+                      <button className="btn-ghost py-1 px-2.5 text-xs" data-edit-run onClick={() => onEdit(run)}>
+                        Edit title &amp; notes
                       </button>
-                      <button className="text-xs text-ink-400 hover:text-ink-100" data-duplicate onClick={() => onDuplicate(subj)}>Duplicate & edit</button>
-                      <button className="btn-danger py-1 px-2 text-xs" onClick={() => onDelete(subj)}>Delete</button>
+                      <Link to="/runs/$runId" params={{ runId: run.id }} className="text-xs text-signal hover:underline">
+                        Details →
+                      </Link>
                     </div>
                   </td>
                   <td
-                    data-r={subj.id}
+                    data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
                     className={`border-b border-l border-ink-800 px-2 text-center align-middle ${rowOn ? HL.line : ''}`}
                   >
-                    {run ? <RiskBadge score={run.analysis.risk.score} label={run.analysis.risk.label} /> : <span className="text-ink-600">—</span>}
+                    <RiskBadge score={run.analysis.risk.score} label={run.analysis.risk.label} />
                   </td>
                   {cats.flatMap((c) =>
                     c.signals.map((s, i) => {
                       const r = byId.get(s.id)
                       const st = STATUS_STYLE[r?.status ?? 'na']
                       const ci = signals.indexOf(s)
-                      const line = lineCls(subj.id, s.id)
+                      const line = lineCls(run.id, s.id)
                       const name = SIGNALS_BY_ID[s.id].name
                       return (
                         <td
                           key={s.id}
-                          data-r={subj.id}
+                          data-r={run.id}
                           data-c={s.id}
                           data-hl={line}
                           className={`border-b border-ink-800 p-0 text-center align-middle ${i === 0 ? 'border-l' : ''} ${line === 'cross' ? HL.cross : line ? HL.line : ''}`}
@@ -279,12 +222,12 @@ export function Matrix({
                             tabIndex={ri === ar && ci === ac ? 0 : -1}
                             aria-haspopup="dialog"
                             aria-label={`${name}, ${title}: ${st.label}. Show details`}
-                            title={`${name} — ${st.label}\n${r?.summary ?? 'No run yet'}`}
+                            title={`${name} — ${st.label}\n${r?.summary ?? 'Not observed yet'}`}
                             onClick={() =>
                               setOpen({
                                 signal: s.id,
-                                subjectId: subj.id,
-                                observed: run ? { subjectName: title, runLabel, runId: run.id, result: r } : undefined,
+                                runId: run.id,
+                                observed: { runTitle: title, runLabel, runId: run.id, result: r },
                               })
                             }
                             onFocus={() => setActive({ r: ri, c: ci })}

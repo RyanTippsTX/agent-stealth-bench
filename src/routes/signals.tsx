@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SiteHeader } from '~/components/SiteHeader'
-import { useStartTest } from '~/hooks/useStartTest'
+import { useNewRun } from '~/hooks/useNewRun'
 import { SignalExplainer, signalAnchor } from '~/components/SignalExplainer'
 import { STATUS_STYLE, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
@@ -16,7 +16,7 @@ import {
   type RiskScore,
   type SignalCategory,
 } from '~/lib/signals'
-import { LIVE_HIDDEN_SIGNALS, analyzeLive } from '~/lib/signals/live'
+import { BENCHMARK_ONLY_SIGNALS, analyzeLive } from '~/lib/signals/live'
 import type { BehaviorData, FingerprintData, ServerRequestData } from '~/lib/probe-types'
 
 /**
@@ -41,7 +41,7 @@ export const Route = createFileRoute('/signals')({
   component: DemoPage,
 })
 
-const VISIBLE_SIGNALS = SIGNALS.filter((s) => !LIVE_HIDDEN_SIGNALS.has(s.id))
+const VISIBLE_SIGNALS = SIGNALS.filter((s) => !BENCHMARK_ONLY_SIGNALS.has(s.id))
 
 type StageKey = 'request' | 'browser' | 'behavior'
 const STAGES: { key: StageKey; step: string; title: string; when: string; blurb: string; categories: SignalCategory[] }[] = [
@@ -98,8 +98,7 @@ type DisplaySignal = EvaluatedSignal & { phase: 'pending' | 'waiting' | 'observe
 
 function DemoPage() {
   const { page, code, servedAt } = Route.useLoaderData()
-  const { user } = Route.useRouteContext()
-  const { start: startTest, busy: startBusy } = useStartTest()
+  const { start: startTest, busy: startBusy } = useNewRun()
 
   const [hydrated, setHydrated] = useState(false)
   const [beacon, setBeacon] = useState<ServerRequestData | null>(null)
@@ -185,7 +184,7 @@ function DemoPage() {
   const display: DisplaySignal[] = useMemo(() => {
     const pendingText = (ph: Phase) => (ph === 'ssr' ? 'Waiting for JavaScript…' : 'Checking…')
     return analysis.signals
-      .filter((s) => !LIVE_HIDDEN_SIGNALS.has(s.id))
+      .filter((s) => !BENCHMARK_ONLY_SIGNALS.has(s.id))
       .map((s): DisplaySignal => {
         const stage = STAGE_OF.get(s.id)
         const ph = stage === 'browser' ? browserPhase : stage === 'behavior' ? behaviorPhase : 'ready'
@@ -211,34 +210,34 @@ function DemoPage() {
       <noscript dangerouslySetInnerHTML={{ __html: '<img src="/api/demo-px/noscript.gif" alt="" width="1" height="1" style="position:absolute;opacity:0">' }} />
       <div aria-hidden style={{ backgroundImage: 'url(/api/demo-px/css.gif)' }} className="absolute h-px w-px" />
 
-      <SiteHeader user={user} />
+      <SiteHeader />
 
       <main className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-10 [&>*]:min-w-0">
         <section className="lg:col-start-1">
           <p className="inline-flex items-center gap-2 rounded-full border border-ink-700 bg-ink-900/80 px-3 py-1 text-xs text-ink-300">
-            <LiveDot /> Live demo · runs on your browser · nothing is stored
+            <LiveDot /> Signal explainer · live on your browser · nothing is stored
           </p>
           <h1 className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
-            See what a website sees <span className="text-signal">about you</span>
+            How websites tell <span className="text-signal">bots</span> from people
           </h1>
           <p className="mt-5 max-w-2xl text-lg leading-relaxed text-ink-300">
-            Websites grade every visitor across three layers — your request, your browser fingerprint, and how you interact. This is your
-            own session scored live by the same engine we use to benchmark AI agents.
+            Websites grade every visitor across three layers: the request, the browser, and how the page is used. Below is every signal the
+            benchmark measures, explained, and running live on your own session so you can watch it work.
           </p>
           <p className="mt-3 max-w-2xl leading-relaxed text-ink-400">
-            All {VISIBLE_SIGNALS.length} checks are running on <strong className="text-ink-100">you</strong> right now. Move your mouse,
-            scroll, and type in the playground to watch the results change, and open any row to see what it checks and how bots get
-            caught by it.
+            {VISIBLE_SIGNALS.length} of the {SIGNALS.length} checks are running on <strong className="text-ink-100">you</strong> right now.
+            Move your mouse, scroll, and type in the playground to watch the results change, and open any row to see what it checks and how
+            bots get caught by it.
           </p>
           <p className="mt-3 max-w-2xl leading-relaxed text-ink-400">
             Open this page in <code className="rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[0.9em] text-ink-200">curl</code>,
             Playwright, or an agent to watch the score jump.
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button type="button" className="btn-primary" data-cta="test-my-ai" disabled={!!startBusy} onClick={() => startTest('ai')}>
-              {startBusy ? 'Starting…' : 'Now test my AI'}
+            <button type="button" className="btn-primary" data-cta="test-my-ai" disabled={startBusy} onClick={startTest}>
+              {startBusy ? 'Starting…' : 'Test my AI'}
             </button>
-            <span className="text-sm text-ink-400">Your AI does the same kind of task, and you can compare it with yourself on your bench.</span>
+            <span className="text-sm text-ink-400">This page only demonstrates the signals. A real run sends your AI to its own private page.</span>
           </div>
           {clientNav && (
             <div className="mt-5 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-ink-200" role="status">
@@ -278,6 +277,7 @@ function DemoPage() {
           {STAGES.map((st) => (
             <StageSection key={st.key} stage={st} byId={byId} phase={st.key === 'request' ? 'ready' : st.key === 'browser' ? browserPhase : behaviorPhase} />
           ))}
+          <BenchmarkOnly onStart={startTest} busy={startBusy} />
           <RawData page={page} beacon={beacon} fingerprint={fingerprint} />
         </div>
       </main>
@@ -285,7 +285,7 @@ function DemoPage() {
       <footer ref={footerRef} id="footer" className="border-t border-ink-800 px-4 py-12 text-center">
         <p className="font-display text-lg font-semibold">You reached the bottom. ✓</p>
         <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-ink-400">
-          AI agents get the same checks, plus a small task to complete, on a private test page. The benchmark records which ones each
+          AI agents get the same checks, plus a small task to complete, on a private page. The benchmark records which ones each
           agent + tool combination trips.
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
@@ -645,6 +645,42 @@ function MouseTrail({ behavior }: { behavior: BehaviorData | null }) {
 
 // ---- Signal sections ----
 
+/** Signals the demo can't measure: they need the task on a run's private page. */
+function BenchmarkOnly({ onStart, busy }: { onStart: () => void; busy: boolean }) {
+  const sigs = SIGNALS.filter((s) => BENCHMARK_ONLY_SIGNALS.has(s.id))
+  if (!sigs.length) return null
+  return (
+    <section id="stage-benchmark" className="scroll-mt-20" data-stage="benchmark-only">
+      <div className="flex items-start gap-3">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ink-600 font-mono text-sm text-ink-400">+</span>
+        <div className="min-w-0">
+          <p className="text-xs font-medium uppercase tracking-wider text-ink-500">Only in a real run</p>
+          <h2 className="font-display text-2xl font-semibold">The task</h2>
+          <p className="mt-1 max-w-3xl leading-relaxed text-ink-400">
+            A run gives your AI a small task on its own private page and records how far it got and how it submitted. This
+            page can't measure that: start a run to see these.
+          </p>
+        </div>
+      </div>
+      <div className="card mt-5 overflow-hidden">
+        <ul className="divide-y divide-ink-800">
+          {sigs.map((s) => (
+            <li key={s.id} id={signalAnchor(s.id)} data-signal={s.id} data-status="benchmark-only" className="scroll-mt-20 px-4 py-4 sm:px-5">
+              <SignalExplainer def={s} showCategory={false} />
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap items-center gap-3 border-t border-ink-800 bg-ink-850 px-4 py-3 sm:px-5">
+          <button type="button" className="btn-primary" data-cta="benchmark-only-run" disabled={busy} onClick={onStart}>
+            {busy ? 'Starting…' : 'Test my AI'}
+          </button>
+          <span className="text-sm text-ink-400">Get a prompt for your AI and see every signal, including these.</span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function StageSection({
   stage,
   byId,
@@ -670,7 +706,7 @@ function StageSection({
       </div>
       <div className="mt-5 space-y-4">
         {groups.map((g) => {
-          const sigs = g.signals.filter((s) => !LIVE_HIDDEN_SIGNALS.has(s.id))
+          const sigs = g.signals.filter((s) => !BENCHMARK_ONLY_SIGNALS.has(s.id))
           return (
             <div key={g.category} className="card overflow-hidden">
               <div className="border-b border-ink-700 bg-ink-850 px-4 py-3 sm:px-5">
