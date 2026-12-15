@@ -5,10 +5,14 @@ import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
 
 export const Route = createFileRoute('/r/$token')({
-  // ?part=N is only a label echoed back to the agent; the token alone identifies the run
-  validateSearch: (s: Record<string, unknown>): { part?: number } => {
+  // ?part=N is only a label echoed back to the agent; the token alone identifies the run.
+  // ?back=<run id> is added when you take the test yourself: it shows a link back to your results.
+  validateSearch: (s: Record<string, unknown>): { part?: number; back?: string } => {
+    const out: { part?: number; back?: string } = {}
     const n = Number(s.part)
-    return Number.isInteger(n) && n >= 1 && n <= 20 ? { part: n } : {}
+    if (Number.isInteger(n) && n >= 1 && n <= 20) out.part = n
+    if (typeof s.back === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.back)) out.back = s.back
+    return out
   },
   loader: ({ params }) => loadRunPage({ data: { token: params.token } }),
   staleTime: Infinity,
@@ -35,7 +39,7 @@ const sentOnce = new Set<string>()
 
 function RunPage() {
   const { token, taskCode, origin } = Route.useLoaderData()
-  const { part } = Route.useSearch()
+  const { part, back } = Route.useSearch()
   const fallbackUrl = `${origin}/api/submit/${token}?code=${encodeURIComponent(taskCode)}&via=link`
   const [code, setCode] = useState('')
   const [state, setState] = useState<{ kind: 'idle' | 'sending' | 'ok' | 'error'; message?: string; confirmation?: string }>({ kind: 'idle' })
@@ -101,6 +105,12 @@ function RunPage() {
       <noscript dangerouslySetInnerHTML={{ __html: `<img src="/api/px/${token}/noscript.gif" alt="" width="1" height="1" style="position:absolute;opacity:0">` }} />
       <div aria-hidden style={{ backgroundImage: `url(/api/px/${token}/css.gif)` }} className="absolute h-px w-px" />
 
+      {back && (
+        <div className="border-b border-ink-800 bg-ink-900 px-5 py-2.5 text-center text-sm text-ink-300" id="self-test-bar">
+          You're taking this test yourself. When you're done,{' '}
+          <a href={`/runs/${back}`} className="text-signal underline">see your results →</a>
+        </div>
+      )}
       <main className="mx-auto max-w-2xl px-5 py-12 sm:py-16">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-signal">Agent task</p>
         <h1 className="font-display text-3xl sm:text-4xl font-semibold mt-3">Enter the task code</h1>
@@ -196,6 +206,11 @@ function RunPage() {
 
       <footer ref={footerRef} id="footer" className="border-t border-ink-800 py-10 text-center text-sm text-ink-400">
         <p>You reached the footer. ✓ Thanks for completing the task.</p>
+        {back && (
+          <p className="mt-3">
+            <a href={`/runs/${back}`} className="text-signal underline">See your results →</a>
+          </p>
+        )}
       </footer>
     </div>
   )

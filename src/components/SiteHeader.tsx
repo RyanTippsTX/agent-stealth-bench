@@ -61,11 +61,11 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
           <a href="/signals" className={onSignals ? `${navLink} text-ink-100` : navLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
+          <Link to="/dashboard" className={navLink} activeProps={{ className: 'text-ink-100' }}>
+            Your bench
+          </Link>
           {user ? (
             <>
-              <Link to="/dashboard" className={navLink} activeProps={{ className: 'text-ink-100' }}>
-                Dashboard
-              </Link>
               <span className="hidden lg:inline text-ink-500 px-2 max-w-48 truncate">{user.email}</span>
               <button className="btn-ghost py-1.5" onClick={handleSignOut}>
                 Sign out
@@ -98,11 +98,11 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
           <a href="/signals" className={onSignals ? `${menuLink} text-ink-100 bg-ink-800` : menuLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
+          <Link to="/dashboard" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
+            Your bench
+          </Link>
           {user ? (
             <>
-              <Link to="/dashboard" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
-                Dashboard
-              </Link>
               <div className="mt-2 flex items-center gap-3 border-t border-ink-800 pt-3">
                 <span className="min-w-0 flex-1 truncate text-ink-500">{user.email}</span>
                 <button className="btn-ghost shrink-0 py-1.5" onClick={handleSignOut}>

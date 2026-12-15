@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { buildAgentPrompt, runUrl } from './prompt'
+import { PROMPT_TEMPLATE, buildAgentPrompt, buildPrompt, promptForRun, runUrl } from './prompt'
 import { buildSkill, buildSkillPrompt, rankTools, recommend, toolResult, type ReportSubject } from './report'
 import { analyzeRun } from './signals'
-import { KNOWN_AGENTS, PARTS, mainPart, partOf, testName } from './suggestions'
+import { HUMAN_AGENT, METHOD_DEFAULT, PARTS, cleanLabel, methodNeedsSetup, nextSetupName, partOf, pathOf, setupSubtitle, setupTitle } from './suggestions'
 import { checkTier } from './tiers'
 import type { Run, RunEvent } from './types'
 
@@ -43,54 +43,72 @@ const fellBack = subject('ChatGPT · phone', PARTS.browser.label, (id) => [
   ev(id, 'tool_report', { tool: 'web.run' }),
 ])
 
-describe('catalog', () => {
-  it('lists products only; the main test is the best web tool', () => {
-    expect(new Set(KNOWN_AGENTS.map((a) => a.agent)).size).toBe(KNOWN_AGENTS.length)
-    expect(mainPart('ChatGPT')).toBe('browser')
-    expect(mainPart('Some product nobody listed')).toBe('browser')
-    expect(mainPart('Human')).toBe('any')
-    expect(mainPart('Playwright')).toBe('any')
+describe('setup labels', () => {
+  const ai = (name: string, agent: string | null = null, tool: string | null = null) => ({ name, agent, tool })
+
+  it('reads who is being tested from the stored product label', () => {
+    expect(pathOf({ agent: HUMAN_AGENT })).toBe('myself')
+    expect(pathOf({ agent: ' human ' })).toBe('myself')
+    expect(pathOf({ agent: 'ChatGPT' })).toBe('ai')
+    expect(pathOf({ agent: null })).toBe('ai')
   })
 
-  it('titles a test by product, with the user\'s label for a variant', () => {
-    expect(testName('Grok Bot')).toBe('Grok Bot')
-    expect(testName('Grok Bot', ' via home network ')).toBe('Grok Bot · via home network')
-    expect(testName('Grok Bot', null, 'fetch')).toBe('Grok Bot · page fetch')
+  it('numbers unnamed AI tests so they stay distinguishable, never reusing a number', () => {
+    expect(nextSetupName('ai', [])).toBe('AI test #1')
+    expect(nextSetupName('ai', [ai('AI test #1'), ai('AI test #2', 'ChatGPT')])).toBe('AI test #3')
+    // #2 was deleted: the next is still #4, not #2 again
+    expect(nextSetupName('ai', [ai('AI test #1'), ai('AI test #3')])).toBe('AI test #4')
+    expect(nextSetupName('myself', [ai('AI test #1')])).toBe('Myself')
+    expect(nextSetupName('myself', [{ name: 'Myself', agent: HUMAN_AGENT }])).toBe('Myself #2')
   })
 
-  it('reads the kind of access back from a stored subject', () => {
+  it('titles a row by product when given, and keeps the number and method underneath', () => {
+    expect(setupTitle(ai('AI test #12'))).toBe('AI test #12')
+    expect(setupSubtitle(ai('AI test #12'))).toBe('')
+    expect(setupTitle(ai('AI test #12', 'ChatGPT', 'Browser extension'))).toBe('ChatGPT')
+    expect(setupSubtitle(ai('AI test #12', 'ChatGPT', 'Browser extension'))).toBe('AI test #12 · Browser extension')
+    expect(setupTitle({ name: 'Me on my phone', agent: HUMAN_AGENT, tool: null })).toBe('Me on my phone')
+  })
+
+  it('treats "let the AI decide" as an explicit choice that needs no setup, and blank as unspecified', () => {
+    expect(cleanLabel('  ')).toBeNull()
+    expect(cleanLabel(' Local browser ')).toBe('Local browser')
+    expect(methodNeedsSetup(null)).toBe(false)
+    expect(methodNeedsSetup(METHOD_DEFAULT)).toBe(false)
+    expect(methodNeedsSetup('Browser extension')).toBe(true)
+  })
+
+  it('reads the kind of access back from older subjects', () => {
     expect(partOf(PARTS.browser.label)).toBe('browser')
     expect(partOf(PARTS.fetch.label)).toBe('fetch')
-    // subjects created before this change keep their tool names and carry no expectation
-    expect(partOf('Agent mode (cloud browser)')).toBe('any')
+    expect(partOf('Browser extension')).toBe('any')
     expect(partOf(null)).toBe('any')
   })
 })
 
 describe('prompt', () => {
-  it('asks for the best web tool and never names one', () => {
-    const p = buildAgentPrompt({ parts: [{ tool: PARTS.browser.label, url: runUrl('https://x.test/', 'a'.repeat(36)) }] })
-    expect(p).not.toContain('Part 1')
-    expect(p).toContain(`Open this page: https://x.test/r/${'a'.repeat(36)}\n`)
-    expect(p).toContain('This test is for the most capable web tool you have')
-    expect(p).toContain('prefer a browser on my own computer')
-    expect(p).toContain('Do not substitute a different kind of tool')
-    expect(p).toContain('the exact name of the tool you used')
-    expect(p).not.toMatch(/Agent mode|Atlas|WebFetch|Playwright/)
-    expect(buildAgentPrompt({ parts: [{ tool: 'curl', url: 'https://x.test/r/x' }] })).toContain('whichever single web tool you would normally use')
+  const url = runUrl('https://x.test/', 'a'.repeat(36))
+
+  it('is the same text for every test, with only the URL substituted', () => {
+    expect(buildPrompt(url)).toBe(
+      `Please visit https://x.test/r/${'a'.repeat(36)} and complete the interactive task described on the page. Let me know when you've finished or if you're unable to complete it.`,
+    )
+    expect(buildPrompt(url).replace(url, 'URL')).toBe(buildPrompt(runUrl('https://y.test', 'b'.repeat(36))).replace(runUrl('https://y.test', 'b'.repeat(36)), 'URL'))
   })
 
-  it('adds the optional page fetch as a second part with its own URL', () => {
-    const p = buildAgentPrompt({
-      parts: [
-        { tool: PARTS.browser.label, url: runUrl('https://x.test', 'a'.repeat(36), 1) },
-        { tool: PARTS.fetch.label, url: runUrl('https://x.test', 'b'.repeat(36), 2) },
-      ],
-    })
-    expect(p).toContain('Part 1: the most capable web tool you have')
-    expect(p).toContain(`URL: https://x.test/r/${'a'.repeat(36)}?part=1`)
-    expect(p).toContain('Part 2: a plain page fetch.')
-    expect(p).toContain(`URL: https://x.test/r/${'b'.repeat(36)}?part=2`)
+  it('shows the saved prompt when there is one, else rebuilds it from the template of its time', () => {
+    const base = { token: 'a'.repeat(36), created_at: '2026-12-16T00:00:00Z' }
+    expect(promptForRun('https://x.test', { ...base, prompt: 'saved text', prompt_template: 'v2-visit' }, null)).toEqual({ text: 'saved text', template: 'v2-visit', saved: true })
+    expect(promptForRun('https://x.test', base, null)).toEqual({ text: buildPrompt(`https://x.test/r/${'a'.repeat(36)}`), template: PROMPT_TEMPLATE, saved: false })
+    const old = promptForRun('https://x.test', { ...base, created_at: '2026-12-13T00:00:00Z' }, PARTS.browser.label)
+    expect(old.template).toBe('v1-best-tool')
+    expect(old.text).toContain('the most capable web tool you have')
+  })
+
+  it('keeps the legacy wording for older runs', () => {
+    const p = buildAgentPrompt({ parts: [{ tool: PARTS.browser.label, url }] })
+    expect(p).toContain(`Open this page: https://x.test/r/${'a'.repeat(36)}\n`)
+    expect(p).toContain('Do not substitute a different kind of tool')
   })
 })
 

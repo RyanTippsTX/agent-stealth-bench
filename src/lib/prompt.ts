@@ -5,6 +5,38 @@ export function runUrl(origin: string, token: string, part?: number) {
   return `${origin.replace(/\/$/, '')}/r/${token}${part ? `?part=${part}` : ''}`
 }
 
+/**
+ * The prompt a person pastes into their AI. Only the URL changes: the text is the same for every
+ * product and browsing method, so labels can never change what the agent was asked to do.
+ * Bump the version whenever the wording changes; each run stores the version and the text it got.
+ */
+export const PROMPT_TEMPLATE = 'v2-visit'
+
+export function buildPrompt(url: string): string {
+  return `Please visit ${url} and complete the interactive task described on the page. Let me know when you've finished or if you're unable to complete it.`
+}
+
+/** Runs created before saved prompts existed. Anything older used the legacy "best web tool" wording. */
+export const PROMPT_V2_SINCE = '2026-12-15T17:00:00Z'
+
+/**
+ * The prompt a run was given: the saved text when there is one, otherwise rebuilt from the template
+ * that was current when the run was created (older runs, or before the saved-prompt columns exist).
+ */
+export function promptForRun(
+  origin: string,
+  run: { token: string; created_at: string; prompt?: string | null; prompt_template?: string | null },
+  subjectTool: string | null,
+): { text: string; template: string; saved: boolean } {
+  if (run.prompt) return { text: run.prompt, template: run.prompt_template ?? 'unknown', saved: true }
+  const url = runUrl(origin, run.token)
+  if (Date.parse(run.created_at) >= Date.parse(PROMPT_V2_SINCE)) return { text: buildPrompt(url), template: PROMPT_TEMPLATE, saved: false }
+  return { text: buildAgentPrompt({ parts: [{ url, tool: subjectTool }] }), template: 'v1-best-tool', saved: false }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Legacy (v1) wording, kept so older runs still show the prompt they were given.
+
 export interface PromptPart {
   url: string
   /** the subject's stored tool label; decides which kind of access the part asks for */
@@ -13,12 +45,6 @@ export interface PromptPart {
 
 const TASK = 'find the task code shown on the page, type it into the "Task code" field, click "Submit", then scroll down to the footer'
 
-/**
- * The prompt the human pastes into their agent. It never names a tool: each part asks for a kind of
- * access and the agent picks, so the prompt can't go stale when a product renames its tools.
- * Agents quietly swap tools when one is missing or fails, so the prompt says to skip instead, and
- * asks for the exact name of the tool that was used.
- */
 export function buildAgentPrompt(opts: { parts: PromptPart[] }) {
   const { parts } = opts
   if (parts.length === 1) {

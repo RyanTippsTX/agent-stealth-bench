@@ -1,6 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SiteHeader } from '~/components/SiteHeader'
+import { useStartTest } from '~/hooks/useStartTest'
 import { SignalExplainer, signalAnchor } from '~/components/SignalExplainer'
 import { STATUS_STYLE, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
@@ -98,6 +99,7 @@ type DisplaySignal = EvaluatedSignal & { phase: 'pending' | 'waiting' | 'observe
 function DemoPage() {
   const { page, code, servedAt } = Route.useLoaderData()
   const { user } = Route.useRouteContext()
+  const { start: startTest, busy: startBusy } = useStartTest()
 
   const [hydrated, setHydrated] = useState(false)
   const [beacon, setBeacon] = useState<ServerRequestData | null>(null)
@@ -230,12 +232,14 @@ function DemoPage() {
           </p>
           <p className="mt-3 max-w-2xl leading-relaxed text-ink-400">
             Open this page in <code className="rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[0.9em] text-ink-200">curl</code>,
-            Playwright, or an agent to watch the score jump — or{' '}
-            <Link to={user ? '/dashboard' : '/login'} className="font-medium text-signal underline underline-offset-2 hover:text-ink-100">
-              run a saved benchmark
-            </Link>{' '}
-            to compare agents side by side.
+            Playwright, or an agent to watch the score jump.
           </p>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-primary" data-cta="test-my-ai" disabled={!!startBusy} onClick={() => startTest('ai')}>
+              {startBusy ? 'Starting…' : 'Now test my AI'}
+            </button>
+            <span className="text-sm text-ink-400">Your AI does the same kind of task, and you can compare it with yourself on your bench.</span>
+          </div>
           {clientNav && (
             <div className="mt-5 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-ink-200" role="status">
               You opened this page from inside the app, so the request the server saw was a data fetch, not a page load.{' '}

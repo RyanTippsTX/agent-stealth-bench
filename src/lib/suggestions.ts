@@ -1,30 +1,84 @@
 /**
- * Known AI products, shown in the product picker, and the generic parts every product is tested on.
+ * Who a test is for, and the optional labels people attach to it.
  *
- * Only product names live here. Which web tools a product has changes every few months (modes get
- * renamed, apps get retired), so the test never names a tool: it asks for a kind of access
- * ("a plain page fetch", "your best browser"), the agent picks and names the tool, and the report
- * labels each run by what actually showed up.
+ * A "setup" is one subject row: who is being tested (your AI, or yourself) plus the browsing method
+ * you intended. Labels are only for organizing: they never change the prompt, the test page or the
+ * scoring, and nothing is guessed from a product name.
  *
- * Product names last checked against the web: 2026-12-13.
+ * Stored in the existing subjects columns, so no schema change:
+ * - agent: the AI product label, or HUMAN_AGENT for a "Test myself" setup. Null = unspecified.
+ * - tool: the browsing method label. Null = unspecified (distinct from an explicit METHOD_DEFAULT).
+ * - name: a stable fallback title, "AI test #12" or "Myself", set at creation. Myself setups can rename it.
  */
 
-/**
- * What a run asks the agent for.
- * - `browser`: the main test. The agent's most capable web tool, which should be a real browser.
- * - `fetch`: an optional extra. A plain page download, to see how "it just read the link" looks.
- * - `any`: no expectation (control runs, scripts and frameworks you run yourself).
- */
-export type PartKind = 'browser' | 'fetch' | 'any'
+export type TestPath = 'ai' | 'myself'
 
-export interface PartMeta {
-  /** stored as the subject's tool */
-  label: string
-  /** what the prompt asks the agent to use */
-  ask: string
+/** The agent value that marks a "Test myself" setup (older "Human" control rows read the same way). */
+export const HUMAN_AGENT = 'Human'
+
+export const PRODUCT_SUGGESTIONS = ['ChatGPT', 'Claude Code', 'Gemini', 'Grok', 'Perplexity']
+
+export const METHOD_DEFAULT = 'Default / Let the AI decide'
+export const METHOD_SUGGESTIONS = [METHOD_DEFAULT, 'Built-in browser', 'Browser extension', 'Local browser', 'Third-party browsing service']
+
+export const MYSELF_NAME = 'Myself'
+const AI_NAME = /^AI test #(\d+)$/
+
+export interface SetupLabels {
+  name: string
+  agent: string | null
+  tool: string | null
 }
 
-export const PARTS: Record<PartKind, PartMeta> = {
+export function pathOf(s: Pick<SetupLabels, 'agent'>): TestPath {
+  return s.agent?.trim().toLowerCase() === HUMAN_AGENT.toLowerCase() ? 'myself' : 'ai'
+}
+
+/** Clean a free-text label: trimmed, length-capped, empty means unspecified (null). */
+export function cleanLabel(v: unknown, max = 100): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null
+}
+
+/** Fallback name for a new setup. Numbers keep separate unlabeled tests apart, and never repeat after a delete. */
+export function nextSetupName(path: TestPath, existing: Pick<SetupLabels, 'name' | 'agent'>[]): string {
+  if (path === 'myself') {
+    const n = existing.filter((s) => pathOf(s) === 'myself').length
+    return n === 0 ? MYSELF_NAME : `${MYSELF_NAME} #${n + 1}`
+  }
+  let max = existing.filter((s) => pathOf(s) === 'ai').length
+  for (const s of existing) {
+    const m = AI_NAME.exec(s.name)
+    if (m) max = Math.max(max, Number(m[1]))
+  }
+  return `AI test #${max + 1}`
+}
+
+/** Row title: the product when one was given, else the fallback name. Myself setups use their name. */
+export function setupTitle(s: SetupLabels): string {
+  if (pathOf(s) === 'myself') return s.name
+  return s.agent?.trim() || s.name
+}
+
+/** Secondary line: what keeps two "ChatGPT" rows apart (the fallback name) and the browsing method. */
+export function setupSubtitle(s: SetupLabels): string {
+  if (pathOf(s) === 'myself') return ''
+  const title = setupTitle(s)
+  return [s.name !== title ? s.name : '', s.tool?.trim() ?? ''].filter(Boolean).join(' · ')
+}
+
+/** Whether the method label asks the user to set something up before pasting the prompt. */
+export function methodNeedsSetup(tool: string | null | undefined): boolean {
+  const t = tool?.trim()
+  return !!t && t.toLowerCase() !== METHOD_DEFAULT.toLowerCase()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Legacy: tests created before labels existed stored the kind of access the prompt asked for in
+// `tool`. Kept so older reports still say what was asked; new tests never use these.
+
+export type PartKind = 'browser' | 'fetch' | 'any'
+
+export const PARTS: Record<PartKind, { label: string; ask: string }> = {
   browser: {
     label: 'Best web tool',
     ask: 'the most capable web tool you have: the one you would pick to log in to a website and use it. It should load the page in a real browser, run its JavaScript and let you type and click. If you have several, prefer a browser on my own computer (my own Chrome, a browser extension, a desktop app\'s built-in browser) over one in the cloud',
@@ -39,75 +93,10 @@ export const PARTS: Record<PartKind, PartMeta> = {
   },
 }
 
-/** Which kind of access a subject was asked for, from its stored tool label. Older and custom subjects are `any`. */
+/** Which kind of access an older subject's prompt asked for. Labels from the new flow are `any`: no expectation. */
 export function partOf(tool: string | null | undefined): PartKind {
   const t = (tool ?? '').trim()
   if (t === PARTS.browser.label) return 'browser'
   if (t === PARTS.fetch.label) return 'fetch'
   return 'any'
-}
-
-export interface KnownAgent {
-  agent: string
-  /** Vendor / category, shown as secondary text. */
-  group: string
-  /** True for things you run yourself (a control run, a script, a framework): there is no agent to choose a tool. */
-  selfRun?: boolean
-}
-
-export const HUMAN_AGENT = 'Human'
-const AGENTS: [agent: string, group: string, selfRun?: boolean][] = [
-  // assistants
-  ['ChatGPT', 'OpenAI'],
-  ['Claude', 'Anthropic'],
-  ['Gemini', 'Google'],
-  ['Grok', 'xAI'],
-  ['Grok Bot', 'xAI'],
-  ['Microsoft Copilot', 'Microsoft'],
-  ['Muse', 'Meta'],
-  ['Perplexity', 'Perplexity'],
-  ['Manus', 'Manus'],
-  ['Genspark', 'Genspark'],
-  ['OpenClaw', 'Open source'],
-  // AI browsers: the product is the browser
-  ['Perplexity Comet', 'AI browser'],
-  ['Dia', 'AI browser'],
-  ['Opera Neon', 'AI browser'],
-  // coding agents
-  ['Claude Code', 'Coding agent'],
-  ['Codex', 'Coding agent'],
-  ['Antigravity', 'Coding agent'],
-  ['GitHub Copilot', 'Coding agent'],
-  ['Grok Build (formerly Cursor)', 'Coding agent'],
-  // things you run yourself
-  ['Playwright', 'Developer tool', true],
-  ['Puppeteer', 'Developer tool', true],
-  ['Selenium', 'Developer tool', true],
-  ['Browser Use', 'Developer tool', true],
-  ['Browserbase', 'Developer tool', true],
-  ['Amazon Nova Act', 'Developer tool', true],
-  ['HTTP script (curl, Python)', 'Developer tool', true],
-]
-
-/** Human (the baseline) first, then the rest in catalog order. */
-export const KNOWN_AGENTS: KnownAgent[] = [
-  { agent: HUMAN_AGENT, group: 'Baseline', selfRun: true },
-  ...AGENTS.map(([agent, group, selfRun]) => ({ agent, group, selfRun })),
-]
-
-/** Case-insensitive lookup; returns undefined for custom products. */
-export function findAgent(name: string): KnownAgent | undefined {
-  const n = name.trim().toLowerCase()
-  if (!n) return undefined
-  return KNOWN_AGENTS.find((a) => a.agent.toLowerCase() === n)
-}
-
-/** The main thing to test for a product, known or not. */
-export function mainPart(agent: string): PartKind {
-  return findAgent(agent)?.selfRun ? 'any' : 'browser'
-}
-
-/** Row title for a test: the product, plus the user's own label for a variant ("via home network"). */
-export function testName(agent: string, label?: string | null, kind: PartKind = 'browser'): string {
-  return [agent.trim(), label?.trim(), kind === 'fetch' ? 'page fetch' : ''].filter(Boolean).join(' · ').slice(0, 120)
 }

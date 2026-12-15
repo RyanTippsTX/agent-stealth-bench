@@ -1,19 +1,18 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useMemo, useState } from 'react'
-import { createProductTest, createRun, getProductReport, reportToolName } from '~/server/data.functions'
+import { getProductReport, reportToolName } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
 import { CopyButton } from '~/components/CopyButton'
-import { RunPrompts } from '~/components/RunPrompt'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from '~/components/Status'
 import { TierChip } from '~/components/TierChip'
 import { KEY_FACTS, buildSkill, buildSkillPrompt, factFor, rankTools, recommend, toolResult } from '~/lib/report'
 import { isLive } from '~/lib/run-progress'
-import { PARTS, mainPart, partOf } from '~/lib/suggestions'
+import { PARTS } from '~/lib/suggestions'
 import { TIER_META, type ToolTier } from '~/lib/tiers'
 import { timeAgo } from '~/lib/time'
 
-export const Route = createFileRoute('/_authed/products/$agent')({
+export const Route = createFileRoute('/_app/products/$agent')({
   loader: ({ params }) => getProductReport({ data: { agent: params.agent } }),
   head: ({ params }) => ({ meta: [{ title: `${params.agent} report — Agent Stealth Bench` }] }),
   component: ProductReport,
@@ -23,34 +22,14 @@ function ProductReport() {
   const { agent, origin, subjects } = Route.useLoaderData()
   const { user } = Route.useRouteContext()
   const router = useRouter()
-  const createTest = useServerFn(createProductTest)
   const saveTool = useServerFn(reportToolName)
-  const newRun = useServerFn(createRun)
-  const [busy, setBusy] = useState(false)
   const [showSkill, setShowSkill] = useState(true)
-
-  async function busyWhile(fn: () => Promise<unknown>) {
-    setBusy(true)
-    try {
-      await fn()
-      await router.invalidate()
-    } finally {
-      setBusy(false)
-    }
-  }
-  const hasFetch = subjects.some((s) => partOf(s.tool) === 'fetch')
 
   const results = useMemo(() => rankTools(subjects.map(toolResult)), [subjects])
   const rec = useMemo(() => recommend(results), [results])
   const tested = results.filter((r) => r.tested)
   const skill = useMemo(() => buildSkill(agent, results), [agent, results])
   const skillPrompt = useMemo(() => buildSkillPrompt(agent, skill), [agent, skill])
-
-  // Runs that still need the agent: the newest run of each tool, when it hasn't been visited.
-  const waiting = subjects
-    .map((s) => ({ subject: s, run: s.runs[0] }))
-    .filter((x) => x.run && !x.run.analysis.observed)
-    .map((x) => ({ tool: x.subject.tool, token: x.run.token, name: x.subject.name }))
 
   const live = subjects.some((s) => s.runs.some((r) => isLive(r.analysis.progress.state, r.created_at)))
   useEffect(() => {
@@ -71,56 +50,20 @@ function ProductReport() {
       <SiteHeader user={user} />
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8" data-product-report={agent}>
         <div>
-          <Link to="/dashboard" className="text-sm text-ink-400 hover:text-ink-100">← Dashboard</Link>
+          <Link to="/dashboard" className="text-sm text-ink-400 hover:text-ink-100">← Your bench</Link>
           <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
             <div>
               <h1 className="font-display text-3xl font-semibold tracking-tight">{agent}</h1>
               <p className="mt-1 text-ink-400">
-                {tested.length} of {results.length} test{results.length === 1 ? '' : 's'} run
+                {tested.length} of {results.length} setup{results.length === 1 ? '' : 's'} tested
                 {live && <span className="ml-3 inline-flex items-center gap-2 text-xs"><span className="h-2 w-2 rounded-full bg-signal animate-pulse" />Updating while runs are in progress</span>}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {mainPart(agent) === 'browser' && !hasFetch && (
-                <button className="text-xs text-ink-400 hover:text-ink-100" disabled={busy} data-add-fetch onClick={() => busyWhile(() => createTest({ data: { agent, fetch: 'only' } }))}>
-                  + Also test a plain page fetch
-                </button>
-              )}
-              <button
-                className="btn-ghost"
-                disabled={busy}
-                title="Test the same product again with a different setting, app or mode, under its own title."
-                data-add-setup
-                onClick={() => {
-                  const label = prompt('Title for this setup, e.g. "traffic via home network" or "desktop app"')?.trim()
-                  if (label) return busyWhile(() => createTest({ data: { agent, label } }))
-                }}
-              >
-                + Test another setup
-              </button>
-              <button className="btn-ghost" disabled={busy} onClick={() => busyWhile(() => Promise.all(subjects.map((s) => newRun({ data: { subjectId: s.id } }))))}>
-                {busy ? 'Creating…' : 'Test again'}
-              </button>
-            </div>
+            <p className="max-w-md text-sm text-ink-400">
+              Every test you labelled “{agent}”, side by side. To add one, start a test from your bench and label it {agent}.
+            </p>
           </div>
         </div>
-
-        {waiting.length > 0 && (
-          <section className="card border-signal/40 p-5 sm:p-6">
-            <p className="text-xs uppercase tracking-wider text-signal">Waiting for your agent</p>
-            <p className="mt-1 text-sm text-ink-400">
-              {waiting.length} test page{waiting.length === 1 ? ' has' : 's have'} not been visited yet. Paste the prompt into {agent}, set up the way that test's title says.
-            </p>
-            <div className="mt-4 space-y-4">
-              {waiting.map((w) => (
-                <div key={w.token}>
-                  {waiting.length > 1 && <div className="mb-1.5 text-sm font-medium text-ink-100">{w.name}</div>}
-                  <RunPrompts origin={origin} agent={agent} items={[w]} />
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
 
         {/* 1. Which tool to use */}
         <section className="card p-5 sm:p-6" data-recommendation>
