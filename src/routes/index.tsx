@@ -34,7 +34,7 @@ function Landing() {
               Can websites tell your AI agent is a <span className="text-signal">bot</span>?
             </h1>
             <p className="mt-5 text-lg text-ink-300 max-w-xl leading-relaxed">
-              Agent Stealth Bench sends your agent — ChatGPT Agent, Claude in Chrome, Comet, Grok, Browser Use, a plain fetch tool — to a
+              Agent Stealth Bench sends your agent — ChatGPT, Claude, Gemini, OpenClaw, Browser Use, Aside — to a
               private page that measures everything a bot-detection system would. Then it shows you, signal by signal, <em>how</em> the site knew.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
