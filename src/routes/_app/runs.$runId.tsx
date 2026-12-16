@@ -41,7 +41,7 @@ function RunDetail() {
       <SiteHeader />
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8">
         <div>
-          <Link to="/results" className="text-sm text-ink-400 hover:text-ink-100">← Results</Link>
+          <Link to="/dashboard" className="text-sm text-ink-400 hover:text-ink-100">← Dashboard</Link>
           <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight" data-run-title>{run.title}</h1>
           <p className="mt-1 text-sm text-ink-400">
             <a href={url} target="_blank" rel="noopener" className="font-mono break-all text-signal hover:underline" data-run-url>{url}</a>
@@ -172,7 +172,7 @@ function RunDetail() {
         </section>
 
         <div className="flex justify-end">
-          <DeleteRunButton run={run} label="Delete this run" onDeleted={() => router.navigate({ to: '/results' })} />
+          <DeleteRunButton run={run} label="Delete this run" onDeleted={() => router.navigate({ to: '/dashboard' })} />
         </div>
       </main>
     </div>

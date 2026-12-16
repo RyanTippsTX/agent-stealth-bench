@@ -125,9 +125,9 @@ async function statuses(runId) {
 const shots = process.env.E2E_SCREENSHOT_DIR
 if (shots) {
   await ui.setViewportSize({ width: 1440, height: 1000 })
-  await ui.goto(`${BASE}/results`, { waitUntil: 'load' })
+  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
   await ui.waitForTimeout(800)
-  await ui.screenshot({ path: `${shots}/results.png`, caret: 'initial', fullPage: true })
+  await ui.screenshot({ path: `${shots}/dashboard.png`, caret: 'initial', fullPage: true })
 }
 const a = await statuses(chromeRun.run.id)
 if (shots) {
@@ -160,7 +160,7 @@ const metaOk =
 // Matrix column headers open the shared signal explainer: keyboard on desktop, tap + backdrop on a phone.
 async function signalPopover() {
   await ui.setViewportSize({ width: 1280, height: 900 })
-  await ui.goto(`${BASE}/results`, { waitUntil: 'load' })
+  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
   await ui.waitForTimeout(1500) // hydrate
   await ui.focus('[data-signal-header=webdriver]')
   await ui.keyboard.press('Enter')
@@ -211,7 +211,7 @@ async function matrixCells() {
       els.map((e) => ({ hl: e.dataset.hl, r: e.dataset.r ?? null, c: e.dataset.c ?? null, th: e.tagName === 'TH' })),
     )
   await ui.setViewportSize({ width: 1280, height: 900 })
-  await ui.goto(`${BASE}/results`, { waitUntil: 'load' })
+  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
   await ui.waitForTimeout(1500)
   const row = await ui.getAttribute('[data-run-row]', 'data-run-row')
   const cell = ui.locator(`[data-run-row="${row}"] [data-signal-cell=webdriver]`)
@@ -294,7 +294,7 @@ const cellsOk = await matrixCells()
 // Info results use the same circled-"i" icon everywhere: matrix cells + legend, the explainer, /signals.
 async function infoIcon() {
   await ui.setViewportSize({ width: 1280, height: 900 })
-  await ui.goto(`${BASE}/results`, { waitUntil: 'load' })
+  await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
   await ui.waitForTimeout(1500)
   const svgInfo = (sel) => ui.$$eval(sel, (els) => els.map((e) => e.tagName.toLowerCase()))
   const matrix = await svgInfo('[data-matrix] [data-status-glyph=info]')

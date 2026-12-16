@@ -1,11 +1,11 @@
 import { Link, useRouter } from '@tanstack/react-router'
+import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useRef, useState } from 'react'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID } from '~/lib/signals'
-import type { DashboardRun } from '~/server/data.functions'
+import { updateRun, type DashboardRun } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
-import { TierChip } from './TierChip'
 import { DeleteRunButton } from './DeleteRunButton'
 import { copyText } from './PromptCard'
 import { TITLE_MAX } from '~/lib/types'
@@ -29,9 +29,9 @@ const HL = {
   cross: 'bg-ink-700 inset-ring inset-ring-signal/45',
 } as const
 
-/** Runs × signals, one row per run, newest first, with an "add run" row on top. */
+/** Runs × signals, one row per run, oldest first, with an "add run" row at the bottom. */
 export function Matrix({
-  runs,
+  runs: newestFirst,
   fresh,
   onAdd,
   adding,
@@ -43,6 +43,7 @@ export function Matrix({
   adding: boolean
 }) {
   const router = useRouter()
+  const runs = [...newestFirst].reverse()
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length)
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
@@ -186,25 +187,21 @@ export function Matrix({
                     data-hl={rowOn ? 'row' : undefined}
                     className={`w-44 max-w-44 border-b border-ink-800 px-3 py-3 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
                   >
-                    <div className="flex items-start gap-2">
-                      <div className={`min-w-0 flex-1 font-medium leading-snug ${fresh.has(run.id) ? 'rounded text-signal motion-safe:animate-flash' : ''}`} data-row-title data-fresh={fresh.has(run.id) || undefined}>
-                        <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">{title}</Link>
-                      </div>
+                    <RunTitle run={run} fresh={fresh.has(run.id)} onSaved={() => router.invalidate()} />
+                    {/* relative time differs between the server render and hydration */}
+                    <div className="mt-0.5 text-xs text-ink-400" suppressHydrationWarning>
+                      {runTime(run.created_at)}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
+                      {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} />}
                       <DeleteRunButton
                         run={run}
                         label="Delete"
-                        className="shrink-0 text-xs text-ink-500 transition-opacity hover:text-red-400 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:focus-visible:opacity-100"
+                        className="text-xs text-ink-500 underline underline-offset-2 hover:text-red-400"
                         onDeleted={() => router.invalidate()}
                       />
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-400">
-                      <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
-                      {run.analysis.observed && <TierChip tier={run.analysis.observed.tier} />}
-                      {/* relative time differs between the server render and hydration */}
-                      <span suppressHydrationWarning>{timeAgo(run.created_at)}</span>
-                    </div>
-                    {run.notes && <div className="mt-1 truncate text-xs text-ink-500" title={run.notes} data-row-notes>{run.notes}</div>}
-                    {run.analysis.progress.state === 'waiting' && <WaitingActions prompt={run.prompt} />}
                   </td>
                   <td
                     data-r={run.id}
@@ -258,7 +255,7 @@ export function Matrix({
                 </tr>
               )
             })}
-            <AddRow span={signals.length + 1} onAdd={onAdd} adding={adding} empty={!runs.length} />
+            <AddRow span={signals.length + 1} onAdd={onAdd} adding={adding} />
           </tbody>
         </table>
       </ScrollX>
@@ -329,21 +326,105 @@ function ScrollX({ children }: { children: React.ReactNode }) {
 }
 
 /** While a run waits for its first visit: copy its prompt for an agent. */
-function WaitingActions({ prompt }: { prompt: string }) {
+function CopyPromptButton({ prompt }: { prompt: string }) {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
   return (
-    <div className="mt-2 flex items-center gap-2" data-waiting-actions>
+    <button
+      type="button"
+      className="btn-primary w-24 justify-center py-0.5 px-2 text-xs"
+      data-copy-row-prompt
+      onClick={async () => {
+        const ok = await copyText(prompt)
+        setCopied(ok ? 'copied' : 'failed')
+        setTimeout(() => setCopied('idle'), 2000)
+      }}
+    >
+      {copied === 'copied' ? 'Copied ✓' : copied === 'failed' ? 'Copy failed' : 'Copy prompt'}
+    </button>
+  )
+}
+
+/** Relative time for the last day ("3h ago"), the date and time after that. */
+function runTime(iso: string): string {
+  if (Date.now() - Date.parse(iso) < 24 * 60 * 60 * 1000) return timeAgo(iso)
+  const d = new Date(iso)
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+/** The run's title (links to its page) with a pencil to rename it in place: Enter or clicking away saves, Escape cancels. */
+function RunTitle({ run, fresh, onSaved }: { run: { id: string; title: string }; fresh: boolean; onSaved: () => unknown }) {
+  const save = useServerFn(updateRun)
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(run.title)
+  const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (editing) inputRef.current?.select()
+  }, [editing])
+  const commit = async () => {
+    if (busy) return
+    const next = value.trim()
+    if (next === run.title) return setEditing(false)
+    setBusy(true)
+    try {
+      await save({ data: { runId: run.id, title: next } })
+      await onSaved()
+      setEditing(false)
+    } catch (e) {
+      alert(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (editing)
+    return (
+      <input
+        ref={inputRef}
+        className="input -my-1 -ml-2 h-[29px] w-[calc(100%+0.5rem)] px-2 py-0 text-base leading-snug font-medium"
+        value={value}
+        maxLength={TITLE_MAX}
+        disabled={busy}
+        aria-label="Run name"
+        data-rename-input
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            void commit()
+          } else if (e.key === 'Escape') {
+            setValue(run.title)
+            setEditing(false)
+          }
+        }}
+        onBlur={() => void commit()}
+      />
+    )
+  return (
+    <div className={`font-medium leading-snug ${fresh ? 'rounded text-signal motion-safe:animate-flash' : ''}`} data-row-title data-fresh={fresh || undefined}>
+      <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">
+        {run.title}
+      </Link>
       <button
         type="button"
-        className="btn-primary w-28 justify-center py-1 px-2.5 text-xs"
-        data-copy-row-prompt
-        onClick={async () => {
-          const ok = await copyText(prompt)
-          setCopied(ok ? 'copied' : 'failed')
-          setTimeout(() => setCopied('idle'), 2000)
+        className="ml-1.5 inline-grid h-5 w-5 cursor-pointer place-items-center rounded align-[-3px] text-ink-500 hover:text-signal focus-visible:outline-2 focus-visible:outline-signal"
+        aria-label={`Rename ${run.title}`}
+        title="Rename"
+        data-rename-run
+        onClick={() => {
+          setValue(run.title)
+          setEditing(true)
         }}
       >
-        {copied === 'copied' ? 'Copied ✓' : copied === 'failed' ? 'Copy failed' : 'Copy prompt'}
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
+          <path d="M11.2 2.3a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L6 12.5 2.8 13.2l.7-3.2z" />
+          <path d="M10 3.5 12.5 6" />
+        </svg>
       </button>
     </div>
   )
@@ -353,7 +434,7 @@ function WaitingActions({ prompt }: { prompt: string }) {
  * Experiment B: a spreadsheet-style "next row" at the bottom of the matrix. Click it, type a name (optional), Enter adds the run and keeps the field open for the
  * next one; Escape or clicking away with it empty closes it.
  */
-function AddRow({ span, onAdd, adding, empty }: { span: number; onAdd: (title?: string) => Promise<string | null>; adding: boolean; empty: boolean }) {
+function AddRow({ span, onAdd, adding }: { span: number; onAdd: (title?: string) => Promise<string | null>; adding: boolean }) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -403,9 +484,7 @@ function AddRow({ span, onAdd, adding, empty }: { span: number; onAdd: (title?: 
           </button>
         )}
       </td>
-      <td colSpan={span} className="h-14 border-b border-l border-ink-800 px-4 text-left align-middle text-xs text-ink-500">
-        {empty ? 'No runs yet. Each run gets its own prompt and private page; nothing starts until the link is opened.' : ''}
-      </td>
+      <td colSpan={span} className="h-14 border-b border-l border-ink-800" />
     </tr>
   )
 }

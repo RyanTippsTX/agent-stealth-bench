@@ -123,7 +123,7 @@ export const getRunDetail = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const userId = await getUserId()
     const run = userId ? await getOwnedRun(userId, data.runId) : null
-    if (!run) throw redirect({ to: '/results' })
+    if (!run) throw redirect({ to: '/dashboard' })
     const evs = (await getSql()`select * from public.run_events where run_id = ${run.id} order by id limit 3000`) as unknown as RunEvent[]
     return { run, events: evs, analysis: analyzeRun(run, evs), origin: getRequestOrigin() }
   })

@@ -47,8 +47,8 @@ export function SiteHeader() {
           <a href="/signals" className={onSignals ? `${navLink} text-ink-100` : navLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
-          <Link to="/results" className={navLink} activeProps={{ className: 'text-ink-100' }}>
-            Results
+          <Link to="/dashboard" className={navLink} activeProps={{ className: 'text-ink-100' }}>
+            Dashboard
           </Link>
         </nav>
 
@@ -77,8 +77,8 @@ export function SiteHeader() {
           <a href="/signals" className={onSignals ? `${menuLink} text-ink-100 bg-ink-800` : menuLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
-          <Link to="/results" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
-            Results
+          <Link to="/dashboard" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
+            Dashboard
           </Link>
         </nav>
       )}
