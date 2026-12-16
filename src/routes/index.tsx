@@ -112,7 +112,13 @@ function Landing() {
       </section>
 
       <footer className="border-t border-ink-800 py-10 text-center text-sm text-ink-500">
-        Built with TanStack Start + Supabase for a hackathon. Educational tool — be a good citizen of the web.
+        <p>
+          Built for Supabase Builder Day.{' '}
+          <a href="https://github.com/RyanTippsTX/agent-stealth-bench" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-ink-300">
+            Source on GitHub
+          </a>
+        </p>
+        <p className="mt-1">Educational tool — be a good citizen of the web.</p>
       </footer>
     </div>
   )
