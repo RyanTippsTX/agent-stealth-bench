@@ -208,7 +208,7 @@ function DemoPage() {
       <main className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-10 [&>*]:min-w-0">
         <section className="lg:col-start-1">
           <p className="inline-flex items-center gap-2 rounded-full border border-ink-700 bg-ink-900/80 px-3 py-1 text-xs text-ink-300">
-            <LiveDot /> Signal explainer · live on your browser · nothing is stored
+            <LiveDot /> Live signal explainer
           </p>
           <h1 className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
             How websites tell <span className="text-signal">bots</span> from people
