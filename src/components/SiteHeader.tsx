@@ -68,7 +68,12 @@ export function SiteHeader() {
       </div>
 
       {open && (
-        <nav id={menuId} aria-label="Main" className="border-t border-ink-800 bg-ink-950 px-4 pb-4 pt-2 text-sm sm:hidden">
+        // Overlays the page (absolute, under the menu button) instead of pushing the layout down.
+        <nav
+          id={menuId}
+          aria-label="Main"
+          className="absolute right-4 top-full mt-2 w-max rounded-xl border border-ink-700 bg-ink-900 p-1.5 text-sm shadow-xl shadow-black/40 sm:hidden"
+        >
           <a href="/signals" className={onSignals ? `${menuLink} text-ink-100 bg-ink-800` : menuLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
