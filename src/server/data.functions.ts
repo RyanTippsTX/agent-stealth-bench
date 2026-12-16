@@ -95,6 +95,19 @@ export const updateRun = createServerFn({ method: 'POST' })
     return { title, notes }
   })
 
+/** Deletes one of the caller's runs; its events go with it (on delete cascade). */
+export const deleteRun = createServerFn({ method: 'POST' })
+  .validator((d: { runId: string }) => {
+    if (!isUuid(d?.runId)) throw new Error('Bad run id')
+    return d
+  })
+  .handler(async ({ data }) => {
+    const userId = await getUserId()
+    const rows = userId ? await getSql()`delete from public.runs where id = ${data.runId} and user_id = ${userId} returning id` : []
+    if (!rows.length) throw new Error('Run not found')
+    return { ok: true }
+  })
+
 export const getRunDetail = createServerFn({ method: 'GET' })
   .validator((d: { runId: string }) => {
     if (!isUuid(d?.runId)) throw new Error('Bad run id')

@@ -8,7 +8,7 @@
 --
 -- Browsers never touch the database. The app server connects as agent_stealth_bench_backend
 -- (a member of service_role) and checks ownership in its own queries. RLS is on for every table,
--- anon/authenticated get nothing, and the backend role gets explicit grants and policies.
+-- anon/authenticated get nothing, and the backend role gets full grants and policies on the app's tables.
 -- Signal analysis lives in app code, so new signals never need a migration.
 
 -- 1. Remove the previous schema (no-ops on an empty database).
@@ -194,15 +194,16 @@ revoke execute on function public.complete_run(text, text, jsonb) from public, a
 revoke execute on function public.get_ip_reputation_cache(text) from public, anon, authenticated;
 revoke execute on function public.upsert_ip_reputation_cache(text, jsonb) from public, anon, authenticated;
 
--- The backend role is not the table owner, so RLS applies to it: it gets explicit policies.
--- Runs are never deleted by the app; run_events and the IP cache are written only through the functions.
-grant select, insert, update on public.users to agent_stealth_bench_backend;
-grant select, insert, update on public.runs to agent_stealth_bench_backend;
-grant select on public.run_events to agent_stealth_bench_backend;
+-- The backend role has full control of the app's data (it is not the table owner, so RLS applies
+-- to it and it gets explicit policies). It gets nothing outside public: Supabase's auth, storage
+-- and other platform schemas are untouched.
+grant all on table public.users, public.runs, public.run_events, public.ip_reputation_cache to agent_stealth_bench_backend;
+grant all on sequence public.run_events_id_seq to agent_stealth_bench_backend;
 
 create policy backend_all on public.users for all to agent_stealth_bench_backend using (true) with check (true);
 create policy backend_all on public.runs for all to agent_stealth_bench_backend using (true) with check (true);
-create policy backend_select on public.run_events for select to agent_stealth_bench_backend using (true);
+create policy backend_all on public.run_events for all to agent_stealth_bench_backend using (true) with check (true);
+create policy backend_all on public.ip_reputation_cache for all to agent_stealth_bench_backend using (true) with check (true);
 
 grant execute on function public.get_run_task(text) to agent_stealth_bench_backend;
 grant execute on function public.record_run_event(text, text, jsonb) to agent_stealth_bench_backend;
@@ -210,7 +211,11 @@ grant execute on function public.complete_run(text, text, jsonb) to agent_stealt
 grant execute on function public.get_ip_reputation_cache(text) to agent_stealth_bench_backend;
 grant execute on function public.upsert_ip_reputation_cache(text, jsonb) to agent_stealth_bench_backend;
 
--- New objects created by postgres in public stay closed to browsers too.
+-- New objects created by postgres in public stay closed to browsers and open to the backend role
+-- (new tables still need RLS enabled and a backend policy in their migration).
+alter default privileges for role postgres in schema public grant all on tables to agent_stealth_bench_backend;
+alter default privileges for role postgres in schema public grant all on sequences to agent_stealth_bench_backend;
+alter default privileges for role postgres in schema public grant execute on functions to agent_stealth_bench_backend;
 alter default privileges for role postgres in schema public revoke all on tables from anon, authenticated;
 alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated;
 alter default privileges for role postgres in schema public revoke execute on functions from anon, authenticated;

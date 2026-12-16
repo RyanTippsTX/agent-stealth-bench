@@ -54,7 +54,9 @@ await as('agent_stealth_bench_backend', `
 const rec = await as('agent_stealth_bench_backend', `select public.record_run_event((select token from public.runs limit 1), 'js_beacon', '{}') as ok`)
 const evs = await as('agent_stealth_bench_backend', 'select count(*)::int as n from public.run_events')
 if (!rec.rows[0].ok || evs.rows[0].n !== 1) throw new Error('backend role could not record and read an event')
-if (!(await denied('agent_stealth_bench_backend', 'delete from public.runs'))) throw new Error('backend role can delete runs')
+await as('agent_stealth_bench_backend', 'delete from public.runs')
+const left = await as('agent_stealth_bench_backend', 'select count(*)::int as n from public.run_events')
+if (left.rows[0].n !== 0) throw new Error('deleting a run did not delete its events')
 await db.exec('truncate public.users cascade')
 console.log('access checks passed')
 

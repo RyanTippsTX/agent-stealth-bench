@@ -7,6 +7,7 @@ import { RiskBadge, RunStatusBadge, StatusPill } from '~/components/Status'
 import { PromptBox, VisitStatus } from '~/components/PromptCard'
 import { RunFields, SaveStatus, useRunFields } from '~/components/RunFields'
 import { TierChip } from '~/components/TierChip'
+import { DeleteRunButton } from '~/components/DeleteRunButton'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { timeAgo } from '~/lib/time'
@@ -169,6 +170,10 @@ function RunDetail() {
             ))}
           </div>
         </section>
+
+        <div className="flex justify-end">
+          <DeleteRunButton run={run} label="Delete this run" onDeleted={() => router.navigate({ to: '/dashboard' })} />
+        </div>
       </main>
     </div>
   )

@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID } from '~/lib/signals'
 import type { DashboardRun } from '~/server/data.functions'
@@ -6,6 +6,7 @@ import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { TierChip } from './TierChip'
+import { DeleteRunButton } from './DeleteRunButton'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
 
 function InfoIcon() {
@@ -28,6 +29,7 @@ const HL = {
 
 /** Runs × signals, one row per run, newest first. */
 export function Matrix({ runs, onEdit }: { runs: DashboardRun[]; onEdit: (r: DashboardRun) => void }) {
+  const router = useRouter()
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length)
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
@@ -191,6 +193,7 @@ export function Matrix({ runs, onEdit }: { runs: DashboardRun[]; onEdit: (r: Das
                       <Link to="/runs/$runId" params={{ runId: run.id }} className="text-xs text-signal hover:underline">
                         Details →
                       </Link>
+                      <DeleteRunButton run={run} label="Delete" className="ml-auto text-xs text-ink-500 hover:text-red-400" onDeleted={() => router.invalidate()} />
                     </div>
                   </td>
                   <td
