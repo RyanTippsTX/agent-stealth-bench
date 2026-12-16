@@ -55,9 +55,11 @@ function Dashboard() {
           </div>
           <div className="flex items-center gap-3">
             {inFlight && <span className="text-xs text-ink-400 inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-signal animate-pulse" />Updating while runs are in progress</span>}
-            <button className="btn-primary" data-new-run-button disabled={busy} onClick={start}>
-              {busy ? 'Starting…' : '+ New run'}
-            </button>
+            {!empty && (
+              <button className="btn-primary" data-new-run-button disabled={busy} onClick={start}>
+                {busy ? 'Starting…' : '+ New run'}
+              </button>
+            )}
           </div>
         </div>
         {error && <p className="text-sm text-fail" role="alert">{error}</p>}
@@ -68,7 +70,7 @@ function Dashboard() {
             <p className="mx-auto mt-2 max-w-md text-sm text-ink-400">
               Each run generates a custom prompt for your agent with instructions on how to complete the benchmark.
             </p>
-            <button className="btn-primary mt-5" disabled={busy} onClick={start}>
+            <button className="btn-primary mt-5" data-create-first-run disabled={busy} onClick={start}>
               {busy ? 'Creating…' : 'Create a run'}
             </button>
           </section>
