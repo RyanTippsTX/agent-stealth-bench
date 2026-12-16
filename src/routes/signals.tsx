@@ -109,7 +109,9 @@ function DemoPage() {
   const panelRef = useRef<HTMLElement>(null)
   const sideRef = useRef<HTMLDivElement>(null)
   const sideMore = useHasMoreBelow(sideRef)
-  useSnapColumnAtPageEdges(sideRef)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const rawEndRef = useRef<HTMLDivElement>(null)
+  useSnapColumnOnSight(sideRef, titleRef, rawEndRef)
   const [panelInView, setPanelInView] = useState(true)
 
   // JS ran: send the beacon, probe the environment and watch which subresources loaded.
@@ -213,7 +215,7 @@ function DemoPage() {
           <p className="inline-flex items-center gap-2 rounded-full border border-ink-700 bg-ink-900/80 px-3 py-1 text-xs text-ink-300">
             <LiveDot /> Live signal explainer
           </p>
-          <h1 className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
+          <h1 ref={titleRef} className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
             How websites tell <span className="text-signal">bots</span> from people
           </h1>
           {clientNav && (
@@ -255,7 +257,7 @@ function DemoPage() {
           {STAGES.map((st) => (
             <StageSection key={st.key} stage={st} byId={byId} phase={st.key === 'request' ? 'ready' : st.key === 'browser' ? browserPhase : behaviorPhase} />
           ))}
-          <RawData page={page} beacon={beacon} fingerprint={fingerprint} />
+          <RawData page={page} beacon={beacon} fingerprint={fingerprint} endRef={rawEndRef} />
         </div>
       </main>
 
@@ -272,31 +274,37 @@ function DemoPage() {
 }
 
 /**
- * Desktop side column: when the page arrives at its top, smoothly scroll the column to its top (the
- * score); when it arrives at its bottom, scroll the column to its bottom (the form). One nudge per
- * arrival; after that the column is the visitor's to scroll.
+ * Desktop side column: when the page title comes into view, smoothly scroll the column to its top (the
+ * score); when the very bottom of the raw data card comes into view, scroll it to its bottom (the form).
+ * One nudge each time the element enters the visible area (below the header); after that the column is
+ * the visitor's to scroll.
  */
-function useSnapColumnAtPageEdges(ref: React.RefObject<HTMLElement | null>) {
+function useSnapColumnOnSight(
+  ref: React.RefObject<HTMLElement | null>,
+  topMarker: React.RefObject<HTMLElement | null>,
+  bottomMarker: React.RefObject<HTMLElement | null>,
+) {
   useEffect(() => {
     const el = ref.current
-    if (!el) return
-    const edge = () => {
-      const y = window.scrollY
-      if (y <= 2) return 'top'
-      if (y >= document.documentElement.scrollHeight - window.innerHeight - 2) return 'bottom'
-      return null
-    }
-    let last = edge()
-    const onScroll = () => {
-      const now = edge()
-      if (now === last) return
-      last = now
-      if (!now || getComputedStyle(el).position !== 'sticky') return
-      el.scrollTo({ top: now === 'top' ? 0 : el.scrollHeight, behavior: 'smooth' })
-    }
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [ref])
+    const top = topMarker.current
+    const bottom = bottomMarker.current
+    if (!el || !top || !bottom || !('IntersectionObserver' in window)) return
+    const seen = new Map<Element, boolean>()
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          const was = seen.get(en.target) ?? false
+          seen.set(en.target, en.isIntersecting)
+          if (!en.isIntersecting || was || getComputedStyle(el).position !== 'sticky') continue
+          el.scrollTo({ top: en.target === top ? 0 : el.scrollHeight, behavior: 'smooth' })
+        }
+      },
+      { rootMargin: '-57px 0px 0px 0px' }, // the sticky header covers the top 57px
+    )
+    io.observe(top)
+    io.observe(bottom)
+    return () => io.disconnect()
+  }, [ref, topMarker, bottomMarker])
 }
 
 /** True while a scroll container has content below its visible area (drives the side column's bottom fade). */
@@ -791,10 +799,20 @@ function Evidence({ evidence }: { evidence: Record<string, unknown> }) {
   )
 }
 
-function RawData({ page, beacon, fingerprint }: { page: ServerRequestData; beacon: ServerRequestData | null; fingerprint: FingerprintData | null }) {
+function RawData({
+  page,
+  beacon,
+  fingerprint,
+  endRef,
+}: {
+  page: ServerRequestData
+  beacon: ServerRequestData | null
+  fingerprint: FingerprintData | null
+  endRef: React.RefObject<HTMLDivElement | null>
+}) {
   const intel = page.ipIntel
   return (
-    <section className="card p-5" data-raw-data>
+    <section className="card relative p-5" data-raw-data>
       <h2 className="font-display text-xl font-semibold">The raw data</h2>
       <p className="mt-1 text-sm leading-relaxed text-ink-400">
         Nothing on this page is saved. The server captured your request only to send it back to this page, and looked your IP up in a
@@ -840,6 +858,8 @@ function RawData({ page, beacon, fingerprint }: { page: ServerRequestData; beaco
           {fingerprint ? JSON.stringify(fingerprint, null, 2) : 'Not collected yet.'}
         </pre>
       </details>
+      {/* marks the card's very bottom edge: the side column snaps to its bottom when this comes into view */}
+      <div ref={endRef} aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-px" />
     </section>
   )
 }
