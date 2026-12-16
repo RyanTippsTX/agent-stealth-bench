@@ -109,6 +109,7 @@ function DemoPage() {
   const panelRef = useRef<HTMLElement>(null)
   const sideRef = useRef<HTMLDivElement>(null)
   const sideMore = useHasMoreBelow(sideRef)
+  useSnapColumnAtPageEdges(sideRef)
   const [panelInView, setPanelInView] = useState(true)
 
   // JS ran: send the beacon, probe the environment and watch which subresources loaded.
@@ -268,6 +269,34 @@ function DemoPage() {
       <MobileRiskBar risk={risk} counts={counts} pending={pending} hidden={panelInView} />
     </div>
   )
+}
+
+/**
+ * Desktop side column: when the page arrives at its top, smoothly scroll the column to its top (the
+ * score); when it arrives at its bottom, scroll the column to its bottom (the form). One nudge per
+ * arrival; after that the column is the visitor's to scroll.
+ */
+function useSnapColumnAtPageEdges(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const edge = () => {
+      const y = window.scrollY
+      if (y <= 2) return 'top'
+      if (y >= document.documentElement.scrollHeight - window.innerHeight - 2) return 'bottom'
+      return null
+    }
+    let last = edge()
+    const onScroll = () => {
+      const now = edge()
+      if (now === last) return
+      last = now
+      if (!now || getComputedStyle(el).position !== 'sticky') return
+      el.scrollTo({ top: now === 'top' ? 0 : el.scrollHeight, behavior: 'smooth' })
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [ref])
 }
 
 /** True while a scroll container has content below its visible area (drives the side column's bottom fade). */
