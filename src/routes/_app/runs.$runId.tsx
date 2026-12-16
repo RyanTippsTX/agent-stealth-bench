@@ -52,7 +52,7 @@ function RunDetail() {
           <RunEditor key={run.id} run={run} />
           <section className="card p-5 sm:p-6">
             <h2 className="font-display font-semibold">Prompt</h2>
-            <p className="mt-1 mb-3 text-sm text-ink-400">Copy it into your AI. Testing yourself? Read it, then open the link above.</p>
+            <p className="mt-1 mb-3 text-sm text-ink-400">Copy it into your AI agent. Testing yourself? Read it, then open the link above.</p>
             <PromptBox prompt={run.prompt} primary={waiting} />
             {waiting && <div className="mt-3"><VisitStatus state={progress.state} live={live} /></div>}
           </section>

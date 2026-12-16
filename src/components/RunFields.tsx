@@ -58,7 +58,7 @@ export function RunFields({ f, idPrefix, notesRows = 4 }: { f: RunFieldsState; i
       </div>
       <div>
         <label className="label" htmlFor={`${idPrefix}-notes`}>
-          Notes <span className="normal-case tracking-normal text-ink-500">(optional, e.g. paste your AI's report here)</span>
+          Notes <span className="normal-case tracking-normal text-ink-500">(optional, e.g. paste your agent's report here)</span>
         </label>
         <textarea
           id={`${idPrefix}-notes`}

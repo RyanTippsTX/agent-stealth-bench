@@ -67,10 +67,10 @@ function Dashboard() {
           <section className="card p-8 text-center" data-empty-runs>
             <h2 className="font-display text-xl font-semibold">No runs yet</h2>
             <p className="mx-auto mt-2 max-w-md text-sm text-ink-400">
-              Start one to get a prompt for your AI and a private page to send it to. Your runs are saved in this browser.
+              Create one to generate a prompt for your agent that sends it to a private benchmark page. Your runs are saved in this browser.
             </p>
             <button className="btn-primary mt-5" disabled={busy} onClick={start}>
-              {busy ? 'Starting…' : 'Test my agent'}
+              {busy ? 'Creating…' : 'Create a run'}
             </button>
           </section>
         ) : (

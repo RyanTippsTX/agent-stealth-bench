@@ -57,7 +57,7 @@ export function RunModal({ run, origin, isNew, onClose }: { run: DashboardRun; o
           <section>
             <h3 className="font-display text-lg font-semibold">Prompt</h3>
             <p className="mt-1 mb-3 text-sm text-ink-400">
-              Copy it into your AI. Testing yourself? Read it, then open the link below.
+              Copy it into your AI agent. Testing yourself? Read it, then open the link below.
             </p>
             <PromptBox prompt={run.prompt} primary />
           </section>

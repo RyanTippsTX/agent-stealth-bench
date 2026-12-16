@@ -51,7 +51,7 @@ function Landing() {
         <h2 className="font-display text-3xl font-semibold tracking-tight">How it works</h2>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
-            ['01', 'Copy one prompt', 'Start a run and paste its prompt into ChatGPT, Claude, Gemini or any other AI. No account, no setup.'],
+            ['01', 'Copy one prompt', 'Start a run and paste its prompt into ChatGPT, Claude, Gemini or any other AI agent. No account, no setup.'],
             ['02', 'Your AI does a small task', 'It visits a private page, reads a code, types it in and submits. The page measures everything a bot-detection system would.'],
             ['03', 'See how the site knew', 'Every run lands in one matrix, signal by signal. Open the same link yourself to compare with a human visit.'],
           ].map(([n, t, d]) => (

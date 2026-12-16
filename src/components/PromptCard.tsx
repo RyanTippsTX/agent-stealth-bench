@@ -33,7 +33,7 @@ export function VisitStatus({ state, live }: { state: RunState; live: boolean })
       </p>
     ) : (
       <p className="text-sm text-ink-400" data-visit-status="no_visit">
-        No visit recorded. If you already pasted the prompt, your AI may not have opened the link yet, or it may not be able to browse.
+        No visit recorded. If you already pasted the prompt, your agent may not have opened the link yet, or it may not be able to browse.
       </p>
     )
   if (state === 'in_progress')
