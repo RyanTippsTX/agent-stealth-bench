@@ -1,7 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SiteHeader } from '~/components/SiteHeader'
-import { useNewRun } from '~/hooks/useNewRun'
 import { SignalExplainer, signalAnchor } from '~/components/SignalExplainer'
 import { STATUS_STYLE, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
@@ -16,7 +15,7 @@ import {
   type RiskScore,
   type SignalCategory,
 } from '~/lib/signals'
-import { BENCHMARK_ONLY_SIGNALS, analyzeLive } from '~/lib/signals/live'
+import { analyzeLive } from '~/lib/signals/live'
 import type { BehaviorData, FingerprintData, ServerRequestData } from '~/lib/probe-types'
 
 /**
@@ -30,7 +29,7 @@ export const Route = createFileRoute('/signals')({
   shouldReload: false,
   head: () => ({
     meta: [
-      { title: 'See what a website sees about you — Agent Stealth Bench' },
+      { title: 'How websites tell bots from people — Agent Stealth Bench' },
       {
         name: 'description',
         content: 'Your own session scored live by the same bot-detection engine Agent Stealth Bench uses to benchmark AI agents.',
@@ -84,7 +83,6 @@ const BEHAVIOR_HINTS: Record<string, string> = {
   typing_rhythm: 'Type the code into the playground.',
   scroll_behavior: 'Scroll the page.',
   task_timing: 'Submit the playground form.',
-  footer_reached: 'Scroll to the bottom of the page.',
 }
 
 type Phase = 'ssr' | 'checking' | 'ready'
@@ -96,7 +94,6 @@ type DisplaySignal = EvaluatedSignal & { phase: 'pending' | 'waiting' | 'observe
 
 function DemoPage() {
   const { page, code, servedAt } = Route.useLoaderData()
-  const { start: startTest, busy: startBusy } = useNewRun()
 
   const [hydrated, setHydrated] = useState(false)
   const [beacon, setBeacon] = useState<ServerRequestData | null>(null)
@@ -181,15 +178,13 @@ function DemoPage() {
 
   const display: DisplaySignal[] = useMemo(() => {
     const pendingText = (ph: Phase) => (ph === 'ssr' ? 'Waiting for JavaScript…' : 'Checking…')
-    return analysis.signals
-      .filter((s) => !BENCHMARK_ONLY_SIGNALS.has(s.id))
-      .map((s): DisplaySignal => {
-        const stage = STAGE_OF.get(s.id)
-        const ph = stage === 'browser' ? browserPhase : stage === 'behavior' ? behaviorPhase : 'ready'
-        if (ph !== 'ready') return { id: s.id, status: 'na', summary: pendingText(ph), phase: 'pending' }
-        if (stage === 'behavior' && s.status === 'na' && BEHAVIOR_HINTS[s.id]) return { ...s, phase: 'waiting' }
-        return { ...s, phase: 'observed' }
-      })
+    return analysis.signals.map((s): DisplaySignal => {
+      const stage = STAGE_OF.get(s.id)
+      const ph = stage === 'browser' ? browserPhase : stage === 'behavior' ? behaviorPhase : 'ready'
+      if (ph !== 'ready') return { id: s.id, status: 'na', summary: pendingText(ph), phase: 'pending' }
+      if (stage === 'behavior' && s.status === 'na' && BEHAVIOR_HINTS[s.id]) return { ...s, phase: 'waiting' }
+      return { ...s, phase: 'observed' }
+    })
   }, [analysis, browserPhase, behaviorPhase])
 
   const risk = useMemo(() => computeRisk(display), [display])
@@ -256,19 +251,14 @@ function DemoPage() {
           {STAGES.map((st) => (
             <StageSection key={st.key} stage={st} byId={byId} phase={st.key === 'request' ? 'ready' : st.key === 'browser' ? browserPhase : behaviorPhase} />
           ))}
-          <BenchmarkOnly onStart={startTest} busy={startBusy} />
           <RawData page={page} beacon={beacon} fingerprint={fingerprint} />
         </div>
       </main>
 
       <footer ref={footerRef} id="footer" className="border-t border-ink-800 px-4 py-12 text-center">
-        <p className="font-display text-lg font-semibold">You reached the bottom. ✓</p>
-        <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-ink-400">
-          AI agents get the same checks, plus a small task to complete, on a private page. The benchmark records which ones each
-          agent + tool combination trips.
-        </p>
+        <p className="mx-auto max-w-xl text-ink-300">AI agents get these same checks on their own private page.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
-          <Link to="/" className="btn-primary">How the benchmark works</Link>
+          <Link to="/dashboard" className="btn-primary" data-cta="test-my-ai">Test my agent</Link>
         </div>
       </footer>
 
@@ -538,12 +528,12 @@ function Playground({
           const at = onSubmitted()
           setResult({
             ok: true,
-            text: `Submitted ${at != null ? `${(at / 1000).toFixed(1)} s` : ''} after the page loaded. Check "Typing rhythm", "Click lands off-center" and "Time to complete".`,
+            text: `Submitted ${at != null ? `${(at / 1000).toFixed(1)} s` : ''} after the page loaded. Check "Typing rhythm", "Click lands off-center" and "Acts at human speed".`,
           })
         }}
       >
         <label htmlFor="demo-input" className="text-sm text-ink-300">
-          The agents' task in miniature: type <span className="font-mono font-semibold tracking-widest text-signal" data-demo-code>{code}</span> and submit.
+          Try a form: type <span className="font-mono font-semibold tracking-widest text-signal" data-demo-code>{code}</span> and submit.
         </label>
         <div className="mt-2 flex gap-2">
           <input
@@ -624,42 +614,6 @@ function MouseTrail({ behavior }: { behavior: BehaviorData | null }) {
 
 // ---- Signal sections ----
 
-/** Signals the demo can't measure: they need the task on a run's private page. */
-function BenchmarkOnly({ onStart, busy }: { onStart: () => void; busy: boolean }) {
-  const sigs = SIGNALS.filter((s) => BENCHMARK_ONLY_SIGNALS.has(s.id))
-  if (!sigs.length) return null
-  return (
-    <section id="stage-benchmark" className="scroll-mt-20" data-stage="benchmark-only">
-      <div className="flex items-start gap-3">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-ink-600 font-mono text-sm text-ink-400">+</span>
-        <div className="min-w-0">
-          <p className="text-xs font-medium uppercase tracking-wider text-ink-500">Only in a real run</p>
-          <h2 className="font-display text-2xl font-semibold">The task</h2>
-          <p className="mt-1 max-w-3xl leading-relaxed text-ink-400">
-            A run gives your AI a small task on its own private page and records how far it got and how it submitted. This
-            page can't measure that: start a run to see these.
-          </p>
-        </div>
-      </div>
-      <div className="card mt-5 overflow-hidden">
-        <ul className="divide-y divide-ink-800">
-          {sigs.map((s) => (
-            <li key={s.id} id={signalAnchor(s.id)} data-signal={s.id} data-status="benchmark-only" className="scroll-mt-20 px-4 py-4 sm:px-5">
-              <SignalExplainer def={s} showCategory={false} />
-            </li>
-          ))}
-        </ul>
-        <div className="flex flex-wrap items-center gap-3 border-t border-ink-800 bg-ink-850 px-4 py-3 sm:px-5">
-          <button type="button" className="btn-primary" data-cta="benchmark-only-run" disabled={busy} onClick={onStart}>
-            {busy ? 'Starting…' : 'Test my agent'}
-          </button>
-          <span className="text-sm text-ink-400">Get a prompt for your AI and see every signal, including these.</span>
-        </div>
-      </div>
-    </section>
-  )
-}
-
 function StageSection({
   stage,
   byId,
@@ -685,7 +639,6 @@ function StageSection({
       </div>
       <div className="mt-5 space-y-4">
         {groups.map((g) => {
-          const sigs = g.signals.filter((s) => !BENCHMARK_ONLY_SIGNALS.has(s.id))
           return (
             <div key={g.category} className="card overflow-hidden">
               <div className="border-b border-ink-700 bg-ink-850 px-4 py-3 sm:px-5">
@@ -693,7 +646,7 @@ function StageSection({
                 <p className="text-xs text-ink-400">{g.blurb}</p>
               </div>
               <ul className="divide-y divide-ink-800">
-                {sigs.map((s) => (
+                {g.signals.map((s) => (
                   <LiveSignalRow key={s.id} id={s.id} result={byId.get(s.id)} />
                 ))}
               </ul>

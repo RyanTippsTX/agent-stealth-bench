@@ -59,7 +59,7 @@ ip_reputation_cache
   - `GET /api/submit/<token>?code=…` for fetch-only tools
 - **Writes from the test page** go only through the token-validated `SECURITY DEFINER` functions (`record_run_event`, `get_run_task`, `complete_run`), called by the server on its own connection. Abuse guard: tokens must match `^[0-9a-f]{36}$` before any DB call, bodies are capped at 200 KB, client event kinds are allow-listed, and the DB caps each run at 3000 events.
 - **Analysis** runs in app code (`src/lib/signals`), so new signals never need a migration.
-- **Signals** `src/routes/signals.tsx` (public, `noindex`). Explains every signal and runs the live ones on the visitor's own session: the loader returns the server's capture of the page request, the page runs the same fingerprint and behavior probes, and `analyzeLive()` (`src/lib/signals/live.ts`) feeds them through `analyzeRun()` as in-memory events. Nothing is written to the database. Signals only a real run can produce (`BENCHMARK_ONLY_SIGNALS`) get their own section with a nudge to start a run.
+- **Signals** `src/routes/signals.tsx` (public, `noindex`). Explains every signal and runs the live ones on the visitor's own session: the loader returns the server's capture of the page request, the page runs the same fingerprint and behavior probes, and `analyzeLive()` (`src/lib/signals/live.ts`) feeds them through `analyzeRun()` as in-memory events. Nothing is written to the database.
 - **"Did the agent really do it?"** On the run page, the human pastes the code the agent reported. It is compared with the run's `confirmation_code` and stored as a `human_report` event.
 
 ## Adding a signal

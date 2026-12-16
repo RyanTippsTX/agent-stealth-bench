@@ -9,7 +9,7 @@ import { buildContext } from './context'
 import { serverSignals } from './defs-server'
 import { jsSignals } from './defs-js'
 import { automationSignals, fingerprintSignals } from './defs-automation'
-import { behaviorSignals, taskSignals } from './defs-behavior'
+import { behaviorSignals } from './defs-behavior'
 import type { RunProgress } from '../run-progress'
 import { classifyObserved, type ObservedClient } from '../tiers'
 import { CATEGORY_META, type EvaluatedSignal, type SignalCategory, type SignalDef } from './types'
@@ -22,7 +22,6 @@ export const SIGNALS: SignalDef[] = [
   ...automationSignals,
   ...fingerprintSignals,
   ...behaviorSignals,
-  ...taskSignals,
 ]
 
 export const SIGNALS_BY_ID = Object.fromEntries(SIGNALS.map((s) => [s.id, s])) as Record<string, SignalDef>

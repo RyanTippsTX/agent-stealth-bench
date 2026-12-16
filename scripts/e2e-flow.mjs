@@ -1,9 +1,9 @@
 /**
  * End-to-end check of the run-first flow, driven through the real UI:
- * Test my agent from the home page creates a run and opens its modal (auto title, URL, prompt, copy),
+ * Test my agent from the home page goes to the dashboard, New run creates a run and opens its modal (auto title, URL, prompt, copy),
  * title + notes are saved from the modal, the dashboard matrix and the run page; a human opens the
- * run URL and completes the task; another browser can't see or edit those runs; /signals explains the
- * benchmark-only signals and starts a run from there.
+ * run URL and completes the task; another browser can't see or edit those runs; /signals shows every
+ * signal live.
  *
  *   DATABASE_URL=… node scripts/e2e-flow.mjs [baseUrl]
  *
@@ -169,17 +169,12 @@ await op.waitForTimeout(500)
 check('other browser: foreign run not in its matrix', (await op.locator(`[data-run-row="${run1}"]`).count()) === 0 && (await op.locator(`[data-run-row="${otherRun}"]`).count()) === 1)
 await other.close()
 
-// 9. /signals: explainer + live demo, benchmark-only signals labelled, nudge starts a real run
+// 9. /signals: explainer + live demo, every signal live (no task-only section)
 await page.goto(`${BASE}/signals`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-const bench = page.locator('[data-stage=benchmark-only]')
-check('/signals: benchmark-only section lists task_completed', (await bench.locator('[data-signal=task_completed]').count()) === 1)
-check('/signals: task_completed is not in the live sections', (await page.locator('[data-stage=behavior] [data-signal=task_completed]').count()) === 0)
+check('/signals: no task-only section', (await page.locator('[data-stage=benchmark-only]').count()) === 0)
+check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 43, String(await page.locator('[data-signal]').count()))
 check('/signals: live demo still scores this session', !!(await page.getAttribute('[data-risk-score]', 'data-risk-score')))
-await bench.locator('[data-cta=benchmark-only-run]').click()
-const run3 = await waitForModal()
-check('/signals nudge creates Run #3 and opens its modal', run3 && (await modal().locator('[data-run-modal-title]').textContent())?.trim() === 'Run #3')
-await page.keyboard.press('Escape')
 
 // 10. Removed pages
 const login = await fetch(`${BASE}/login`)
