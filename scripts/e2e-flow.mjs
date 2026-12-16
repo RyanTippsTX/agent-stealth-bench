@@ -63,8 +63,12 @@ check('home: "Explore the signals" links to /signals', (await page.getAttribute(
 check('home: no sign-in UI', (await page.locator('text=Sign in').count()) === 0)
 check('no cookie before the first run', (await userFromCookie(me)).cookie === null)
 
-// 2. Test my agent: the run exists before the modal shows
+// 2. Test my agent goes to the dashboard without creating anything; New run creates the run before the modal shows
 await page.click('[data-cta=test-my-ai]')
+await page.waitForURL(/\/dashboard/)
+await page.waitForSelector('[data-empty-runs]')
+check('home CTA lands on the empty dashboard without a cookie', (await userFromCookie(me)).cookie === null)
+await page.click('[data-new-run-button]')
 const run1 = await waitForModal()
 const { cookie, userId } = await userFromCookie(me)
 check('anonymous user cookie is httpOnly and long-lived', !!cookie && cookie.httpOnly && cookie.expires > Date.now() / 1000 + 300 * 86400)

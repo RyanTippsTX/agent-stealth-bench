@@ -1,6 +1,5 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { SiteHeader } from '~/components/SiteHeader'
-import { useNewRun } from '~/hooks/useNewRun'
 import { SIGNALS, SIGNALS_BY_CATEGORY } from '~/lib/signals'
 import { STATUS_STYLE, StatusGlyph } from '~/components/Status'
 import type { SignalStatus } from '~/lib/signals'
@@ -19,7 +18,6 @@ const DEMO: { name: string; cells: SignalStatus[]; score: number }[] = [
 const DEMO_COLS = ['Bot UA', 'Headers', 'IP rep.', 'Runs JS', 'webdriver', 'Headless', 'GPU', 'Timezone', 'Mouse', 'Typing', 'isTrusted', 'Scroll']
 
 function Landing() {
-  const { start, busy, error } = useNewRun()
   return (
     <div className="min-h-screen">
       <SiteHeader />
@@ -38,13 +36,12 @@ function Landing() {
               private page that measures everything a bot-detection system would. Then it shows you, signal by signal, <em>how</em> the site knew.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <button className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai" disabled={!!busy} onClick={start}>
-                {busy ? 'Starting…' : 'Test my agent'}
-              </button>
+              <Link to="/dashboard" className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai">
+                Test my agent
+              </Link>
               {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
               <a href="/signals" className="btn-ghost px-5 py-3 text-base" data-cta="explore-signals">Explore the signals</a>
             </div>
-            {error && <p className="mt-2 text-sm text-fail" role="alert">{error}</p>}
           </div>
           <DemoMatrix />
         </div>
@@ -54,7 +51,7 @@ function Landing() {
         <h2 className="font-display text-3xl font-semibold tracking-tight">How it works</h2>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
-            ['01', 'Copy one prompt', 'Click Test my agent and paste the prompt into ChatGPT, Claude, Gemini or any other AI. No account, no setup.'],
+            ['01', 'Copy one prompt', 'Start a run and paste its prompt into ChatGPT, Claude, Gemini or any other AI. No account, no setup.'],
             ['02', 'Your AI does a small task', 'It visits a private page, reads a code, types it in and submits. The page measures everything a bot-detection system would.'],
             ['03', 'See how the site knew', 'Every run lands in one matrix, signal by signal. Open the same link yourself to compare with a human visit.'],
           ].map(([n, t, d]) => (
