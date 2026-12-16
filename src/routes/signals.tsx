@@ -107,6 +107,8 @@ function DemoPage() {
   const inputRef = useRef<HTMLInputElement>(null)
   const footerRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLElement>(null)
+  const sideRef = useRef<HTMLDivElement>(null)
+  const sideMore = useHasMoreBelow(sideRef)
   const [panelInView, setPanelInView] = useState(true)
 
   // JS ran: send the beacon, probe the environment and watch which subresources loaded.
@@ -229,7 +231,7 @@ function DemoPage() {
               It reaches up to the top of the window (-mt/pt keep the cards where they'd be), so it's pinned from
               the first pixel; cards scrolled up slide behind the header. At the end of the page the column's
               grid cell ends and the whole column slides up with the page (plain sticky, no JS). */}
-          <div className="space-y-4 lg:sticky lg:top-0 lg:-mt-28 lg:max-h-dvh lg:overflow-y-auto lg:pb-4 lg:pt-28 lg:[scrollbar-width:thin]">
+          <div ref={sideRef} data-more={sideMore || undefined} className="space-y-4 lg:sticky lg:top-0 lg:-mt-28 lg:max-h-dvh lg:overflow-y-auto lg:data-more:[mask-image:linear-gradient(to_bottom,black_calc(100%-4rem),transparent)] lg:pb-4 lg:pt-28 lg:[scrollbar-width:thin]">
             <RiskPanel risk={risk} counts={counts} pending={pending} browserPhase={browserPhase} interactions={interactions} panelRef={panelRef} />
             <Playground
               code={code}
@@ -266,6 +268,26 @@ function DemoPage() {
       <MobileRiskBar risk={risk} counts={counts} pending={pending} hidden={panelInView} />
     </div>
   )
+}
+
+/** True while a scroll container has content below its visible area (drives the side column's bottom fade). */
+function useHasMoreBelow(ref: React.RefObject<HTMLElement | null>) {
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2)
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    for (const child of el.children) ro.observe(child)
+    return () => {
+      el.removeEventListener('scroll', update)
+      ro.disconnect()
+    }
+  }, [ref])
+  return more
 }
 
 function LiveDot() {
