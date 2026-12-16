@@ -41,8 +41,6 @@ export const Route = createFileRoute('/signals')({
   component: DemoPage,
 })
 
-const VISIBLE_SIGNALS = SIGNALS.filter((s) => !BENCHMARK_ONLY_SIGNALS.has(s.id))
-
 type StageKey = 'request' | 'browser' | 'behavior'
 const STAGES: { key: StageKey; step: string; title: string; when: string; blurb: string; categories: SignalCategory[] }[] = [
   {
@@ -66,7 +64,7 @@ const STAGES: { key: StageKey; step: string; title: string; when: string; blurb:
   {
     key: 'behavior',
     step: '3',
-    title: 'You',
+    title: 'Your behavior',
     when: 'Live, while you use this page',
     blurb:
       'Now the page is watching how you use it: mouse paths, clicks, typing rhythm, scrolling, focus. A human hand is messy; automation is too perfect, too fast, or not there at all. Move around and watch these change.',
@@ -220,25 +218,6 @@ function DemoPage() {
           <h1 className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
             How websites tell <span className="text-signal">bots</span> from people
           </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-ink-300">
-            Websites grade every visitor across three layers: the request, the browser, and how the page is used. Below is every signal the
-            benchmark measures, explained, and running live on your own session so you can watch it work.
-          </p>
-          <p className="mt-3 max-w-2xl leading-relaxed text-ink-400">
-            {VISIBLE_SIGNALS.length} of the {SIGNALS.length} checks are running on <strong className="text-ink-100">you</strong> right now.
-            Move your mouse, scroll, and type in the playground to watch the results change, and open any row to see what it checks and how
-            bots get caught by it.
-          </p>
-          <p className="mt-3 max-w-2xl leading-relaxed text-ink-400">
-            Open this page in <code className="rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[0.9em] text-ink-200">curl</code>,
-            Playwright, or an agent to watch the score jump.
-          </p>
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button type="button" className="btn-primary" data-cta="test-my-ai" disabled={startBusy} onClick={startTest}>
-              {startBusy ? 'Starting…' : 'Test my agent'}
-            </button>
-            <span className="text-sm text-ink-400">This page only demonstrates the signals. A real run sends your AI to its own private page.</span>
-          </div>
           {clientNav && (
             <div className="mt-5 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-ink-200" role="status">
               You opened this page from inside the app, so the request the server saw was a data fetch, not a page load.{' '}
