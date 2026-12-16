@@ -107,6 +107,8 @@ function DemoPage() {
   const inputRef = useRef<HTMLInputElement>(null)
   const footerRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLElement>(null)
+  const sideRef = useRef<HTMLDivElement>(null)
+  useShrinkAtPageEnd(sideRef)
   const [panelInView, setPanelInView] = useState(true)
 
   // JS ran: send the beacon, probe the environment and watch which subresources loaded.
@@ -225,9 +227,10 @@ function DemoPage() {
         </section>
 
         <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1" aria-label="Live results">
-          {/* full height, never cut off. On desktop windows tall enough for the whole column it stays pinned
-              under the header; on shorter ones it scrolls with the page like everything else. */}
-          <div className="space-y-4 lg:[@media(min-height:72rem)]:sticky lg:[@media(min-height:72rem)]:top-20">
+          {/* desktop: a window-height column pinned to the top that scrolls on its own when the cards don't fit.
+              It starts under the translucent header (-mt/pt keep the cards where they'd be), so cards scrolled
+              up slide behind the header instead of being cut off. */}
+          <div ref={sideRef} className="space-y-4 lg:sticky lg:top-0 lg:-mt-20 lg:max-h-[var(--side-h,100dvh)] lg:overflow-y-auto lg:pb-4 lg:pt-20 lg:[scrollbar-width:thin]">
             <RiskPanel risk={risk} counts={counts} pending={pending} browserPhase={browserPhase} interactions={interactions} panelRef={panelRef} />
             <Playground
               code={code}
@@ -264,6 +267,27 @@ function DemoPage() {
       <MobileRiskBar risk={risk} counts={counts} pending={pending} hidden={panelInView} />
     </div>
   )
+}
+
+/**
+ * The desktop side column is sticky and window-height. Near the end of the page its grid cell ends, and
+ * a sticky element would get pushed up, hiding its own top. Instead, shrink it so its bottom stays at the
+ * end of the cell: it never moves, and its own scroll always reaches its real top and bottom.
+ */
+function useShrinkAtPageEnd(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current
+    const cell = el?.parentElement
+    if (!el || !cell) return
+    const update = () => el.style.setProperty('--side-h', `${Math.max(0, Math.min(window.innerHeight, cell.getBoundingClientRect().bottom))}px`)
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [ref])
 }
 
 function LiveDot() {
