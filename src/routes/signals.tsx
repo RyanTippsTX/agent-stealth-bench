@@ -107,6 +107,8 @@ function DemoPage() {
   const inputRef = useRef<HTMLInputElement>(null)
   const footerRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLElement>(null)
+  const sideRef = useRef<HTMLDivElement>(null)
+  useSideColumnSync(sideRef)
   const [panelInView, setPanelInView] = useState(true)
 
   // JS ran: send the beacon, probe the environment and watch which subresources loaded.
@@ -225,10 +227,11 @@ function DemoPage() {
         </section>
 
         <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1" aria-label="Live results">
-          {/* sticky on desktop: the score always stays in view, the playground scrolls inside when the window is short */}
-          <div className="space-y-4 lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100dvh-6rem)] lg:flex-col lg:gap-4 lg:space-y-0">
+          {/* desktop: a full-window-height column pinned to the top and scrollable on its own, so the score
+              stays in view while the page scrolls through the signals. It starts under the (translucent)
+              header: -mt/pt keep the cards where they were, and scrolled cards slide up behind the header. */}
+          <div ref={sideRef} className="space-y-4 lg:sticky lg:top-0 lg:-mt-20 lg:max-h-dvh lg:overflow-y-auto lg:pb-4 lg:pt-20 lg:[scrollbar-width:thin]">
             <RiskPanel risk={risk} counts={counts} pending={pending} browserPhase={browserPhase} interactions={interactions} panelRef={panelRef} />
-            <div className="rounded-2xl lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:[scrollbar-width:thin]">
             <Playground
               code={code}
               behavior={behavior}
@@ -243,7 +246,6 @@ function DemoPage() {
                 return snap.submitAt
               }}
             />
-            </div>
           </div>
         </aside>
 
@@ -265,6 +267,55 @@ function DemoPage() {
       <MobileRiskBar risk={risk} counts={counts} pending={pending} hidden={panelInView} />
     </div>
   )
+}
+
+/** How far from the top of the page the side column starts rolling back to its own top. */
+const TOP_ZONE_PX = 400
+
+/**
+ * The desktop side column is sticky and scrolls on its own. Two page-edge assists keep it in step:
+ * - Page end: the footer pushes the column up; while it's pushed, scroll it so it reaches its own
+ *   bottom exactly when the page does (and back as the page goes back up).
+ * - Page top: scrolling up into the top of the page rolls the column back to its own top (the score)
+ *   by the time the page reaches its top, and forward again if the page scrolls back down.
+ */
+function useSideColumnSync(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let endBase: number | null = null // column position when the footer push began
+    let top: { from: number; atY: number } | null = null // column position + page Y on entering the top zone
+    let lastY = window.scrollY
+    const onScroll = () => {
+      const y = window.scrollY
+      const goingUp = y < lastY
+      lastY = y
+      if (getComputedStyle(el).position !== 'sticky') return
+
+      const pushed = Math.max(0, -el.getBoundingClientRect().top)
+      if (pushed > 0) {
+        endBase ??= el.scrollTop
+        const remainingPage = document.documentElement.scrollHeight - window.innerHeight - y
+        const maxInner = el.scrollHeight - el.clientHeight
+        el.scrollTop = endBase + (maxInner - endBase) * Math.min(1, pushed / (pushed + Math.max(0, remainingPage)))
+        return
+      }
+      if (endBase !== null) {
+        el.scrollTop = endBase
+        endBase = null
+      }
+
+      if (top && y >= top.atY) top = null
+      if (!top && goingUp && y < TOP_ZONE_PX && el.scrollTop > 0) top = { from: el.scrollTop, atY: y + 1 }
+      if (top) el.scrollTop = top.from * Math.min(1, y / top.atY)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [ref])
 }
 
 function LiveDot() {
