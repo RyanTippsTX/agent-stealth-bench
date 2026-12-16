@@ -182,7 +182,7 @@ function RunDetail() {
 function RunEditor({ run }: { run: { id: string; number: number; title: string; notes: string | null } }) {
   const f = useRunFields(run)
   return (
-    <section className="card p-5 sm:p-6" data-run-editor>
+    <section id="edit" className="card scroll-mt-20 p-5 sm:p-6" data-run-editor>
       <h2 className="font-display font-semibold">Title &amp; notes</h2>
       <form
         className="mt-3"

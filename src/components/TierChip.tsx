@@ -1,7 +1,6 @@
 import { TIER_META, type ToolTier } from '~/lib/tiers'
 
 const COLOR: Record<ToolTier, string> = {
-  human: 'border-pass/40 text-pass',
   own_browser: 'border-pass/40 text-pass',
   automated_browser: 'border-warn/40 text-warn',
   cloud_browser: 'border-warn/40 text-warn',

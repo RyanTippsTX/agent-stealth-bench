@@ -52,21 +52,28 @@ export const getDashboard = createServerFn({ method: 'GET' }).handler(async () =
  * Creates a run right away: auto title "Run #N", its URL and the prompt that contains it.
  * A visitor without a user gets one here (a secret in an httpOnly cookie).
  */
-export const createRun = createServerFn({ method: 'POST' }).handler(async (): Promise<{ runId: string }> => {
-  const userId = await ensureUserId()
-  const token = randomBytes(18).toString('hex')
-  const prompt = buildPrompt(runUrl(getRequestOrigin(), token))
-  const run = await getSql().begin(async (tx) => {
-    const [u] = await tx`update public.users set runs_created = runs_created + 1 where id = ${userId} returning runs_created`
-    const n = u.runs_created as number
-    const [r] = await tx`
-      insert into public.runs (user_id, number, title, token, prompt, prompt_template)
-      values (${userId}, ${n}, ${defaultRunTitle(n)}, ${token}, ${prompt}, ${PROMPT_TEMPLATE})
-      returning id`
-    return r
+/** Creates a run (nothing starts until its link is visited). A blank title gets the auto title "Run #N". */
+export const createRun = createServerFn({ method: 'POST' })
+  .validator((d: { title?: string | null } | undefined) => {
+    const t = String(d?.title ?? '').trim()
+    if (t.length > TITLE_MAX) throw new Error(`Title is limited to ${TITLE_MAX} characters`)
+    return { title: t || null }
   })
-  return { runId: run.id as string }
-})
+  .handler(async ({ data }): Promise<{ runId: string }> => {
+    const userId = await ensureUserId()
+    const token = randomBytes(18).toString('hex')
+    const prompt = buildPrompt(runUrl(getRequestOrigin(), token))
+    const run = await getSql().begin(async (tx) => {
+      const [u] = await tx`update public.users set runs_created = runs_created + 1 where id = ${userId} returning runs_created`
+      const n = u.runs_created as number
+      const [r] = await tx`
+        insert into public.runs (user_id, number, title, token, prompt, prompt_template)
+        values (${userId}, ${n}, ${data.title ?? defaultRunTitle(n)}, ${token}, ${prompt}, ${PROMPT_TEMPLATE})
+        returning id`
+      return r
+    })
+    return { runId: run.id as string }
+  })
 
 /** Edit a run's title and notes. An empty title goes back to the auto title; empty notes are cleared. */
 export const updateRun = createServerFn({ method: 'POST' })
