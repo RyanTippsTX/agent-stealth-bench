@@ -70,7 +70,7 @@ function Dashboard() {
               Start one to get a prompt for your AI and a private page to send it to. Your runs are saved in this browser.
             </p>
             <button className="btn-primary mt-5" disabled={busy} onClick={start}>
-              {busy ? 'Starting…' : 'Test my AI'}
+              {busy ? 'Starting…' : 'Test my agent'}
             </button>
           </section>
         ) : (

@@ -1,6 +1,6 @@
 /**
  * End-to-end check of the run-first flow, driven through the real UI:
- * Test my AI from the home page creates a run and opens its modal (auto title, URL, prompt, copy),
+ * Test my agent from the home page creates a run and opens its modal (auto title, URL, prompt, copy),
  * title + notes are saved from the modal, the dashboard matrix and the run page; a human opens the
  * run URL and completes the task; another browser can't see or edit those runs; /signals explains the
  * benchmark-only signals and starts a run from there.
@@ -63,7 +63,7 @@ check('home: "Explore the signals" links to /signals', (await page.getAttribute(
 check('home: no sign-in UI', (await page.locator('text=Sign in').count()) === 0)
 check('no cookie before the first run', (await userFromCookie(me)).cookie === null)
 
-// 2. Test my AI: the run exists before the modal shows
+// 2. Test my agent: the run exists before the modal shows
 await page.click('[data-cta=test-my-ai]')
 const run1 = await waitForModal()
 const { cookie, userId } = await userFromCookie(me)

@@ -235,7 +235,7 @@ function DemoPage() {
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button type="button" className="btn-primary" data-cta="test-my-ai" disabled={startBusy} onClick={startTest}>
-              {startBusy ? 'Starting…' : 'Test my AI'}
+              {startBusy ? 'Starting…' : 'Test my agent'}
             </button>
             <span className="text-sm text-ink-400">This page only demonstrates the signals. A real run sends your AI to its own private page.</span>
           </div>
@@ -672,7 +672,7 @@ function BenchmarkOnly({ onStart, busy }: { onStart: () => void; busy: boolean }
         </ul>
         <div className="flex flex-wrap items-center gap-3 border-t border-ink-800 bg-ink-850 px-4 py-3 sm:px-5">
           <button type="button" className="btn-primary" data-cta="benchmark-only-run" disabled={busy} onClick={onStart}>
-            {busy ? 'Starting…' : 'Test my AI'}
+            {busy ? 'Starting…' : 'Test my agent'}
           </button>
           <span className="text-sm text-ink-400">Get a prompt for your AI and see every signal, including these.</span>
         </div>

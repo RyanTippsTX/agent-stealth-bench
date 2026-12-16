@@ -2,7 +2,7 @@
 
 **Which AI agent + browser tool combos get detected as bots, and how can a site tell?**
 
-Click **Test my AI**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a tiny task: read a code, type it in, submit. Meanwhile the page records the same signals a bot-detection system would use.
+Click **Test my agent**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a tiny task: read a code, type it in, submit. Meanwhile the page records the same signals a bot-detection system would use.
 
 **Your runs** is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and a bot risk score. **Signals** (`/signals`) explains every signal and runs the live ones on your own session.
 
