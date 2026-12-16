@@ -88,7 +88,7 @@ export function RunModal({ run, origin, isNew, onClose }: { run: DashboardRun; o
           </section>
 
           <section className="border-t border-ink-800 pt-5">
-            <p className="mb-3 text-sm text-ink-400">Optional. You can fill these in now or later from Your runs.</p>
+            <p className="mb-3 text-sm text-ink-400">Optional. You can fill these in now or later from Results.</p>
             <RunFields f={f} idPrefix="modal" />
           </section>
         </div>

@@ -172,7 +172,7 @@ function RunPage() {
           </p>
           <p>
             Nothing here is malicious and no personal data is requested. The person who created this run will see the
-            results on their dashboard.
+            results.
           </p>
           <div className="h-[70vh]" aria-hidden />
           <p>Almost there — keep scrolling to the footer.</p>

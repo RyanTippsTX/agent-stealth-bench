@@ -14,7 +14,7 @@ interface DashboardSearch {
   new?: boolean
 }
 
-export const Route = createFileRoute('/_app/dashboard')({
+export const Route = createFileRoute('/_app/results')({
   validateSearch: (s: Record<string, unknown>): DashboardSearch => {
     const out: DashboardSearch = {}
     if (typeof s.run === 'string' && /^[0-9a-f-]{36}$/i.test(s.run)) out.run = s.run
@@ -22,7 +22,7 @@ export const Route = createFileRoute('/_app/dashboard')({
     return out
   },
   loader: () => getDashboard(),
-  head: () => ({ meta: [{ title: 'Your runs — Agent Stealth Bench' }] }),
+  head: () => ({ meta: [{ title: 'Your results — Agent Stealth Bench' }] }),
   component: Dashboard,
 })
 
@@ -30,7 +30,7 @@ function Dashboard() {
   const data = Route.useLoaderData()
   const search = Route.useSearch()
   const router = useRouter()
-  const navigate = useNavigate({ from: '/dashboard' })
+  const navigate = useNavigate({ from: '/results' })
   const { start, busy, error } = useNewRun()
   const empty = data.runs.length === 0
   const openRun = search.run ? data.runs.find((r) => r.id === search.run) : undefined
@@ -51,7 +51,7 @@ function Dashboard() {
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="font-display text-3xl font-semibold tracking-tight">Your runs</h1>
+            <h1 className="font-display text-3xl font-semibold tracking-tight">Your results</h1>
           </div>
           <div className="flex items-center gap-3">
             {inFlight && <span className="text-xs text-ink-400 inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-signal animate-pulse" />Updating while runs are in progress</span>}

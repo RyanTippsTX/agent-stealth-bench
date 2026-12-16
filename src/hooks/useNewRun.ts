@@ -22,7 +22,7 @@ export function useNewRun() {
     setError(null)
     try {
       const { runId } = await create()
-      await navigate({ to: '/dashboard', search: { run: runId, new: true } })
+      await navigate({ to: '/results', search: { run: runId, new: true } })
       // already on the dashboard, a search change alone doesn't reload its runs
       await router.invalidate()
     } catch (e) {

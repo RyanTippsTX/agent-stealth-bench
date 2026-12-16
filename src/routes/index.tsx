@@ -36,7 +36,7 @@ function Landing() {
               private page that measures everything a bot-detection system would. Then it shows you, signal by signal, <em>how</em> the site knew.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link to="/dashboard" className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai">
+              <Link to="/results" className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai">
                 Test my agent
               </Link>
               {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}

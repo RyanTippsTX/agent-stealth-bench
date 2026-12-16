@@ -12,7 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as SignalsRouteImport } from './routes/signals'
-import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
+import { Route as AppResultsRouteImport } from './routes/_app/results'
 import { Route as RTokenRouteImport } from './routes/r.$token'
 import { Route as AppRunsRunIdRouteImport } from './routes/_app/runs.$runId'
 import { Route as ApiCompleteTokenRouteImport } from './routes/api/complete.$token'
@@ -35,9 +35,9 @@ const SignalsRoute = SignalsRouteImport.update({
   path: '/signals',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppDashboardRoute = AppDashboardRouteImport.update({
-  id: '/dashboard',
-  path: '/dashboard',
+const AppResultsRoute = AppResultsRouteImport.update({
+  id: '/results',
+  path: '/results',
   getParentRoute: () => AppRoute,
 } as any)
 const RTokenRoute = RTokenRouteImport.update({
@@ -79,7 +79,7 @@ const ApiPxTokenFileRoute = ApiPxTokenFileRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/signals': typeof SignalsRoute
-  '/dashboard': typeof AppDashboardRoute
+  '/results': typeof AppResultsRoute
   '/r/$token': typeof RTokenRoute
   '/runs/$runId': typeof AppRunsRunIdRoute
   '/api/complete/$token': typeof ApiCompleteTokenRoute
@@ -91,7 +91,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/signals': typeof SignalsRoute
-  '/dashboard': typeof AppDashboardRoute
+  '/results': typeof AppResultsRoute
   '/r/$token': typeof RTokenRoute
   '/runs/$runId': typeof AppRunsRunIdRoute
   '/api/complete/$token': typeof ApiCompleteTokenRoute
@@ -105,7 +105,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/signals': typeof SignalsRoute
-  '/_app/dashboard': typeof AppDashboardRoute
+  '/_app/results': typeof AppResultsRoute
   '/r/$token': typeof RTokenRoute
   '/_app/runs/$runId': typeof AppRunsRunIdRoute
   '/api/complete/$token': typeof ApiCompleteTokenRoute
@@ -119,7 +119,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/signals'
-    | '/dashboard'
+    | '/results'
     | '/r/$token'
     | '/runs/$runId'
     | '/api/complete/$token'
@@ -131,7 +131,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/signals'
-    | '/dashboard'
+    | '/results'
     | '/r/$token'
     | '/runs/$runId'
     | '/api/complete/$token'
@@ -144,7 +144,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_app'
     | '/signals'
-    | '/_app/dashboard'
+    | '/_app/results'
     | '/r/$token'
     | '/_app/runs/$runId'
     | '/api/complete/$token'
@@ -189,11 +189,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignalsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/dashboard': {
-      id: '/_app/dashboard'
-      path: '/dashboard'
-      fullPath: '/dashboard'
-      preLoaderRoute: typeof AppDashboardRouteImport
+    '/_app/results': {
+      id: '/_app/results'
+      path: '/results'
+      fullPath: '/results'
+      preLoaderRoute: typeof AppResultsRouteImport
       parentRoute: typeof AppRoute
     }
     '/r/$token': {
@@ -249,12 +249,12 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
-  AppDashboardRoute: typeof AppDashboardRoute
+  AppResultsRoute: typeof AppResultsRoute
   AppRunsRunIdRoute: typeof AppRunsRunIdRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppDashboardRoute: AppDashboardRoute,
+  AppResultsRoute: AppResultsRoute,
   AppRunsRunIdRoute: AppRunsRunIdRoute,
 }
 

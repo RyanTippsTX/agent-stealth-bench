@@ -258,7 +258,7 @@ function DemoPage() {
       <footer ref={footerRef} id="footer" className="border-t border-ink-800 px-4 py-12 text-center">
         <p className="mx-auto max-w-xl text-ink-300">AI agents get these same checks on their own private page.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
-          <Link to="/dashboard" className="btn-primary" data-cta="test-my-ai">Test my agent</Link>
+          <Link to="/results" className="btn-primary" data-cta="test-my-ai">Test my agent</Link>
         </div>
       </footer>
 
