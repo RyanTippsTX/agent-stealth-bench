@@ -52,7 +52,6 @@ function Dashboard() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight">Your runs</h1>
-            <p className="mt-1 text-ink-400 max-w-2xl">Each run is one visit to its own private page, scored signal by signal.</p>
           </div>
           <div className="flex items-center gap-3">
             {inFlight && <span className="text-xs text-ink-400 inline-flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-signal animate-pulse" />Updating while runs are in progress</span>}
@@ -67,7 +66,7 @@ function Dashboard() {
           <section className="card p-8 text-center" data-empty-runs>
             <h2 className="font-display text-xl font-semibold">No runs yet</h2>
             <p className="mx-auto mt-2 max-w-md text-sm text-ink-400">
-              Create one to generate a prompt for your agent that sends it to a private benchmark page. Your runs are saved in this browser.
+              Each run generates a custom prompt for your agent with instructions on how to complete the benchmark.
             </p>
             <button className="btn-primary mt-5" disabled={busy} onClick={start}>
               {busy ? 'Creating…' : 'Create a run'}
@@ -80,7 +79,6 @@ function Dashboard() {
               <Legend />
             </div>
             <Matrix runs={data.runs} onEdit={(r) => navigate({ search: { run: r.id } })} />
-            <p className="text-xs text-ink-500">Your runs are saved in this browser.</p>
           </section>
         )}
       </main>
