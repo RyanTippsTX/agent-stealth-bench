@@ -4,7 +4,7 @@ import { SiteHeader } from '~/components/SiteHeader'
 import { SignalExplainer, WeightTag, signalAnchor } from '~/components/SignalExplainer'
 import { EvidenceBox } from '~/components/Evidence'
 import { onSummaryClick } from '~/lib/expand'
-import { STATUS_STYLE, StatusGlyph, StatusPill } from '~/components/Status'
+import { STATUS_STYLE, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
 import { demoBeacon, loadDemoPage } from '~/server/demo.functions'
@@ -220,7 +220,6 @@ function DemoPage() {
           <h1 ref={titleRef} className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
             How websites tell <span className="text-signal">bots</span> from people
           </h1>
-          <VerdictKey />
           {clientNav && (
             <div className="mt-5 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-ink-200" role="status">
               You opened this page from inside the app, so the request the server saw was a data fetch, not a page load.{' '}
@@ -676,33 +675,6 @@ function MouseTrail({ behavior }: { behavior: BehaviorData | null }) {
 }
 
 // ---- Signal sections ----
-
-/** What the verdicts mean, said once here rather than under every signal. */
-const VERDICTS = [
-  { k: 'pass', text: 'looks like a person' },
-  { k: 'warn', text: 'suspicious' },
-  { k: 'fail', text: 'a site would likely flag it' },
-  { k: 'info', text: 'recorded, not scored' },
-] as const
-
-function VerdictKey() {
-  return (
-    <div className="mt-5 text-sm text-ink-400" data-verdict-key>
-      <p>Every check below ends in one of these verdicts. Warns and fails add risk points, more for the signals that count most.</p>
-      <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5">
-        {VERDICTS.map(({ k, text }) => (
-          <li key={k} className="flex items-center gap-1.5">
-            <span className={`grid h-4 w-4 place-items-center rounded text-[9px] font-bold ${STATUS_STYLE[k].bg} ${STATUS_STYLE[k].text}`} aria-hidden>
-              <StatusGlyph status={k} />
-            </span>
-            <span className={`font-medium ${STATUS_STYLE[k].text}`}>{STATUS_STYLE[k].label}</span>
-            <span>{text}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
 
 function StageSection({
   stage,
