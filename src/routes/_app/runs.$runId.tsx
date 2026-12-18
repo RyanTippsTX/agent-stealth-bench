@@ -11,7 +11,6 @@ import { DeleteRunButton } from '~/components/DeleteRunButton'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { timeAgo } from '~/lib/time'
-import { runUrl } from '~/lib/prompt'
 import { COMPLETION_PATH_LABEL, STALE_AFTER_MS, isLive } from '~/lib/run-progress'
 
 export const Route = createFileRoute('/_app/runs/$runId')({
@@ -21,11 +20,10 @@ export const Route = createFileRoute('/_app/runs/$runId')({
 })
 
 function RunDetail() {
-  const { run, events, analysis, origin } = Route.useLoaderData()
+  const { run, events, analysis } = Route.useLoaderData()
   const router = useRouter()
   const byId = new Map(analysis.signals.map((s) => [s.id, s]))
   const page = (events.find((e) => e.kind === 'server_request')?.data ?? null) as ServerRequestData | null
-  const url = runUrl(origin, run.token)
 
   const progress = analysis.progress
   const live = isLive(progress.state, run.created_at)
@@ -43,16 +41,13 @@ function RunDetail() {
         <div>
           <Link to="/dashboard" className="text-sm text-ink-400 hover:text-ink-100">← Dashboard</Link>
           <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight" data-run-title>{run.title}</h1>
-          <p className="mt-1 text-sm text-ink-400">
-            <a href={url} target="_blank" rel="noopener" className="font-mono break-all text-signal hover:underline" data-run-url>{url}</a>
-          </p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <RunEditor key={run.id} run={run} />
           <section className="card p-5 sm:p-6">
             <h2 className="font-display font-semibold">Prompt</h2>
-            <p className="mt-1 mb-3 text-sm text-ink-400">Copy it into your AI agent. Testing yourself? Read it, then open the link above.</p>
+            <p className="mt-1 mb-3 text-sm text-ink-400">Copy it into your AI agent. Testing yourself? Read it and follow it yourself.</p>
             <PromptBox prompt={run.prompt} primary={waiting} />
             {waiting && <div className="mt-3"><VisitStatus state={progress.state} live={live} /></div>}
           </section>

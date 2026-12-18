@@ -52,6 +52,8 @@ export function analyzeLive(obs: LiveObservation, startedAt: number, now = Date.
     created_at: new Date(startedAt).toISOString(),
     started_at: new Date(startedAt).toISOString(),
     completed_at: null,
+    pinned_at: null,
+    archived_at: null,
   }
   return analyzeRun(run, liveEvents(obs, now), now)
 }

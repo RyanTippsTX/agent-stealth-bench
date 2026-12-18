@@ -1,14 +1,19 @@
-import { createFileRoute, useRouter } from '@tanstack/react-router'
+import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useRef, useState } from 'react'
-import { getDashboard, type DashboardRun } from '~/server/data.functions'
+import { getDashboard, setRunPlacement, type DashboardRun } from '~/server/data.functions'
+import { useDeleteRun } from '~/components/DeleteRunButton'
+import { RowMenu } from '~/components/RowMenu'
+import { runTime } from '~/lib/time'
 import { SiteHeader } from '~/components/SiteHeader'
 import { Matrix } from '~/components/Matrix'
 import { copyText } from '~/components/PromptCard'
 import { RunStatusBadge } from '~/components/Status'
 import { useNewRun } from '~/hooks/useNewRun'
-import { isLive } from '~/lib/run-progress'
+import { RUN_STATE_LABEL, isLive } from '~/lib/run-progress'
 import { SIGNALS } from '~/lib/signals'
 import { TITLE_MAX } from '~/lib/types'
+import { TIER_META } from '~/lib/tiers'
 
 export const Route = createFileRoute('/_app/dashboard')({
   loader: () => getDashboard(),
@@ -32,8 +37,12 @@ function Dashboard() {
     return id
   }
 
+  const active = data.runs.filter((r) => !r.archived_at)
+  // newest first, so the oldest is at the bottom
+  const archived = data.runs.filter((r) => r.archived_at)
+
   // Live updates while any run is in flight (or was just created and is waiting for its first visit).
-  const inFlight = data.runs.some((r) => isLive(r.analysis.progress.state, r.created_at))
+  const inFlight = active.some((r) => isLive(r.analysis.progress.state, r.created_at))
   useEffect(() => {
     if (!inFlight) return
     const id = setInterval(() => {
@@ -61,8 +70,8 @@ function Dashboard() {
               </span>
             )}
           </div>
-          {data.runs.length ? (
-            <Matrix runs={data.runs} fresh={fresh} onAdd={addRun} adding={busy} />
+          {active.length ? (
+            <Matrix runs={active} fresh={fresh} onAdd={addRun} />
           ) : (
             <div className="rounded-2xl border border-dashed border-ink-600 px-6 py-12 text-center" data-empty-runs>
               <p className="font-medium text-ink-200">No runs yet</p>
@@ -72,6 +81,8 @@ function Dashboard() {
             </div>
           )}
         </section>
+
+        {archived.length > 0 && <Archive runs={archived} />}
       </main>
     </div>
   )
@@ -217,5 +228,112 @@ function Step({ n, title, active, done, children }: { n: number; title: string; 
       </div>
       {children}
     </li>
+  )
+}
+
+/**
+ * Archived runs, kept out of the way: a quiet, centered "Archived runs" toggle under the matrix that opens a
+ * plain table (no card, small dim text), as wide as its content and centered under the matrix.
+ * Newest first; each row's ⋯ menu has Unarchive and Delete.
+ */
+const ARCHIVE_PAGE = 20
+
+function Archive({ runs }: { runs: DashboardRun[] }) {
+  const [open, setOpen] = useState(false)
+  // 20 at a time; "Load more" adds the next 20
+  const [shown, setShown] = useState(ARCHIVE_PAGE)
+  const th = 'py-2 pr-8 text-left text-[11px] font-medium uppercase tracking-wider whitespace-nowrap text-ink-500'
+  return (
+    <section className="-mt-2 flex flex-col items-center" data-archive>
+      <button
+        type="button"
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded text-sm text-ink-400 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-signal"
+        aria-expanded={open}
+        aria-controls="archived-runs"
+        onClick={() => setOpen((o) => !o)}
+        data-archive-toggle
+      >
+        <svg viewBox="0 0 16 16" className={`h-3 w-3 transition-transform ${open ? 'rotate-90' : ''}`} fill="currentColor" aria-hidden>
+          <path d="M6 3.5 10.5 8 6 12.5z" />
+        </svg>
+        Archived runs
+      </button>
+      {open && (
+        <table id="archived-runs" className="mt-3 text-sm">
+          <thead className="border-b border-ink-800/70">
+            <tr>
+              <th className={`${th} pl-1`}>Run</th>
+              <th className={`${th} hidden sm:table-cell`}>Status</th>
+              <th className={th}>Created</th>
+              <th className={`${th} hidden md:table-cell`}>Detected as</th>
+              <th className={`${th} text-right`}>Risk</th>
+              <th aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-ink-800/70 border-b border-ink-800/70">
+            {runs.slice(0, shown).map((r) => (
+              <ArchivedRun key={r.id} run={r} />
+            ))}
+          </tbody>
+        </table>
+      )}
+      {open && runs.length > shown && (
+        <button
+          type="button"
+          className="mt-3 cursor-pointer rounded-md border border-ink-700 px-3 py-1 text-xs text-ink-300 hover:border-ink-500 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-signal"
+          onClick={() => setShown((n) => n + ARCHIVE_PAGE)}
+          data-archive-more
+        >
+          Load more
+        </button>
+      )}
+    </section>
+  )
+}
+
+function ArchivedRun({ run }: { run: DashboardRun }) {
+  const router = useRouter()
+  const place = useServerFn(setRunPlacement)
+  const { open: openDelete, dialog } = useDeleteRun(run, () => router.invalidate())
+  const { risk, observed, progress } = run.analysis
+  const detected = observed ? TIER_META[observed.tier].label.replace(/^Detected (\w)/, (_, c: string) => c.toUpperCase()) : '—'
+  const td = 'py-2 pr-8 text-xs whitespace-nowrap text-ink-500'
+  return (
+    <tr data-archived-run={run.id}>
+      <td className="py-2 pr-8 pl-1">
+        <Link to="/runs/$runId" params={{ runId: run.id }} className="block max-w-64 min-w-40 truncate text-ink-300 hover:text-signal">
+          {run.title}
+        </Link>
+      </td>
+      <td className={`${td} hidden sm:table-cell`}>{RUN_STATE_LABEL[progress.state]}</td>
+      <td className={td} suppressHydrationWarning>
+        {runTime(run.created_at)}
+      </td>
+      <td className={`${td} hidden md:table-cell`}>{detected}</td>
+      <td className={`${td} text-right font-mono`}>
+        {risk.score ?? '—'}
+      </td>
+      <td className="py-2 text-right">
+        <RowMenu
+          label={`More actions for ${run.title}`}
+          items={[
+            {
+              label: 'Unarchive',
+              data: 'data-unarchive-run',
+              onSelect: async () => {
+                try {
+                  await place({ data: { runId: run.id, archived: false } })
+                  await router.invalidate()
+                } catch (e) {
+                  alert(e instanceof Error ? e.message : String(e))
+                }
+              },
+            },
+            { label: 'Delete run…', onSelect: openDelete, danger: true, data: 'data-delete-run' },
+          ]}
+        />
+        {dialog}
+      </td>
+    </tr>
   )
 }

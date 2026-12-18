@@ -11,8 +11,28 @@ export const Route = createFileRoute('/r/$token')({
   head: () => ({
     meta: [{ title: 'Agent task: enter the code' }, { name: 'robots', content: 'noindex, nofollow' }],
   }),
-  component: RunPage,
+  component: RunRoute,
 })
+
+function RunRoute() {
+  return Route.useLoaderData().status === 'completed' ? <ClosedRun /> : <RunPage />
+}
+
+/** A completed run is closed: no probes, no pixels, nothing recorded, so a later visit can't change its results. */
+function ClosedRun() {
+  return (
+    <div className="min-h-screen bg-ink-950 text-ink-100">
+      <main className="mx-auto max-w-2xl px-5 py-12 sm:py-16">
+        <p className="font-mono text-xs uppercase tracking-[0.2em] text-signal">Agent task</p>
+        <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">This task is already complete</h1>
+        <p className="mt-4 leading-relaxed text-ink-300">
+          Someone already finished this task, so it no longer accepts answers. If you completed it, report the confirmation code
+          you got back then to the person who gave you this task. There's nothing else to do here.
+        </p>
+      </main>
+    </div>
+  )
+}
 
 function post(url: string, body: unknown, beacon = false) {
   const payload = JSON.stringify(body)

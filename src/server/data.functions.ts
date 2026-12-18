@@ -102,6 +102,31 @@ export const updateRun = createServerFn({ method: 'POST' })
     return { title, notes }
   })
 
+/**
+ * Pin or unpin, archive or unarchive one of the caller's runs. Pinning stamps the time (latest pin sorts
+ * first); archiving also unpins.
+ */
+export const setRunPlacement = createServerFn({ method: 'POST' })
+  .validator((d: { runId: string; pinned?: boolean; archived?: boolean }) => {
+    if (!isUuid(d?.runId)) throw new Error('Bad run id')
+    if (typeof d.pinned !== 'boolean' && typeof d.archived !== 'boolean') throw new Error('Nothing to change')
+    return { runId: d.runId, pinned: d.pinned, archived: d.archived }
+  })
+  .handler(async ({ data }) => {
+    const userId = await getUserId()
+    if (!userId) throw new Error('Run not found')
+    const sql = getSql()
+    const rows =
+      data.archived !== undefined
+        ? await sql`update public.runs
+            set archived_at = ${data.archived ? sql`now()` : null}, pinned_at = ${data.archived ? null : sql`pinned_at`}
+            where id = ${data.runId} and user_id = ${userId} returning id`
+        : await sql`update public.runs set pinned_at = ${data.pinned ? sql`now()` : null}
+            where id = ${data.runId} and user_id = ${userId} returning id`
+    if (!rows.length) throw new Error('Run not found')
+    return { ok: true }
+  })
+
 /** Deletes one of the caller's runs; its events go with it (on delete cascade). */
 export const deleteRun = createServerFn({ method: 'POST' })
   .validator((d: { runId: string }) => {

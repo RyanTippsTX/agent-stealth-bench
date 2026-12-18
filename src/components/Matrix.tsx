@@ -3,11 +3,12 @@ import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalStatus } from '~/lib/signals'
-import { updateRun, type DashboardRun } from '~/server/data.functions'
+import { setRunPlacement, updateRun, type DashboardRun } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
-import { timeAgo } from '~/lib/time'
+import { runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { useDeleteRun } from './DeleteRunButton'
+import { RowMenu } from './RowMenu'
 import { copyText } from './PromptCard'
 import { TITLE_MAX } from '~/lib/types'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
@@ -35,16 +36,19 @@ export function Matrix({
   runs: newestFirst,
   fresh,
   onAdd,
-  adding,
 }: {
   runs: DashboardRun[]
   /** ids of rows created moments ago (highlighted) */
   fresh: ReadonlySet<string>
   onAdd: (title?: string) => Promise<string | null>
-  adding: boolean
 }) {
   const router = useRouter()
-  const runs = [...newestFirst].reverse()
+  // pinned runs first (most recently pinned on top), then the rest oldest first
+  const at = (d: string | null) => (d ? new Date(d).getTime() : 0)
+  const runs = [
+    ...newestFirst.filter((r) => r.pinned_at).sort((a, b) => at(b.pinned_at) - at(a.pinned_at)),
+    ...newestFirst.filter((r) => !r.pinned_at).reverse(),
+  ]
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length)
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
@@ -184,22 +188,22 @@ export function Matrix({
               const rowOn = hl.row === run.id
               const title = run.title
               return (
-                <tr key={run.id} data-run-row={run.id} className="group/row">
+                <tr key={run.id} data-run-row={run.id} data-pinned={run.pinned_at ? '' : undefined} className="group/row">
                   <td
                     data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
-                    className={`w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 px-3 py-2.5 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
+                    className={`group/cell w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 px-3 py-2.5 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
                   >
                     {/* fixed width so long titles truncate instead of widening the column */}
                     <div className="w-38 sm:w-62">
                     <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
                     <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-400">
                       <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
-                      {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} />}
                       <span aria-hidden>·</span>
                       {/* relative time differs between the server render and hydration */}
                       <span className="truncate" suppressHydrationWarning>{runTime(run.created_at)}</span>
                     </div>
+                    {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} />}
                     </div>
                   </td>
                   <td
@@ -258,7 +262,7 @@ export function Matrix({
                 </tr>
               )
             })}
-            <AddRow span={signals.length + 1} onAdd={onAdd} adding={adding} />
+            <AddRow span={signals.length + 1} onAdd={onAdd} />
           </tbody>
         </table>
       </ScrollX>
@@ -299,7 +303,8 @@ function ScrollX({ children }: { children: React.ReactNode }) {
   const btn =
     'pointer-events-auto mt-28 grid h-8 w-8 place-items-center rounded-full border border-ink-600 bg-ink-800 text-ink-200 shadow-lg shadow-black/40 hover:border-signal hover:text-signal'
   return (
-    <div className="relative">
+    // isolate: the fades and sticky column stack only among themselves, never above the sticky site header
+    <div className="relative isolate">
       <div ref={ref} className="overflow-x-auto" data-matrix-scroll>
         {children}
       </div>
@@ -328,16 +333,13 @@ function ScrollX({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** While a run waits for its first visit: copy its prompt for an agent. */
+/** While a run waits for its first visit: copy its prompt for an agent. Gone once the run starts. */
 function CopyPromptButton({ prompt }: { prompt: string }) {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const label = copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Copy failed' : 'Copy prompt'
   return (
     <button
       type="button"
-      className={`-mx-0.5 grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded focus-visible:outline-2 focus-visible:outline-signal ${copied === 'failed' ? 'text-fail' : copied === 'copied' ? 'text-pass' : 'text-ink-500 hover:text-ink-100'}`}
-      aria-label={label}
-      title={label}
+      className={`mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-signal ${copied === 'failed' ? 'border-fail/40 text-fail' : copied === 'copied' ? 'border-pass/40 text-pass' : 'border-ink-700 text-ink-300 hover:border-ink-500 hover:text-ink-100'}`}
       data-copy-row-prompt
       onClick={async () => {
         const ok = await copyText(prompt)
@@ -355,135 +357,61 @@ function CopyPromptButton({ prompt }: { prompt: string }) {
           <path d="M10.5 2.75h1A1.5 1.5 0 0 1 13 4.25v8.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 12.75v-8.5a1.5 1.5 0 0 1 1.5-1.5h1" />
         </svg>
       )}
+      {copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Copy failed' : 'Copy prompt'}
     </button>
   )
 }
 
-/**
- * The row's "⋯" menu: Rename and Delete. The menu is position: fixed so the matrix's scroll box can't clip
- * it; it closes on a click elsewhere, Escape or scrolling. The delete dialog lives outside the menu so it
- * survives the menu closing.
- */
-function RowMenu({ run, onRename, onDeleted }: { run: { id: string; title: string }; onRename: () => void; onDeleted: () => void | Promise<void> }) {
-  const { open: openDelete, dialog } = useDeleteRun(run, onDeleted)
-  const btnRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  const [at, setAt] = useState<{ right: number; top: number } | null>(null)
-  useEffect(() => {
-    if (!at) return
-    const close = (e: Event) => {
-      if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Escape') return
-      if (e.type === 'pointerdown' && (menuRef.current?.contains(e.target as Node) || btnRef.current?.contains(e.target as Node))) return
-      setAt(null)
-      if (e.type === 'keydown') btnRef.current?.focus()
-    }
-    document.addEventListener('pointerdown', close)
-    document.addEventListener('keydown', close)
-    window.addEventListener('scroll', close, true)
-    window.addEventListener('resize', close)
-    menuRef.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
-    return () => {
-      document.removeEventListener('pointerdown', close)
-      document.removeEventListener('keydown', close)
-      window.removeEventListener('scroll', close, true)
-      window.removeEventListener('resize', close)
-    }
-  }, [at])
-  return (
-    <>
-      <button
-        ref={btnRef}
-        type="button"
-        className="-mr-1.5 grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-md text-ink-500 hover:bg-ink-800 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-signal"
-        aria-label={`More actions for ${run.title}`}
-        aria-haspopup="menu"
-        aria-expanded={!!at}
-        data-row-menu
-        onClick={() => {
-          if (at) return setAt(null)
-          const r = btnRef.current?.getBoundingClientRect()
-          if (r) setAt({ right: window.innerWidth - r.right, top: r.bottom + 4 })
-        }}
-      >
-        <svg viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor" aria-hidden>
-          <circle cx="3.5" cy="8" r="1.3" />
-          <circle cx="8" cy="8" r="1.3" />
-          <circle cx="12.5" cy="8" r="1.3" />
-        </svg>
-      </button>
-      {at &&
-        // portaled: inside the sticky run cell, the next row's cell would paint over it
-        createPortal(
-        <div
-          ref={menuRef}
-          role="menu"
-          className="fixed z-50 min-w-36 rounded-xl border border-ink-700 bg-ink-900 p-1 text-sm shadow-xl shadow-black/50"
-          style={{ right: at.right, top: at.top }}
-          data-row-menu-list
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="flex w-full cursor-pointer items-center rounded-lg px-3 py-1.5 text-left text-ink-100 hover:bg-ink-800 focus-visible:bg-ink-800 focus-visible:outline-none"
-            data-rename-run
-            onClick={() => {
-              setAt(null)
-              onRename()
-            }}
-          >
-            Rename
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="flex w-full cursor-pointer items-center rounded-lg px-3 py-1.5 text-left text-red-400 hover:bg-ink-800 focus-visible:bg-ink-800 focus-visible:outline-none"
-            data-delete-run
-            onClick={() => {
-              setAt(null)
-              openDelete()
-            }}
-          >
-            Delete run…
-          </button>
-        </div>,
-          document.body,
-        )}
-      {dialog}
-    </>
-  )
-}
 
-/** Relative time for the last day ("3h ago"), the date and time after that. */
-function runTime(iso: string): string {
-  if (Date.now() - Date.parse(iso) < 24 * 60 * 60 * 1000) return timeAgo(iso)
-  const d = new Date(iso)
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-}
 
-/** The run cell's first line: title, notes icon, and the ⋯ menu. */
+/** The run cell's first line: pin mark, title, notes icon, and the ⋯ menu (shown on hover). */
 function RunHead({
   run,
   fresh,
   onChanged,
 }: {
-  run: { id: string; title: string; notes: string | null }
+  run: { id: string; title: string; notes: string | null; pinned_at: string | null }
   fresh: boolean
   onChanged: () => unknown
 }) {
   const [editing, setEditing] = useState(false)
+  const place = useServerFn(setRunPlacement)
+  const { open: openDelete, dialog } = useDeleteRun(run, async () => void (await onChanged()))
+  const move = async (d: { pinned?: boolean; archived?: boolean }) => {
+    try {
+      await place({ data: { runId: run.id, ...d } })
+      await onChanged()
+    } catch (e) {
+      alert(e instanceof Error ? e.message : String(e))
+    }
+  }
   return (
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <RunTitle run={run} fresh={fresh} editing={editing} setEditing={setEditing} onSaved={onChanged} />
       </div>
-      <RowMenu run={run} onRename={() => setEditing(true)} onDeleted={async () => void (await onChanged())} />
+      <RowMenu
+        label={`More actions for ${run.title}`}
+        className="pointer-coarse:opacity-100 opacity-0 group-hover/cell:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+        items={[
+          { label: 'Rename', onSelect: () => setEditing(true), data: 'data-rename-run' },
+          run.pinned_at
+            ? { label: 'Unpin', onSelect: () => void move({ pinned: false }), data: 'data-unpin-run' }
+            : { label: 'Pin to top', onSelect: () => void move({ pinned: true }), data: 'data-pin-run' },
+          { label: 'Archive', onSelect: () => void move({ archived: true }), data: 'data-archive-run' },
+          { label: 'Delete run…', onSelect: openDelete, danger: true, data: 'data-delete-run' },
+        ]}
+      />
+      {dialog}
     </div>
+  )
+}
+
+export function PinIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} fill="currentColor" aria-hidden>
+      <path d="M10.6 1.6a.75.75 0 0 0-1.15.13L7.3 5.08 4.1 5.6a.75.75 0 0 0-.4 1.27l2.3 2.3-3.3 3.3a.6.6 0 0 0 .85.85l3.3-3.3 2.3 2.3a.75.75 0 0 0 1.27-.4l.52-3.2 3.35-2.15a.75.75 0 0 0 .13-1.15z" />
+    </svg>
   )
 }
 
@@ -495,7 +423,7 @@ function RunTitle({
   setEditing,
   onSaved,
 }: {
-  run: { id: string; title: string; notes: string | null }
+  run: { id: string; title: string; notes: string | null; pinned_at: string | null }
   fresh: boolean
   editing: boolean
   setEditing: (v: boolean) => void
@@ -551,6 +479,11 @@ function RunTitle({
     )
   return (
     <div className={`flex min-w-0 items-center font-medium leading-snug ${fresh ? 'rounded text-signal motion-safe:animate-flash' : ''}`} data-row-title data-fresh={fresh || undefined}>
+      {run.pinned_at && (
+        <span className="mr-1 shrink-0 text-signal" role="img" aria-label="Pinned" data-pin-mark>
+          <PinIcon />
+        </span>
+      )}
       <Link to="/runs/$runId" params={{ runId: run.id }} className="truncate hover:text-signal" title={run.title}>
         {run.title}
       </Link>
@@ -652,60 +585,105 @@ function NotesHint({ notes }: { notes: string }) {
 }
 
 /**
- * Experiment B: a spreadsheet-style "next row" at the bottom of the matrix. Click it, type a name (optional), Enter adds the run and keeps the field open for the
- * next one; Escape or clicking away with it empty closes it.
+ * A spreadsheet-style "next row" at the bottom of the matrix. Click it, type a name (optional), then Enter
+ * or Add. The new run shows as a pending row right away, until the real one arrives; the field stays open
+ * for the next one. Escape, or clicking away with it empty, closes it.
  */
-function AddRow({ span, onAdd, adding }: { span: number; onAdd: (title?: string) => Promise<string | null>; adding: boolean }) {
+function AddRow({ span, onAdd }: { span: number; onAdd: (title?: string) => Promise<string | null> }) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState('')
+  const [pending, setPending] = useState<{ key: number; title: string }[]>([])
+  const [failed, setFailed] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   useEffect(() => {
     if (editing) inputRef.current?.focus()
   }, [editing])
   const submit = async () => {
-    if (adding) return
-    const id = await onAdd(title)
-    if (id) setTitle('')
+    if (pending.length) return
+    const item = { key: Date.now(), title: title.trim() }
+    setPending([item])
+    setTitle('')
+    setFailed(false)
     inputRef.current?.focus()
+    const id = await onAdd(item.title || undefined)
+    setPending([])
+    if (!id) {
+      setTitle(item.title)
+      setFailed(true)
+    }
   }
+  const cell = 'h-14 w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 bg-ink-900 px-3 align-middle sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4'
   return (
-    <tr data-add-row>
-      <td className="h-14 w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 bg-ink-900 px-3 align-middle sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4">
-        {editing ? (
-          <input
-            ref={inputRef}
-            className="input h-9 w-full py-1 text-sm"
-            value={title}
-            maxLength={TITLE_MAX}
-            placeholder={adding ? 'Adding…' : 'Name it (optional), Enter to add'}
-            autoComplete="off"
-            data-add-row-input
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+    <>
+      {pending.map((p) => (
+        <tr key={p.key} data-pending-row aria-live="polite">
+          <td className={cell}>
+            <div className="w-38 sm:w-62">
+              <div className="truncate font-medium text-ink-300">{p.title || 'New run'}</div>
+              <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-500">
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-ink-600 border-t-signal" aria-hidden />
+                Adding…
+              </div>
+            </div>
+          </td>
+          <td colSpan={span} className="border-b border-ink-800" />
+        </tr>
+      ))}
+      <tr data-add-row>
+        <td className={cell}>
+          {editing ? (
+            <form
+              ref={formRef}
+              className="relative w-38 sm:w-62"
+              onSubmit={(e) => {
                 e.preventDefault()
                 void submit()
-              } else if (e.key === 'Escape') {
-                setTitle('')
-                setEditing(false)
-              }
-            }}
-            onBlur={() => {
-              if (!title.trim()) setEditing(false)
-            }}
-          />
-        ) : (
-          <button
-            type="button"
-            className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border border-dashed border-ink-700 px-3 text-left text-sm text-ink-400 hover:border-signal/60 hover:text-signal"
-            data-add-row-button
-            onClick={() => setEditing(true)}
-          >
-            <span aria-hidden>+</span> Add run
-          </button>
-        )}
-      </td>
-      <td colSpan={span} className="h-14 border-b border-ink-800" />
-    </tr>
+              }}
+              onBlur={(e) => {
+                if (!formRef.current?.contains(e.relatedTarget as Node) && !title.trim() && !pending.length) setEditing(false)
+              }}
+            >
+              <input
+                ref={inputRef}
+                className="input h-9 w-full py-1 pr-16 text-sm"
+                value={title}
+                maxLength={TITLE_MAX}
+                placeholder="Name it (optional)"
+                aria-label="New run name (optional)"
+                autoComplete="off"
+                data-add-row-input
+                onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setTitle('')
+                    setEditing(false)
+                  }
+                }}
+              />
+              <button
+                type="submit"
+                className="absolute inset-y-1 right-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-signal/15 px-2 text-xs font-medium text-signal hover:bg-signal/25 disabled:cursor-wait disabled:opacity-60"
+                disabled={!!pending.length}
+                data-add-row-submit
+              >
+                Add <span aria-hidden>↵</span>
+              </button>
+              {failed && <p className="absolute top-full mt-0.5 text-xs text-fail">Couldn't add it. Try again.</p>}
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border border-dashed border-ink-700 px-3 text-left text-sm text-ink-400 hover:border-signal/60 hover:text-signal"
+              data-add-row-button
+              onClick={() => setEditing(true)}
+            >
+              <span aria-hidden>+</span> Add run
+            </button>
+          )}
+        </td>
+        <td colSpan={span} className="h-14 border-b border-ink-800" />
+      </tr>
+    </>
   )
 }

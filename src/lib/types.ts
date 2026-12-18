@@ -17,6 +17,10 @@ export interface Run {
   created_at: string
   started_at: string | null
   completed_at: string | null
+  /** set while pinned to the top of the matrix */
+  pinned_at: string | null
+  /** set while archived (out of the matrix, in the archive list) */
+  archived_at: string | null
 }
 
 export interface RunEvent {
