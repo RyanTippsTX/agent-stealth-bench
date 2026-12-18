@@ -252,6 +252,7 @@ async function matrixCells() {
     status: await dlg.locator('[data-observed-status]').getAttribute('data-observed-status'),
     summary: (await dlg.locator('[data-observed-summary]').textContent())?.trim(),
     runLink: await dlg.locator('[data-observed-run-link]').getAttribute('href'),
+    seeAll: await dlg.locator('[data-see-all-signals]').count(), // a cell's dialog links to the run instead
   }
   const pinned = (await hl()).filter((x) => x.hl === 'cross').length === 1
   if (shots) await ui.screenshot({ path: `${shots}/cell-popover-desktop.png`, caret: 'initial' })
@@ -286,7 +287,7 @@ async function matrixCells() {
   console.log('matrix cells:', JSON.stringify(res))
   return (
     cellHover && hoverCard && cleared && headerHover && rowHover && sticky === 'sticky' && pinned &&
-    observed.title === 'navigator.webdriver' && !!observed.summary && observed.runLink?.endsWith('#sig-webdriver') &&
+    observed.title === 'navigator.webdriver' && !!observed.summary && observed.runLink?.endsWith('#sig-webdriver') && observed.seeAll === 0 &&
     focusBack === 'webdriver' && !!afterRight && afterRight !== 'webdriver' && upToHeader === afterRight &&
     kbdOpens && tabStops === 1 && overflow <= 0 && !!tapBox && tapBox.height >= 28 && phoneSheet
   )

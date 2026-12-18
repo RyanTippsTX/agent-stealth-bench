@@ -16,33 +16,27 @@ export interface ObservedSignal {
   result: EvaluatedSignal | undefined
 }
 
-function Observed({ observed, signalId }: { observed: ObservedSignal; signalId: string }) {
+/**
+ * The run's verdict for this signal, right under the title: pill + one-line result, then which run it
+ * was. No card around it, so it reads like the signal's row on the run page.
+ */
+function Observed({ observed }: { observed: ObservedSignal }) {
   const { result } = observed
   return (
-    <section data-observed className="mt-3 mb-4 rounded-xl border border-ink-700 bg-ink-950/70 p-3.5 [overflow-wrap:anywhere]">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-semibold uppercase tracking-wider text-ink-300">This run</span>
-        <span data-observed-status={result?.status ?? 'na'}>
+    <section data-observed className="mt-2 mb-4 [overflow-wrap:anywhere]">
+      <div className="flex items-start gap-2.5">
+        <span className="shrink-0" data-observed-status={result?.status ?? 'na'}>
           <StatusPill status={result?.status ?? 'na'} />
         </span>
+        <p className="pt-px text-sm leading-relaxed text-ink-200" data-observed-summary>
+          {result?.summary ?? 'No result yet: this run has not been visited.'}
+        </p>
       </div>
-      <div className="mt-1 text-xs text-ink-400">
-        <span className="text-ink-200" data-observed-run>{observed.runTitle}</span>
+      <p className="mt-1 text-xs text-ink-500">
+        <span className="text-ink-400" data-observed-run>{observed.runTitle}</span>
         <span className="mx-1.5 text-ink-600">·</span>
         {observed.runLabel}
-      </div>
-      <p className="mt-2 text-sm leading-relaxed text-ink-200" data-observed-summary>
-        {result?.summary ?? 'No result yet: this run has not been visited.'}
       </p>
-      <Link
-        to="/runs/$runId"
-        params={{ runId: observed.runId }}
-        hash={`sig-${signalId}`}
-        className="mt-2 inline-block text-xs text-signal hover:underline"
-        data-observed-run-link
-      >
-        Open in run details →
-      </Link>
     </section>
   )
 }
@@ -241,15 +235,28 @@ export function SignalDialog({
             <SignalExplainer
               def={def}
               headingLevel={2}
-              afterTitle={observed && <Observed observed={observed} signalId={def.id} />}
+              afterTitle={observed && <Observed observed={observed} />}
               evidence={observed && <EvidenceBox label="Observed in this run" evidence={observed.result?.evidence} />}
             />
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-ink-800 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-            {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
-            <a href={`/signals#${signalAnchor(def.id)}`} className="text-sm text-signal hover:underline" data-see-all-signals>
-              See all signals →
-            </a>
+            {/* From a cell the next step is that run; from a column header, the signal on /signals. */}
+            {observed ? (
+              <Link
+                to="/runs/$runId"
+                params={{ runId: observed.runId }}
+                hash={`sig-${def.id}`}
+                className="text-sm text-signal hover:underline"
+                data-observed-run-link
+              >
+                Open in run details →
+              </Link>
+            ) : (
+              // Plain <a>: /signals scores the page request itself, so it must be a real document navigation.
+              <a href={`/signals#${signalAnchor(def.id)}`} className="text-sm text-signal hover:underline" data-see-all-signals>
+                See all signals →
+              </a>
+            )}
             <button type="button" className="btn-ghost py-1.5" onClick={() => ref.current?.close()}>
               Done
             </button>
