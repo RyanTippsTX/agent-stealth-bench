@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import { CATEGORY_META, type EvaluatedSignal, type SignalDef } from '~/lib/signals'
 import { EvidenceBox } from './Evidence'
+import { ExplainerSection } from './ExplainerSection'
 import { HoverTip } from './HoverTip'
 import { StatusPill } from './Status'
 
@@ -50,22 +51,35 @@ function Observed({ observed, signalId }: { observed: ObservedSignal; signalId: 
 export const signalAnchor = (id: string) => `sig-${id}`
 
 /** How much a signal counts toward the risk score, as a tier plus its points. */
-export function weightTier(weight: number): { tier: string; tone: string; detail: string } {
+export function weightTier(weight: number): { tier: string; detail: string } {
   const pts = `fail +${weight}, warn +${weight / 2}`
-  if (!weight) return { tier: 'Not scored', tone: 'text-ink-300', detail: "recorded for comparison; doesn't count toward the score" }
-  if (weight >= 5) return { tier: 'Decisive', tone: 'text-fail', detail: `a fail alone puts the score at 60 or more · ${pts}` }
-  if (weight >= 3) return { tier: 'Strong', tone: 'text-warn', detail: pts }
-  return { tier: 'Minor', tone: 'text-ink-200', detail: `a small hint on its own · ${pts}` }
+  if (!weight) return { tier: 'Not scored', detail: "recorded for comparison; doesn't count toward the score" }
+  if (weight >= 5) return { tier: 'Decisive', detail: `${pts} · a fail alone puts the score at 60 or more` }
+  if (weight >= 3) return { tier: 'Strong', detail: pts }
+  return { tier: 'Minor', detail: `${pts} · a small hint on its own` }
+}
+
+/** Five small bars, filled up to the signal's weight. */
+function WeightMeter({ weight }: { weight: number }) {
+  return (
+    <span className="mr-2 inline-flex translate-y-[-1px] gap-0.5 align-middle" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map((i) => (
+        <span key={i} className={`h-2.5 w-1 rounded-[1px] ${i <= weight ? 'bg-ink-300' : 'bg-ink-700'}`} />
+      ))}
+    </span>
+  )
 }
 
 /** "How much it counts": one line instead of a pass/warn/fail legend (that's explained once, on /signals). */
 function HowMuch({ def }: { def: SignalDef }) {
   const t = weightTier(def.weight)
   return (
-    <p className="mt-3 leading-relaxed text-ink-400" data-how-much={t.tier}>
-      <span className="font-medium text-ink-200">How much it counts: </span>
-      <span className={`font-medium ${t.tone}`}>{t.tier}</span> · {t.detail}
-    </p>
+    <ExplainerSection label="How much it counts" data-how-much={t.tier}>
+      <p className="leading-relaxed text-ink-400">
+        <WeightMeter weight={def.weight} />
+        <span className="font-medium text-ink-200">{t.tier}</span> · {t.detail}
+      </p>
+    </ExplainerSection>
   )
 }
 
@@ -138,13 +152,12 @@ export function SignalExplainer({
         <span className="font-medium text-signal">What this is: </span>
         {def.how}
       </p>
-      {evidence && <div className="mt-3 empty:hidden">{evidence}</div>}
+      {evidence}
       <HowMuch def={def} />
       {def.evade !== '—' && (
-        <p className="mt-3 leading-relaxed text-ink-400" data-workaround>
-          <span className="font-medium text-warn">How agents get around it: </span>
-          {def.evade}
-        </p>
+        <ExplainerSection label="How agents get around it" data-workaround="">
+          <p className="leading-relaxed text-ink-400">{def.evade}</p>
+        </ExplainerSection>
       )}
     </div>
   )
