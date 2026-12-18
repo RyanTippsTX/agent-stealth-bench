@@ -59,6 +59,28 @@ export function weightTier(weight: number): { tier: string; detail: string } {
   return { tier: 'Minor', detail: `${pts} · a small hint on its own` }
 }
 
+/** A small robot head, for "How agents get around it". */
+function BotIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className="mr-1.5 inline-block size-3.5 -translate-y-px align-middle text-warn"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M8 1.75v2" />
+      <rect x="2.75" y="3.75" width="10.5" height="9" rx="2.25" />
+      <path d="M1 7.5v2.5M15 7.5v2.5M6.25 10.25h3.5" />
+      <circle cx="6" cy="7.25" r="0.6" fill="currentColor" />
+      <circle cx="10" cy="7.25" r="0.6" fill="currentColor" />
+    </svg>
+  )
+}
+
 /** Five small bars, filled up to the signal's weight. */
 function WeightMeter({ weight }: { weight: number }) {
   return (
@@ -155,9 +177,12 @@ export function SignalExplainer({
       {evidence}
       <HowMuch def={def} />
       {def.evade !== '—' && (
-        <ExplainerSection label="How agents get around it" data-workaround="">
-          <p className="leading-relaxed text-ink-400">{def.evade}</p>
-        </ExplainerSection>
+        // the lighter partner of the "What this is" callout: amber bar + bot icon, no fill, so the cyan one still leads
+        <p className="mt-4 border-l-2 border-warn/60 py-0.5 pl-3 leading-relaxed text-ink-300" data-workaround>
+          <BotIcon />
+          <span className="font-medium text-warn">How agents get around it: </span>
+          {def.evade}
+        </p>
       )}
     </div>
   )
