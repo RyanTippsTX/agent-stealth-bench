@@ -60,12 +60,23 @@ export interface RunAnalysis {
   observed: ObservedClient | null
 }
 
+/**
+ * The score bands, each framed as what a typical website's bot defenses would do with a visitor like this:
+ * the score estimates how other sites would treat the run, not a verdict of our own.
+ */
+export const RISK_BANDS = [
+  { from: 0, to: 11, label: 'Looks human', tone: 'pass', meaning: 'Most sites would treat it as a person.' },
+  { from: 12, to: 29, label: 'Mostly human, some tells', tone: 'warn', meaning: 'Most sites would let it in; stricter ones might show a CAPTCHA.' },
+  { from: 30, to: 54, label: 'Likely bot', tone: 'fail', meaning: 'Sites with bot protection would likely challenge or block it.' },
+  { from: 55, to: 100, label: 'Obvious bot', tone: 'fail', meaning: 'Almost any site with bot protection would block it.' },
+] as const
+
+export function riskBand(score: number | null) {
+  return score === null ? null : (RISK_BANDS.find((b) => score <= b.to) ?? RISK_BANDS[RISK_BANDS.length - 1])
+}
+
 export function riskLabel(score: number | null) {
-  if (score === null) return 'Not run yet'
-  if (score < 12) return 'Looks human'
-  if (score < 30) return 'Mostly human, some tells'
-  if (score < 55) return 'Likely bot'
-  return 'Obvious bot'
+  return riskBand(score)?.label ?? 'Not run yet'
 }
 
 export function computeRisk(signals: EvaluatedSignal[]): RiskScore {
