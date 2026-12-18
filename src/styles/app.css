@@ -23,6 +23,21 @@
   --color-fail: #f87171;
   --color-info: #93c5fd;
 
+  /* a bottom drawer opening */
+  --animate-sheet-up: sheet-up 0.22s ease-out;
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  --animate-fade-in: fade-in 0.22s ease-out;
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
   /* /signals: a status or counter that just changed */
   --animate-flash: flash 1.1s ease-out;
   @keyframes flash {
@@ -40,6 +55,8 @@
 @layer base {
   html {
     color-scheme: dark;
+    /* no double-tap zoom (pinch zoom still works) */
+    touch-action: manipulation;
   }
   html,
   body {
@@ -79,4 +96,15 @@
     linear-gradient(to right, color-mix(in oklab, var(--color-ink-700) 40%, transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in oklab, var(--color-ink-700) 40%, transparent) 1px, transparent 1px);
   background-size: 44px 44px;
+}
+
+/* Phones zoom in on any field whose text is under 16px when it gets focus. Keep fields at 16px on touch
+   screens. Unlayered and !important so it beats text-sm and friends. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  [contenteditable] {
+    font-size: 16px !important;
+  }
 }

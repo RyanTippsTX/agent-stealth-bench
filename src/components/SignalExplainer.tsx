@@ -1,8 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
-import { CATEGORY_META, STATUS_MEANING, type EvaluatedSignal, type SignalDef, type SignalStatus } from '~/lib/signals'
+import { CATEGORY_META, type EvaluatedSignal, type SignalDef } from '~/lib/signals'
+import { EvidenceBox } from './Evidence'
+import { ExplainerSection } from './ExplainerSection'
 import { HoverTip } from './HoverTip'
-import { STATUS_STYLE, StatusGlyph, StatusPill } from './Status'
+import { StatusPill } from './Status'
 
 /** One matrix cell's outcome, shown under the signal's title when the dialog is opened from a cell. */
 export interface ObservedSignal {
@@ -14,42 +16,27 @@ export interface ObservedSignal {
   result: EvaluatedSignal | undefined
 }
 
-function Observed({ observed, signalId }: { observed: ObservedSignal; signalId: string }) {
+/**
+ * The run's verdict for this signal, right under the title: pill + one-line result, then which run it
+ * was. No card around it, so it reads like the signal's row on the run page.
+ */
+function Observed({ observed }: { observed: ObservedSignal }) {
   const { result } = observed
-  const evidence = result?.evidence && Object.keys(result.evidence).length ? result.evidence : null
   return (
-    <section data-observed className="mt-3 mb-4 rounded-xl border border-ink-700 bg-ink-950/70 p-3.5 [overflow-wrap:anywhere]">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-semibold uppercase tracking-wider text-ink-300">This run</span>
-        <span data-observed-status={result?.status ?? 'na'}>
+    <section data-observed className="mt-2 mb-4 [overflow-wrap:anywhere]">
+      <div className="flex items-start gap-2.5">
+        <span className="shrink-0" data-observed-status={result?.status ?? 'na'}>
           <StatusPill status={result?.status ?? 'na'} />
         </span>
+        <p className="pt-px text-sm leading-relaxed text-ink-200" data-observed-summary>
+          {result?.summary ?? 'No result yet: this run has not been visited.'}
+        </p>
       </div>
-      <div className="mt-1 text-xs text-ink-400">
-        <span className="text-ink-200" data-observed-run>{observed.runTitle}</span>
+      <p className="mt-1 text-xs text-ink-500">
+        <span className="text-ink-400" data-observed-run>{observed.runTitle}</span>
         <span className="mx-1.5 text-ink-600">·</span>
         {observed.runLabel}
-      </div>
-      <p className="mt-2 text-sm leading-relaxed text-ink-200" data-observed-summary>
-        {result?.summary ?? 'No result yet: this run has not been visited.'}
       </p>
-      {evidence && (
-        <details className="mt-2">
-          <summary className="cursor-pointer select-none text-xs text-ink-400 hover:text-ink-200">Raw evidence</summary>
-          <pre className="mt-2 max-h-48 overflow-auto rounded-lg border border-ink-800 bg-ink-950 p-2.5 text-[11px] leading-snug text-ink-300 [overflow-wrap:normal]">
-            {JSON.stringify(evidence, null, 2)}
-          </pre>
-        </details>
-      )}
-      <Link
-        to="/runs/$runId"
-        params={{ runId: observed.runId }}
-        hash={`sig-${signalId}`}
-        className="mt-2 inline-block text-xs text-signal hover:underline"
-        data-observed-run-link
-      >
-        Open in run details →
-      </Link>
     </section>
   )
 }
@@ -57,100 +44,137 @@ function Observed({ observed, signalId }: { observed: ObservedSignal; signalId: 
 /** Anchor id of a signal's row on /signals (used by "See all signals" links). */
 export const signalAnchor = (id: string) => `sig-${id}`
 
-function OutcomeRow({ k, text }: { k: SignalStatus; text: string }) {
+/** How much a signal counts toward the risk score, as a tier plus its points. */
+export function weightTier(weight: number): { tier: string; detail: string } {
+  const pts = `fail +${weight}, warn +${weight / 2}`
+  if (!weight) return { tier: 'Not scored', detail: "recorded for comparison; doesn't count toward the score" }
+  if (weight >= 5) return { tier: 'Decisive', detail: `${pts} · a fail alone puts the score at 60 or more` }
+  if (weight >= 3) return { tier: 'Strong', detail: pts }
+  return { tier: 'Minor', detail: `${pts} · a small hint on its own` }
+}
+
+/** A small robot head, for "How agents get around it". */
+function BotIcon() {
   return (
-    <li className="flex items-start gap-2 text-ink-300 leading-relaxed" data-outcome={k}>
-      <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold ${STATUS_STYLE[k].bg} ${STATUS_STYLE[k].text}`} aria-hidden>
-        <StatusGlyph status={k} />
-      </span>
-      <span>
-        <span className={`font-medium ${STATUS_STYLE[k].text}`}>{STATUS_STYLE[k].label}: </span>
-        {text}
-      </span>
-    </li>
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className="mr-1.5 inline-block size-3.5 -translate-y-px align-middle text-warn"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M8 1.75v2" />
+      <rect x="2.75" y="3.75" width="10.5" height="9" rx="2.25" />
+      <path d="M1 7.5v2.5M15 7.5v2.5M6.25 10.25h3.5" />
+      <circle cx="6" cy="7.25" r="0.6" fill="currentColor" />
+      <circle cx="10" cy="7.25" r="0.6" fill="currentColor" />
+    </svg>
   )
 }
 
-function Outcomes({ def }: { def: SignalDef }) {
-  if (!def.weight) {
-    return (
-      <ul className="grid gap-1.5">
-        <OutcomeRow k="info" text={`${STATUS_MEANING.info} It doesn't count toward the bot risk score.`} />
-      </ul>
-    )
-  }
-  const points = (n: number) => `${n} risk point${n === 1 ? '' : 's'}`
-  const rows = [
-    { k: 'pass' as const, extra: '' },
-    { k: 'warn' as const, extra: `Adds ${points(def.weight / 2)}.` },
-    {
-      k: 'fail' as const,
-      extra: `Adds ${points(def.weight)}.${def.weight >= 5 ? ' Decisive on its own: the score is floored at 60.' : ''}`,
-    },
-  ]
+/** Five small bars, filled up to the signal's weight. */
+function WeightMeter({ weight }: { weight: number }) {
   return (
-    <ul className="grid gap-1.5">
-      {rows.map(({ k, extra }) => (
-        <OutcomeRow key={k} k={k} text={`${STATUS_MEANING[k]} ${extra}`.trim()} />
+    <span className="mr-2 inline-flex translate-y-[-1px] gap-0.5 align-middle" aria-hidden="true">
+      {[1, 2, 3, 4, 5].map((i) => (
+        <span key={i} className={`h-2.5 w-1 rounded-[1px] ${i <= weight ? 'bg-ink-300' : 'bg-ink-700'}`} />
       ))}
-    </ul>
+    </span>
+  )
+}
+
+/** "How much it counts": one line instead of a pass/warn/fail legend (that's explained once, on /signals). */
+function HowMuch({ def }: { def: SignalDef }) {
+  const t = weightTier(def.weight)
+  return (
+    <ExplainerSection label="How much it counts" data-how-much={t.tier}>
+      <p className="leading-relaxed text-ink-400">
+        <WeightMeter weight={def.weight} />
+        <span className="font-medium text-ink-200">{t.tier}</span> · {t.detail}
+      </p>
+    </ExplainerSection>
+  )
+}
+
+/** The signal's weight in the risk score ("w3", or "info" when it doesn't count), explained on hover. */
+export function WeightTag({ def, className = '' }: { def: SignalDef; className?: string }) {
+  return (
+    <HoverTip
+      className={`shrink-0 cursor-help font-mono text-xs text-ink-500 ${className}`}
+      tip={def.weight ? `Weight ${def.weight} of 5 in the risk score: a fail adds ${def.weight} points, a warn ${def.weight / 2}` : "Informational: doesn't count toward the risk score"}
+    >
+      <span data-weight={def.weight}>{def.weight ? `w${def.weight}` : 'info'}</span>
+    </HoverTip>
   )
 }
 
 /**
- * The explanation of one signal: what it checks, how a site knows, what each verdict means and what
- * agents do about it. Shared by the live /signals page and the dashboard matrix popover so the text lives
- * only in the signal definitions.
+ * The explanation of one signal, the same everywhere it appears (/signals, the run page, the matrix
+ * dialog), read top to bottom:
+ *   1. What this is: what the signal is and why it gives a bot away, in plain words
+ *   2. the raw data observed (passed in as `evidence`, shown only when there is some)
+ *   3. How much it counts: its weight in the risk score, in one line
+ *   4. How agents get around it
+ * The text lives in the signal definitions.
  */
 export function SignalExplainer({
   def,
   headingLevel = 3,
-  showCategory = true,
   showTitle = true,
   afterTitle,
+  evidence,
 }: {
   def: SignalDef
   headingLevel?: 2 | 3
-  /** off where the card already sits under its category heading */
-  showCategory?: boolean
-  /** off on /signals, where the signal's row already shows its name */
+  /** off on /signals and the run page, where the signal's row already shows its name */
   showTitle?: boolean
-  /** shown right under the title (the matrix dialog's "This run" card) */
+  /** shown right under the title (the matrix dialog's verdict for the run) */
   afterTitle?: React.ReactNode
+  /** the raw-data box (an EvidenceBox), placed after "What this is" so the data means something by then */
+  evidence?: React.ReactNode
 }) {
   const H = `h${headingLevel}` as 'h2' | 'h3'
-  const cat = CATEGORY_META[def.category]
+  // one text size of its own, so it reads the same wherever it is placed
   return (
-    <div className="min-w-0 [overflow-wrap:anywhere]">
+    <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
       {showTitle && (
         <div className="flex items-baseline justify-between gap-3">
           <H className="font-display text-lg font-semibold" data-signal-title>{def.name}</H>
-          <HoverTip
-            className="shrink-0 cursor-help font-mono text-xs text-ink-500"
-            tip={def.weight ? `Weight ${def.weight} of 5 in the risk score` : "Informational: doesn't count toward the risk score"}
-          >
-            {def.weight ? `w${def.weight}` : 'info'}
-          </HoverTip>
+          <WeightTag def={def} />
         </div>
       )}
       {afterTitle}
-      {showCategory && (
-        <p className="mt-1 text-sm text-ink-400 leading-relaxed">
-          <span className="text-ink-200 font-medium">What it checks: </span>
-          {cat.label} · {cat.blurb}
-        </p>
-      )}
-      <p className="mt-3 text-ink-300 leading-relaxed">
-        <span className="text-signal font-medium">How a site knows: </span>
+      {/* docs-style callout: the takeaway of the whole explanation, so it gets the one frame */}
+      <p
+        className="rounded-md border-l-2 border-signal/70 bg-signal/[0.07] px-3 py-2.5 leading-relaxed text-ink-300 first:mt-0 [&:not(:first-child)]:mt-3"
+        data-what-this-is
+      >
+        <svg
+          viewBox="0 0 16 16"
+          aria-hidden="true"
+          className="mr-1.5 inline-block size-3.5 -translate-y-px align-middle text-signal"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        >
+          <circle cx="8" cy="8" r="6.25" />
+          <path d="M8 7.25v4" />
+          <circle cx="8" cy="4.9" r="0.4" fill="currentColor" />
+        </svg>
+        <span className="font-medium text-signal">What this is: </span>
         {def.how}
       </p>
-      <div className="mt-3 text-sm">
-        <div className="mb-1.5 font-medium text-ink-200">What the result means</div>
-        <Outcomes def={def} />
-      </div>
+      {evidence}
+      <HowMuch def={def} />
       {def.evade !== '—' && (
-        <p className="mt-3 text-ink-400 leading-relaxed text-sm">
-          <span className="text-warn font-medium">What agents do: </span>
+        // the lighter partner of the "What this is" callout: amber bar + bot icon, no fill, so the cyan one still leads
+        <p className="mt-4 border-l-2 border-warn/60 py-0.5 pl-3 leading-relaxed text-ink-300" data-workaround>
+          <BotIcon />
+          <span className="font-medium text-warn">How agents get around it: </span>
           {def.evade}
         </p>
       )}
@@ -208,13 +232,31 @@ export function SignalDialog({
             </button>
           </div>
           <div className="overflow-y-auto overscroll-contain px-5 py-4">
-            <SignalExplainer def={def} headingLevel={2} afterTitle={observed && <Observed observed={observed} signalId={def.id} />} />
+            <SignalExplainer
+              def={def}
+              headingLevel={2}
+              afterTitle={observed && <Observed observed={observed} />}
+              evidence={observed && <EvidenceBox label="Observed in this run" evidence={observed.result?.evidence} />}
+            />
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-ink-800 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-            {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
-            <a href={`/signals#${signalAnchor(def.id)}`} className="text-sm text-signal hover:underline" data-see-all-signals>
-              See all signals →
-            </a>
+            {/* From a cell the next step is that run; from a column header, the signal on /signals. */}
+            {observed ? (
+              <Link
+                to="/runs/$runId"
+                params={{ runId: observed.runId }}
+                hash={`sig-${def.id}`}
+                className="text-sm text-signal hover:underline"
+                data-observed-run-link
+              >
+                Open in run details →
+              </Link>
+            ) : (
+              // Plain <a>: /signals scores the page request itself, so it must be a real document navigation.
+              <a href={`/signals#${signalAnchor(def.id)}`} className="text-sm text-signal hover:underline" data-see-all-signals>
+                See all signals →
+              </a>
+            )}
             <button type="button" className="btn-ghost py-1.5" onClick={() => ref.current?.close()}>
               Done
             </button>

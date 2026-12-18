@@ -252,6 +252,7 @@ async function matrixCells() {
     status: await dlg.locator('[data-observed-status]').getAttribute('data-observed-status'),
     summary: (await dlg.locator('[data-observed-summary]').textContent())?.trim(),
     runLink: await dlg.locator('[data-observed-run-link]').getAttribute('href'),
+    seeAll: await dlg.locator('[data-see-all-signals]').count(), // a cell's dialog links to the run instead
   }
   const pinned = (await hl()).filter((x) => x.hl === 'cross').length === 1
   if (shots) await ui.screenshot({ path: `${shots}/cell-popover-desktop.png`, caret: 'initial' })
@@ -286,14 +287,14 @@ async function matrixCells() {
   console.log('matrix cells:', JSON.stringify(res))
   return (
     cellHover && hoverCard && cleared && headerHover && rowHover && sticky === 'sticky' && pinned &&
-    observed.title === 'navigator.webdriver' && !!observed.summary && observed.runLink?.endsWith('#sig-webdriver') &&
+    observed.title === 'navigator.webdriver' && !!observed.summary && observed.runLink?.endsWith('#sig-webdriver') && observed.seeAll === 0 &&
     focusBack === 'webdriver' && !!afterRight && afterRight !== 'webdriver' && upToHeader === afterRight &&
     kbdOpens && tabStops === 1 && overflow <= 0 && !!tapBox && tapBox.height >= 28 && phoneSheet
   )
 }
 const cellsOk = await matrixCells()
 
-// Info results use the same circled-"i" icon everywhere: matrix cells, the explainer, /signals.
+// Info results use the same circled-"i" icon everywhere in the matrix; the explainer calls them "Not scored".
 async function infoIcon() {
   await ui.setViewportSize({ width: 1280, height: 900 })
   await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
@@ -303,17 +304,14 @@ async function infoIcon() {
   const all = await svgInfo('main [data-status-glyph=info]') // the matrix is the only place on the dashboard
   await ui.locator('[data-matrix] [data-signal-cell=fp_canvas]').first().click() // informational signal
   await ui.locator('dialog[open]').waitFor({ timeout: 5000 })
-  const dialog = await svgInfo('dialog[open] [data-outcome=info] [data-status-glyph=info]')
+  const dialog = await ui.locator('dialog[open] [data-how-much="Not scored"]').count()
   await ui.keyboard.press('Escape')
-  await ui.goto(`${BASE}/signals`, { waitUntil: 'load' })
-  const infoRows = await ui.locator('[data-outcome=info]').count()
-  const signalsPage = await svgInfo('[data-outcome=info] [data-status-glyph=info]')
-  const res = { matrix: matrix.length, dashboard: all.length, dialog, infoRows, signalsPage: signalsPage.length }
+  const res = { matrix: matrix.length, dashboard: all.length, dialog }
   console.log('info icon:', JSON.stringify(res))
   const svgOnly = (a) => a.every((t) => t === 'svg')
   return (
     matrix.length > 0 && svgOnly(matrix) && all.length === matrix.length && svgOnly(all) &&
-    dialog.length === 1 && dialog[0] === 'svg' && infoRows > 0 && signalsPage.length === infoRows && svgOnly(signalsPage)
+    dialog === 1
   )
 }
 const infoOk = await infoIcon()

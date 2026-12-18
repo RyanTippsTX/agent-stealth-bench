@@ -1,7 +1,9 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SiteHeader } from '~/components/SiteHeader'
-import { SignalExplainer, signalAnchor } from '~/components/SignalExplainer'
+import { SignalExplainer, WeightTag, signalAnchor } from '~/components/SignalExplainer'
+import { EvidenceBox } from '~/components/Evidence'
+import { onSummaryClick } from '~/lib/expand'
 import { STATUS_STYLE, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
@@ -744,7 +746,7 @@ function LiveSignalRow({ id, result }: { id: string; result: DisplaySignal | und
   return (
     <li id={signalAnchor(id)} data-signal={id} data-status={status} className="scroll-mt-20">
       <details className="group">
-        <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 hover:bg-ink-850/60 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:px-5 [&::-webkit-details-marker]:hidden">
+        <summary onClick={onSummaryClick} className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 hover:bg-ink-850/60 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:px-5 [&::-webkit-details-marker]:hidden">
           <span className="order-2 pt-0.5 sm:order-1">
             <span key={status} className="inline-block rounded-full motion-safe:animate-flash">
               <LivePill result={result} />
@@ -756,46 +758,24 @@ function LiveSignalRow({ id, result }: { id: string; result: DisplaySignal | und
               {hint ? <span className="text-ink-300">{hint}</span> : (result?.summary ?? 'Checking…')}
             </span>
           </span>
-          <span className="order-3 hidden pt-1 text-xs text-ink-500 transition-transform group-open:rotate-90 sm:block" aria-hidden>
-            ▸
+          <span className="order-3 flex items-center gap-2 pt-1">
+            <WeightTag def={def} />
+            <span className="hidden text-xs text-ink-500 transition-transform group-open:rotate-90 sm:block" aria-hidden>
+              ▸
+            </span>
           </span>
         </summary>
-        <div className="grid gap-4 px-4 pb-5 sm:px-5 sm:pl-[calc(7.5rem+2rem)]">
-          <div className="rounded-lg border border-ink-800 bg-ink-950/70 p-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-signal">In your browser right now</div>
-            <p className="mt-1 text-sm text-ink-200 [overflow-wrap:anywhere]">
-              {phase === 'observed' ? result!.summary : phase === 'waiting' ? `Not observed yet. ${hint}` : 'Still being measured…'}
-            </p>
-            {phase === 'observed' && result?.evidence && <Evidence evidence={result.evidence} />}
+        <div data-expand>
+          <div className="grid gap-4 px-4 pb-5 sm:px-5 sm:pl-[calc(7.5rem+2rem)]">
+            <SignalExplainer
+              def={def}
+              showTitle={false}
+              evidence={phase === 'observed' && <EvidenceBox label="Observed from your visit" evidence={result?.evidence} />}
+            />
           </div>
-          <SignalExplainer def={def} showTitle={false} />
         </div>
       </details>
     </li>
-  )
-}
-
-function fmt(v: unknown): string {
-  if (v === null || v === undefined) return '—'
-  if (typeof v === 'string') return v
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v)
-  if (Array.isArray(v) && v.every((x) => typeof x !== 'object' || x === null)) return v.length ? v.join(', ') : '(none)'
-  const s = JSON.stringify(v)
-  return s.length > 400 ? `${s.slice(0, 400)}…` : s
-}
-
-function Evidence({ evidence }: { evidence: Record<string, unknown> }) {
-  const entries = Object.entries(evidence)
-  if (!entries.length) return null
-  return (
-    <dl className="mt-2 grid gap-x-3 gap-y-1 font-mono text-[11px] sm:grid-cols-[auto_minmax(0,1fr)]">
-      {entries.map(([k, v]) => (
-        <div key={k} className="contents">
-          <dt className="text-ink-500">{k}</dt>
-          <dd className="mb-1 text-ink-300 [overflow-wrap:anywhere] sm:mb-0">{fmt(v)}</dd>
-        </div>
-      ))}
-    </dl>
   )
 }
 

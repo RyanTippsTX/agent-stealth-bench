@@ -9,7 +9,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Executes JavaScript',
     category: 'javascript',
     weight: 4,
-    how: 'The page runs a tiny script that phones home. Plain HTTP fetchers (curl, WebFetch-style tools, readers) download the HTML but never run scripts, so the beacon never arrives. "No JS" alone tells a site it is not a browser.',
+    how: 'Web pages run small programs (JavaScript) as they load. Simple fetch tools download the page\'s text but never run its code, so the page\'s check-in never arrives and the site knows it wasn\'t a browser.',
     evade: 'Use a real browser engine (headless or headed) instead of an HTTP fetch tool when the site expects a browser.',
     evaluate(ctx) {
       if (ctx.jsBeacon) return { status: 'pass', summary: 'JS beacon received.' }
@@ -22,7 +22,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Loads images & CSS',
     category: 'javascript',
     weight: 2,
-    how: 'The page embeds an invisible 1×1 image, a CSS background image and a <noscript> image. Browsers fetch subresources; text extractors don\'t. A browser that loads the <noscript> image has JavaScript turned off.',
+    how: 'A browser downloads everything a page needs, including images and stylesheets. Tools that only read the text skip them, so this page includes a few invisible images to see which get fetched.',
     evade: 'Render the page in a browser, or fetch the page\'s subresources the way a browser would.',
     evaluate(ctx) {
       if (!ctx.page) return na('Page was never loaded.')
@@ -38,7 +38,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Same client for HTML, assets & JS',
     category: 'consistency',
     weight: 2,
-    how: 'A site sees the IP and User-Agent of every request. When the HTML is fetched from one IP and the JavaScript beacons arrive from another (or with another UA), the "browser" is really several systems glued together — e.g. a server-side fetch followed by a cloud renderer.',
+    how: 'A real browser loads a page, its images and its scripts over the same connection, as the same software. When they arrive from different IPs or claim different software, the "browser" is really several systems stitched together.',
     evade: 'Make every request of a session come from the same browser, the same IP and the same headers.',
     evaluate(ctx) {
       const reqs = ctx.requests.filter((r) => r && r.ip)
@@ -55,7 +55,7 @@ export const jsSignals: SignalDef[] = [
     name: 'JS User-Agent matches HTTP',
     category: 'consistency',
     weight: 3,
-    how: 'navigator.userAgent in JavaScript should equal the User-Agent header. Tools that patch one but not the other (e.g. setting a header override but not the JS property) give themselves away.',
+    how: 'A browser states its identity twice: once in the request, and again to the page\'s scripts. Tools that change one but not the other end up with two different identities.',
     evade: 'Override the UA at the browser level (CDP Emulation.setUserAgentOverride or a launch flag) so headers, navigator.userAgent and workers agree.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -70,7 +70,7 @@ export const jsSignals: SignalDef[] = [
     name: 'OS story is consistent',
     category: 'consistency',
     weight: 3,
-    how: 'The UA string, navigator.platform, navigator.userAgentData.platform and client hints each state the OS. A Linux server pretending to be "Windows Chrome" usually forgets at least one of them.',
+    how: 'A browser reports its operating system in several places. A Linux server pretending to be Windows usually forgets to change at least one of them.',
     evade: 'Run on the OS you claim, or spoof every platform surface together (anti-detect browsers do this as a "profile").',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -93,7 +93,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Touch support matches device',
     category: 'consistency',
     weight: 2,
-    how: 'Phones have touch screens and coarse pointers; desktops have a mouse with hover. A "mobile Safari" UA with zero touch points (or no hover-capable pointer on desktop) is an emulated device.',
+    how: 'Phones have touch screens; desktops have a mouse that can hover. A browser claiming to be an iPhone but reporting no touch support is an emulated device.',
     evade: 'Emulate the full device profile (touch, pointer media queries, screen size) — not just the UA.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -110,7 +110,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Timezone matches IP location',
     category: 'consistency',
     weight: 2,
-    how: 'JavaScript reveals the system timezone (Intl API); the IP reveals an approximate location. A browser set to America/New_York connecting from a Frankfurt datacenter suggests a proxy or VPN. Servers left on UTC are another classic tell.',
+    how: 'Pages can read your computer\'s time zone, and your IP shows roughly where you are. A New York time zone connecting from a Frankfurt data center suggests a proxy; servers left on UTC stand out too.',
     evade: 'Set the browser timezone to match the exit IP (most cloud-browser products do this automatically with their proxies).',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -138,7 +138,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Language matches headers & country',
     category: 'consistency',
     weight: 1,
-    how: 'navigator.languages should agree with the Accept-Language header, and is usually plausible for the IP country. A mismatch suggests header injection or a proxy far from the "user".',
+    how: 'The languages your browser reports to scripts should match the ones it sends with the request, and usually fit your country. A mismatch suggests a tool added the headers, or a proxy far from the user.',
     evade: 'Set locale, Accept-Language and proxy country together.',
     evaluate(ctx) {
       const fp = ctx.fingerprint

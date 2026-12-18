@@ -2,7 +2,8 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalStatus } from '~/lib/signals'
+import { RISK_BANDS, riskBand, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type RiskScore, type SignalStatus } from '~/lib/signals'
+import { HoverTip } from './HoverTip'
 import { setRunPlacement, updateRun, type DashboardRun } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { runTime, timeAgo } from '~/lib/time'
@@ -31,17 +32,91 @@ const HL = {
   cross: 'bg-ink-700 inset-ring inset-ring-signal/45',
 } as const
 
-/** Runs × signals, one row per run, oldest first, with an "add run" row at the bottom. */
+export type MatrixView = 'compact' | 'detailed'
+const VIEW_KEY = 'asb.matrix-view'
+const NO_FRESH: ReadonlySet<string> = new Set()
+
+/**
+ * Compact (small squares, every column on one screen) or detailed (signal names on the headers). The
+ * choice is remembered in this browser. Phones always get compact: both views scroll sideways there,
+ * and compact scrolls less. Server render is compact; a saved "detailed" applies after hydration.
+ */
+export function useMatrixView() {
+  const [pref, setPref] = useState<MatrixView>('compact')
+  const [wide, setWide] = useState(false)
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(VIEW_KEY) === 'detailed') setPref('detailed')
+    } catch {}
+    const mq = window.matchMedia('(min-width: 640px)')
+    const on = () => setWide(mq.matches)
+    on()
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  const setView = (v: MatrixView) => {
+    setPref(v)
+    try {
+      localStorage.setItem(VIEW_KEY, v)
+    } catch {}
+  }
+  return { view: wide ? pref : 'compact', pref, setView } as const
+}
+
+/** Compact | Detailed switch for the matrix heading. */
+export function ViewToggle({ value, onChange, className = '' }: { value: MatrixView; onChange: (v: MatrixView) => void; className?: string }) {
+  return (
+    <div className={`items-center rounded-lg border border-ink-700 p-0.5 text-xs ${className}`} role="group" aria-label="Matrix view" data-matrix-view={value}>
+      {(['compact', 'detailed'] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={value === v}
+          data-matrix-view-option={v}
+          onClick={() => onChange(v)}
+          className={`cursor-pointer rounded-md px-2.5 py-1 font-medium capitalize transition-colors focus-visible:outline-2 focus-visible:outline-signal ${value === v ? 'bg-ink-700 text-ink-100' : 'text-ink-400 hover:text-ink-200'}`}
+        >
+          {v}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A pulsing dot next to the matrix title while any run is in flight. */
+export function LiveBadge() {
+  return (
+    <HoverTip tip="Updates live for runs in progress">
+      <span className="inline-flex cursor-default items-center gap-1.5 text-xs text-ink-400" data-live>
+        <span className="h-2 w-2 animate-pulse rounded-full bg-signal" aria-hidden />
+        Live
+      </span>
+    </HoverTip>
+  )
+}
+
+/**
+ * Runs × signals, one row per run, oldest first, with an "add run" row at the bottom (when onAdd is given).
+ * `sheet` drops the card and its scroll box: the table takes its natural size and the page scrolls, like a
+ * spreadsheet, with the header row and run column frozen.
+ */
 export function Matrix({
   runs: newestFirst,
-  fresh,
+  fresh = NO_FRESH,
   onAdd,
+  view,
+  sheet = false,
 }: {
   runs: DashboardRun[]
   /** ids of rows created moments ago (highlighted) */
-  fresh: ReadonlySet<string>
-  onAdd: (title?: string) => Promise<string | null>
+  fresh?: ReadonlySet<string>
+  onAdd?: (title?: string) => Promise<string | null>
+  view: MatrixView
+  sheet?: boolean
 }) {
+  const compact = view === 'compact'
+  // the run cell's content width: titles wrap inside it
+  const inner = compact ? 'w-38 sm:w-52' : 'w-38 sm:w-62'
   const router = useRouter()
   // pinned runs first (most recently pinned on top), then the rest oldest first
   const at = (d: string | null) => (d ? new Date(d).getTime() : 0)
@@ -54,6 +129,49 @@ export function Matrix({
   const tableRef = useRef<HTMLTableElement>(null)
   const [open, setOpen] = useState<{ signal: string; runId?: string; observed?: ObservedSignal } | null>(null)
   const [tip, setTip] = useState<CellTipData | null>(null)
+  // Touch has no hover: the first tap on a cell or header shows what a mouse would get on hover, a second
+  // tap on the same one opens it. Tapping anywhere else dismisses the preview.
+  const pointer = useRef('mouse')
+  const touched = (e: React.MouseEvent) => pointer.current !== 'mouse' && e.detail > 0
+  const showTip = (el: Element, t: Omit<CellTipData, 'rect' | 'touch' | 'anchor'>, touch = false) =>
+    setTip({ ...t, rect: el.getBoundingClientRect(), touch, anchor: el as HTMLElement })
+  const hoverTip = (t: Omit<CellTipData, 'rect' | 'touch' | 'anchor'>) => ({
+    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && showTip(e.currentTarget, t),
+    onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && setTip(null),
+  })
+  /** For a touch tap: preview first (returns true), or let the tap through when this one is already previewed. */
+  const preview = (e: React.MouseEvent, t: Omit<CellTipData, 'rect' | 'touch' | 'anchor'>, at: Hover) => {
+    if (!touched(e) || tip?.key === t.key) return false
+    showTip(e.currentTarget, t, true)
+    setHover(at)
+    return true
+  }
+  useEffect(() => {
+    if (!tip?.touch) return
+    const away = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.('[data-signal-cell], [data-signal-header], [data-category-band], [data-risk-header], [data-risk-cell], [data-cell-tip]')) {
+        setTip(null)
+        setHover(NO_HOVER)
+      }
+    }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [tip?.touch])
+  const headTip = (s: { id: string; name: string }) => ({ key: `sig:${s.id}`, name: s.name, summary: 'What it checks and how sites use it' })
+  /** A signal tapped in a category's list: bring its column into view and preview its header, as if tapped. */
+  const pickSignal = (id: string) => {
+    const el = tableRef.current?.querySelector<HTMLElement>(`[data-signal-header="${id}"]`)
+    if (!el) return
+    setTip(null)
+    el.scrollIntoView({ block: 'nearest', inline: 'center' })
+    // after the scroll event (which hides any open preview) has gone by
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        showTip(el, headTip(SIGNALS_BY_ID[id]), true)
+        setHover({ row: null, col: id })
+      }),
+    )
+  }
   const [hover, setHover] = useState<Hover>(NO_HOVER)
   // roving tabindex: one signal cell is in the tab order, arrow keys move between cells
   const [active, setActive] = useState({ r: 0, c: 0 })
@@ -70,6 +188,9 @@ export function Matrix({
 
   // One delegated handler for mouse and keyboard focus: every highlightable cell carries data-r / data-c.
   const track = (e: React.SyntheticEvent) => {
+    // a tap's emulated mouseover: taps set the crosshair themselves (and iOS swallows the click if a
+    // mouseover makes something appear, like the compact column label)
+    if (e.type === 'mouseover' && pointer.current !== 'mouse') return
     const cell = (e.target as Element).closest<HTMLElement>('td, th')
     const next = { row: cell?.dataset.r ?? null, col: cell?.dataset.c ?? null }
     setHover((h) => (h.row === next.row && h.col === next.col ? h : next))
@@ -106,19 +227,34 @@ export function Matrix({
     focusCell(0, c)
   }
 
+  const Frame = sheet ? SheetFrame : CardFrame
   return (
-    <div className="card overflow-hidden">
-      {tip && <CellTip tip={tip} onGone={() => setTip(null)} />}
+    <>
+      {tip && (
+        <CellTip
+          tip={tip}
+          onGone={() => setTip(null)}
+          // touch previews are tappable: a cell's or header's opens it (as a second tap would), a category's lists signals to jump to
+          onTap={tip.touch && !tip.list ? (tip.body ? () => setTip(null) : () => tip.anchor?.click()) : undefined}
+          onPick={tip.touch && tip.list ? pickSignal : undefined}
+        />
+      )}
       <SignalDialog
         def={open ? SIGNALS_BY_ID[open.signal] : null}
         observed={open?.observed}
-        onClose={() => setOpen(null)}
+        onClose={() => {
+          setOpen(null)
+          if (pointer.current !== 'mouse') setHover(NO_HOVER)
+        }}
       />
-      <ScrollX>
+      <Frame>
         <table
           ref={tableRef}
           data-matrix
-          className="border-separate border-spacing-0 text-sm"
+          className={`border-separate border-spacing-0 text-sm ${compact && !sheet ? 'lg:w-full' : ''}`}
+          onPointerDown={(e) => {
+            pointer.current = e.pointerType
+          }}
           onMouseOver={track}
           onMouseLeave={clear}
           onFocus={track}
@@ -126,24 +262,39 @@ export function Matrix({
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) clear()
           }}
         >
-          <thead>
+          <thead className={`select-none [-webkit-touch-callout:none] ${sheet ? 'sticky top-0 z-30' : ''}`}>
             <tr>
-              <th data-matrix-run-col className="w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[280px]" rowSpan={2}>
+              <th data-matrix-run-col className={`w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 ${sheet ? 'sticky left-0 z-20' : ''} ${compact ? 'sm:w-60 sm:min-w-60' : 'sm:w-[280px] sm:min-w-[280px]'}`} rowSpan={2}>
                 <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Run</div>
               </th>
-              <th className="border-b border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400" rowSpan={2}>
+              <th
+                className="cursor-default border-b border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400 hover:text-ink-200"
+                rowSpan={2}
+                data-risk-header
+                {...hoverTip(RISK_HEAD_TIP)}
+                onClick={(e) => {
+                  // touch: tap shows the explanation, tap again hides it
+                  if (touched(e) && !preview(e, RISK_HEAD_TIP, NO_HOVER)) setTip(null)
+                }}
+              >
                 Risk
               </th>
               {cats.map((c) => {
                 const on = c.signals.some((s) => s.id === hl.col)
+                const band = { key: `cat:${c.category}`, name: c.label, summary: c.blurb, list: c.signals.map((s) => ({ id: s.id, name: s.name })) }
                 return (
                   <th
                     key={c.category}
                     colSpan={c.signals.length}
-                    className={`border-b border-l border-ink-700 bg-ink-900 px-2 py-2 text-center text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap transition-colors ${on ? 'text-ink-100' : 'text-ink-300'}`}
-                    title={c.blurb}
+                    data-category-band={c.category}
+                    className={`cursor-default border-b border-l border-ink-700 bg-ink-900 py-2 text-center text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap transition-colors ${compact ? 'px-1.5' : 'px-2'} ${on ? 'text-ink-100' : 'text-ink-300 hover:text-ink-100'}`}
+                    {...hoverTip(band)}
+                    onClick={(e) => {
+                      // touch: tap shows the list, tap again hides it
+                      if (touched(e) && !preview(e, band, NO_HOVER)) setTip(null)
+                    }}
                   >
-                    {c.label}
+                    {compact ? (SHORT_CATEGORY[c.category] ?? c.label) : c.label}
                   </th>
                 )
               })}
@@ -153,27 +304,53 @@ export function Matrix({
                 c.signals.map((s, i) => {
                   const on = hl.col === s.id
                   const ci = signals.indexOf(s)
+                  const head = headTip(s)
+                  // compact: while a cell is hovered or open, name its column above the tick
+                  const label = compact && on && hl.row !== null
+                  const edge = ci < 4 ? 'left-0' : ci > signals.length - 5 ? 'right-0' : 'left-1/2 -translate-x-1/2'
                   return (
                     <th
                       key={s.id}
                       data-c={s.id}
                       data-hl={on ? 'col' : undefined}
-                      className={`border-b border-ink-700 align-bottom p-0 ${i === 0 ? 'border-l' : ''} ${on ? `${HL.line} shadow-[inset_0_-2px_0_var(--color-signal)]` : 'bg-ink-900'}`}
+                      className={`relative border-b border-ink-700 align-bottom p-0 ${i === 0 ? 'border-l' : ''} ${on ? `${HL.line} shadow-[inset_0_-2px_0_var(--color-signal)]` : 'bg-ink-900'}`}
                     >
+                      {label && (
+                        <span
+                          className={`pointer-events-none absolute bottom-full z-10 mb-1 rounded bg-ink-700 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-ink-100 shadow-md shadow-black/40 ${edge}`}
+                          data-column-label
+                        >
+                          {s.name}
+                        </span>
+                      )}
                       <button
                         type="button"
                         data-signal-header={s.id}
                         aria-haspopup="dialog"
                         aria-label={`${s.name}: what this signal means`}
-                        title={`${s.name} (click for details)`}
-                        onClick={() => setOpen({ signal: s.id })}
+                        onClick={(e) => {
+                          if (preview(e, head, { row: null, col: s.id })) return
+                          setTip(null)
+                          setOpen({ signal: s.id })
+                        }}
+                        {...hoverTip(head)}
                         onKeyDown={(e) => onHeaderKey(e, ci)}
-                        className={`group/sig mx-auto flex h-40 w-7 cursor-pointer flex-col items-center justify-end gap-1 overflow-hidden pb-2 focus-visible:text-signal focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${on ? 'text-signal' : 'text-ink-400'}`}
+                        className={
+                          compact
+                            ? 'group/sig mx-auto grid h-6 w-full min-w-5 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal'
+                            : `group/sig mx-auto flex w-7 cursor-pointer ${sheet ? 'min-h-40' : 'h-40'} flex-col items-center justify-end gap-1 overflow-hidden pb-2 focus-visible:text-signal focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${on ? 'text-signal' : 'text-ink-400 hover:text-ink-200'}`
+                        }
                       >
-                        <span className={`[writing-mode:vertical-rl] rotate-180 max-h-32 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-normal underline decoration-dotted underline-offset-2 ${on ? 'decoration-signal' : 'decoration-ink-500'}`}>
-                          {s.name}
-                        </span>
-                        <InfoIcon />
+                        {compact ? (
+                          <span className={`h-2.5 w-1 rounded-full transition-colors ${on ? 'bg-signal' : 'bg-ink-600 group-hover/sig:bg-ink-300'}`} aria-hidden />
+                        ) : (
+                          <>
+                            <span className={`[writing-mode:vertical-rl] rotate-180 ${sheet ? '' : 'max-h-32'} overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-normal underline decoration-dotted underline-offset-2 ${on ? 'decoration-signal' : 'decoration-ink-500'}`}>
+                              {s.name}
+                            </span>
+                            <InfoIcon />
+                          </>
+                        )}
                       </button>
                     </th>
                   )
@@ -187,21 +364,23 @@ export function Matrix({
               const byId = new Map(run.analysis.signals.map((s) => [s.id, s]))
               const rowOn = hl.row === run.id
               const title = run.title
+              const riskTip = { key: `risk:${run.id}`, name: 'Bot risk score', summary: run.analysis.risk.label, wide: true, body: <RiskCellBody risk={run.analysis.risk} /> }
               return (
                 <tr key={run.id} data-run-row={run.id} data-pinned={run.pinned_at ? '' : undefined} className="group/row">
                   <td
                     data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
-                    className={`group/cell w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 px-3 py-2.5 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
+                    className={`group/cell w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 px-3 py-2.5 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${sheet ? 'sticky left-0 z-10' : ''} ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
                   >
-                    {/* fixed width so long titles truncate instead of widening the column */}
-                    <div className="w-38 sm:w-62">
+                    {/* fixed width: long titles wrap onto more lines instead of widening the column */}
+                    <div className={inner}>
                     <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
-                    <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-400">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-400">
                       <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
-                      <span aria-hidden>·</span>
                       {/* relative time differs between the server render and hydration */}
-                      <span className="truncate" suppressHydrationWarning>{runTime(run.created_at)}</span>
+                      <span className="whitespace-nowrap" suppressHydrationWarning>
+                        {runTime(run.created_at)}
+                      </span>
                     </div>
                     {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} />}
                     </div>
@@ -209,17 +388,24 @@ export function Matrix({
                   <td
                     data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
-                    className={`border-b border-ink-800 px-2 text-center align-middle ${rowOn ? HL.line : ''}`}
+                    data-risk-cell
+                    className={`cursor-default border-b border-ink-800 px-2 text-center align-middle ${rowOn ? HL.line : ''}`}
+                    {...hoverTip(riskTip)}
+                    onClick={(e) => {
+                      if (touched(e) && !preview(e, riskTip, { row: run.id, col: null })) setTip(null)
+                    }}
                   >
-                    <RiskBadge score={run.analysis.risk.score} label={run.analysis.risk.label} />
+                    <RiskBadge score={run.analysis.risk.score} label={run.analysis.risk.label} nativeTitle={false} />
                   </td>
                   {cats.flatMap((c) =>
                     c.signals.map((s, i) => {
                       const r = byId.get(s.id)
-                      const st = STATUS_STYLE[r?.status ?? 'na']
+                      // info results are context, not a verdict: quiet grey in the grid so red and yellow stand out
+                      const st = r?.status === 'info' ? { ...STATUS_STYLE.info, ...QUIET_INFO } : STATUS_STYLE[r?.status ?? 'na']
                       const ci = signals.indexOf(s)
                       const line = lineCls(run.id, s.id)
                       const name = SIGNALS_BY_ID[s.id].name
+                      const cellTip = { key: `${run.id}:${s.id}`, name, status: r?.status ?? 'na', summary: r?.summary ?? 'Not observed yet' }
                       return (
                         <td
                           key={s.id}
@@ -235,11 +421,9 @@ export function Matrix({
                             tabIndex={ri === ar && ci === ac ? 0 : -1}
                             aria-haspopup="dialog"
                             aria-label={`${name}, ${title}: ${st.label}. Show details`}
-                            onMouseEnter={(e) =>
-                              setTip({ rect: e.currentTarget.getBoundingClientRect(), name, status: r?.status ?? 'na', summary: r?.summary ?? 'Not observed yet' })
-                            }
-                            onMouseLeave={() => setTip(null)}
-                            onClick={() => {
+                            {...hoverTip(cellTip)}
+                            onClick={(e) => {
+                              if (preview(e, cellTip, { row: run.id, col: s.id })) return
                               setTip(null)
                               setOpen({
                                 signal: s.id,
@@ -249,9 +433,9 @@ export function Matrix({
                             }}
                             onFocus={() => setActive({ r: ri, c: ci })}
                             onKeyDown={(e) => onCellKey(e, ri, ci)}
-                            className="mx-auto grid h-8 w-7 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal"
+                            className={`mx-auto grid cursor-pointer touch-manipulation place-items-center select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${compact ? 'h-8 w-full min-w-5' : 'h-8 w-7'}`}
                           >
-                            <span className={`grid h-6 w-6 place-items-center rounded-md text-[11px] font-bold ${st.bg} ${st.text}`} aria-hidden>
+                            <span className={`grid place-items-center font-bold ${compact ? 'h-4 w-4 rounded-[4px] text-[9px]' : 'h-6 w-6 rounded-md text-[11px]'} ${st.bg} ${st.text}`} aria-hidden>
                               {r ? <StatusGlyph status={r.status} /> : ''}
                             </span>
                           </button>
@@ -262,12 +446,27 @@ export function Matrix({
                 </tr>
               )
             })}
-            <AddRow span={signals.length + 1} onAdd={onAdd} />
+            {onAdd && <AddRow span={signals.length + 1} onAdd={onAdd} inner={inner} />}
           </tbody>
         </table>
-      </ScrollX>
+      </Frame>
+    </>
+  )
+}
+
+const QUIET_INFO = { bg: 'bg-ink-700/70', text: 'text-ink-400' }
+
+function CardFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="card overflow-hidden">
+      <ScrollX>{children}</ScrollX>
     </div>
   )
+}
+
+/** Full-page sheet: no scroll box of its own, so the page scrolls and sticky cells stick to the window. */
+function SheetFrame({ children }: { children: React.ReactNode }) {
+  return <div className="w-max border border-ink-700 bg-ink-900" data-matrix-sheet>{children}</div>
 }
 
 /**
@@ -282,7 +481,9 @@ function ScrollX({ children }: { children: React.ReactNode }) {
     if (!el) return
     const update = () => {
       const runCol = el.querySelector('[data-matrix-run-col]')
-      const inset = runCol ? Math.max(0, runCol.getBoundingClientRect().right - el.getBoundingClientRect().left) : 0
+      // the run column is sticky from sm up (and in landscape); on narrow phones it scrolls away, so the fade starts at the edge
+      const sticky = runCol && getComputedStyle(runCol).position === 'sticky'
+      const inset = sticky ? Math.max(0, runCol.getBoundingClientRect().right - el.getBoundingClientRect().left) : 0
       const next = { left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1, inset: Math.round(inset) }
       setEdge((e) => (e.left === next.left && e.right === next.right && e.inset === next.inset ? e : next))
     }
@@ -301,7 +502,7 @@ function ScrollX({ children }: { children: React.ReactNode }) {
     if (el) el.scrollBy({ left: dir * Math.max(200, (el.clientWidth - edge.inset) * 0.8), behavior: 'smooth' })
   }
   const btn =
-    'pointer-events-auto mt-28 grid h-8 w-8 place-items-center rounded-full border border-ink-600 bg-ink-800 text-ink-200 shadow-lg shadow-black/40 hover:border-signal hover:text-signal'
+    'pointer-events-auto mt-12 grid h-8 w-8 place-items-center rounded-full border border-ink-600 bg-ink-800 text-ink-200 shadow-lg shadow-black/40 hover:border-signal hover:text-signal'
   return (
     // isolate: the fades and sticky column stack only among themselves, never above the sticky site header
     <div className="relative isolate">
@@ -477,38 +678,147 @@ function RunTitle({
         onBlur={() => void commit()}
       />
     )
+  // the notes icon is glued to the title's last word, so it never wraps onto a line by itself
+  // (unless that word is very long: nowrap would push it out of the cell)
+  const lastSpace = run.title.trimEnd().lastIndexOf(' ') + 1
+  const cut = run.title.length - lastSpace > 14 ? run.title.length : lastSpace
   return (
-    <div className={`flex min-w-0 items-center font-medium leading-snug ${fresh ? 'rounded text-signal motion-safe:animate-flash' : ''}`} data-row-title data-fresh={fresh || undefined}>
+    <div className={`min-w-0 font-medium leading-snug [overflow-wrap:anywhere] ${fresh ? 'rounded text-signal motion-safe:animate-flash' : ''}`} data-row-title data-fresh={fresh || undefined}>
       {run.pinned_at && (
-        <span className="mr-1 shrink-0 text-signal" role="img" aria-label="Pinned" data-pin-mark>
+        <span className="mr-1 inline-block align-[-2px] text-signal" role="img" aria-label="Pinned" data-pin-mark>
           <PinIcon />
         </span>
       )}
-      <Link to="/runs/$runId" params={{ runId: run.id }} className="truncate hover:text-signal" title={run.title}>
-        {run.title}
-      </Link>
-      {run.notes && <NotesHint notes={run.notes} />}
+      {run.notes ? (
+        <>
+          <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">
+            {run.title.slice(0, cut)}
+            <span className="whitespace-nowrap">{run.title.slice(cut)}</span>
+          </Link>
+          <span className="whitespace-nowrap">
+            {'\u2060'}
+            <NotesHint notes={run.notes} />
+          </span>
+        </>
+      ) : (
+        <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">
+          {run.title}
+        </Link>
+      )}
     </div>
   )
 }
 
-/**
- * An info icon after the title when the run has notes; hovering or focusing it shows them. The bubble is
- * position: fixed so the matrix's scroll box can't clip it.
- */
-interface CellTipData {
-  rect: DOMRect
-  name: string
-  status: SignalStatus
-  summary: string
+/** Category names short enough for a band over two narrow columns. */
+const SHORT_CATEGORY: Partial<Record<string, string>> = {
+  identity: 'Identity',
+  javascript: 'JS',
+  automation: 'Automation',
+  fingerprint: 'Fingerprint',
 }
+
+interface CellTipData {
+  /** what it belongs to, so a second tap on the same thing opens it */
+  key: string
+  rect: DOMRect
+  /** shown by a tap rather than hover */
+  touch?: boolean
+  /** what was hovered or tapped */
+  anchor?: HTMLElement
+  name: string
+  /** absent for a column header */
+  status?: SignalStatus
+  summary: string
+  /** a category band: the signals under it */
+  list?: { id: string; name: string }[]
+  /** custom content instead of `summary` (the risk score cards) */
+  body?: React.ReactNode
+  /** a little wider, for the risk cards */
+  wide?: boolean
+}
+
+const TONE_TEXT = { pass: 'text-pass', warn: 'text-warn', fail: 'text-fail' } as const
+
+/** The Risk column header's card: what the score estimates, then what each band would mean on a typical site. */
+function RiskHeadBody() {
+  return (
+    <div data-risk-explainer>
+      <p className="mt-0.5 text-ink-300">
+        How bot defenses on a typical website would likely treat each run, from 0 (a person) to 100 (an obvious bot).
+      </p>
+      <ul className="mt-2 space-y-1.5">
+        {RISK_BANDS.map((b) => (
+          <li key={b.label} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-2">
+            <span className={`font-mono ${TONE_TEXT[b.tone]}`}>
+              {b.from}–{b.to}
+            </span>
+            <span>
+              <span className="font-medium text-ink-100">{b.label}</span>
+              <span className="block text-ink-400">{b.meaning}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-ink-500">
+        Each signal counts by how much real sites rely on it. One decisive tell, like "bot" in the User-Agent, puts it at 60 or more.
+      </p>
+    </div>
+  )
+}
+
+/** A run's risk cell card: its band, what a typical site would do, and the tells that cost the most. */
+function RiskCellBody({ risk }: { risk: RiskScore }) {
+  const band = riskBand(risk.score)
+  if (!band) return <p className="mt-0.5 text-ink-300">No score yet: nothing has been observed for this run.</p>
+  const top = risk.contributions.slice(0, 3)
+  return (
+    <div data-risk-detail>
+      <p className="mt-0.5">
+        <span className={`font-mono font-medium ${TONE_TEXT[band.tone]}`}>{risk.score}</span>
+        <span className="text-ink-500">/100</span>
+        <span className="mx-1.5 text-ink-600">·</span>
+        <span className={`font-medium ${TONE_TEXT[band.tone]}`}>{band.label}</span>
+      </p>
+      <p className="mt-0.5 text-ink-300">{band.meaning}</p>
+      {top.length > 0 && (
+        <>
+          <div className="mt-2 text-[10px] font-medium uppercase tracking-wider text-ink-500">Biggest tells</div>
+          <ul className="mt-0.5 space-y-0.5">
+            {top.map((c) => (
+              <li key={c.id} className="flex justify-between gap-3">
+                <span className="text-ink-200">{c.name}</span>
+                <span className={`shrink-0 font-mono ${STATUS_STYLE[c.status].text}`}>+{c.points}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
+const RISK_HEAD_TIP = { key: 'risk:head', name: 'Bot risk score', summary: 'How other sites would likely treat each run', wide: true, body: <RiskHeadBody /> }
 
 /**
  * Hover card for a matrix cell, shown at once (no native title delay): the signal, this run's verdict and
  * summary, and a hint that the cell opens the full explanation. Portaled and position: fixed so neither the
  * matrix's scroll box nor the sticky run column can clip or cover it; any scroll hides it.
  */
-function CellTip({ tip, onGone }: { tip: CellTipData; onGone: () => void }) {
+function CellTip({
+  tip,
+  onGone,
+  onTap,
+  onPick,
+}: {
+  tip: CellTipData
+  onGone: () => void
+  /** touch: tapping the card does what it describes */
+  onTap?: () => void
+  /** touch: a category's signals are buttons */
+  onPick?: (id: string) => void
+}) {
+  // A touch preview catches taps (never passing them to what's underneath); a hover card never sees the pointer.
+  const live = !!(onTap || onPick)
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   useLayoutEffect(() => {
@@ -516,35 +826,86 @@ function CellTip({ tip, onGone }: { tip: CellTipData; onGone: () => void }) {
     if (!el) return
     const { width, height } = el.getBoundingClientRect()
     const gap = 6
+    const vh = window.innerHeight
     const left = Math.min(Math.max(8, tip.rect.left + tip.rect.width / 2 - width / 2), window.innerWidth - width - 8)
     const below = tip.rect.bottom + gap
-    const top = below + height > window.innerHeight - 8 ? tip.rect.top - gap - height : below
+    const above = tip.rect.top - gap - height
+    // below if it fits, else above, else as close as fits on screen (it scrolls inside if taller than the window)
+    const top = below + height <= vh - 8 ? below : above >= 8 ? above : Math.max(8, Math.min(below, vh - 8 - height))
     setPos({ left, top })
   }, [tip])
   useEffect(() => {
-    window.addEventListener('scroll', onGone, true)
-    return () => window.removeEventListener('scroll', onGone, true)
+    // any scroll hides it, except scrolling the card itself
+    const gone = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) onGone()
+    }
+    window.addEventListener('scroll', gone, true)
+    return () => window.removeEventListener('scroll', gone, true)
   }, [onGone])
-  const st = STATUS_STYLE[tip.status]
+  const st = tip.status ? STATUS_STYLE[tip.status] : null
   return createPortal(
     <div
       ref={ref}
-      role="tooltip"
-      className="pointer-events-none fixed z-50 w-max max-w-72 rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-left text-xs leading-relaxed text-ink-200 shadow-xl shadow-black/40"
+      role={onTap ? 'button' : 'tooltip'}
+      className={`fixed z-50 max-h-[calc(100dvh-1rem)] w-max ${tip.wide ? 'max-w-80' : 'max-w-72'} overflow-y-auto overscroll-contain rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-left text-xs leading-relaxed text-ink-200 shadow-xl shadow-black/40 select-none [-webkit-touch-callout:none] ${live ? 'pointer-events-auto' : 'pointer-events-none'} ${onTap ? 'cursor-pointer active:border-ink-500 active:bg-ink-800' : ''}`}
       style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}
       data-cell-tip
+      data-tappable={onTap ? '' : undefined}
+      onClick={onTap}
     >
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-medium text-ink-100">{tip.name}</span>
-        <span className={`shrink-0 font-medium ${st.text}`}>{st.label}</span>
+        {st && <span className={`shrink-0 font-medium ${st.text}`}>{st.label}</span>}
       </div>
-      <p className="mt-0.5 text-ink-300">{tip.summary}</p>
-      <p className="mt-1.5 text-ink-500">Click for details</p>
+      {tip.body ? (
+        tip.body
+      ) : tip.list ? (
+        <>
+          <p className="mt-0.5 text-ink-300">{tip.summary}</p>
+          <ul className={`mt-1.5 text-ink-200 ${onPick ? '-mx-1.5' : 'space-y-0.5'}`} data-category-signals>
+            {tip.list.map((s) => (
+              <li key={s.id}>
+                {onPick ? (
+                  <button
+                    type="button"
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-1.5 py-1.5 text-left active:bg-ink-700"
+                    data-pick-signal={s.id}
+                    onClick={() => onPick(s.id)}
+                  >
+                    {s.name}
+                    <span className="text-ink-500" aria-hidden>›</span>
+                  </button>
+                ) : (
+                  <span className="flex gap-1.5">
+                    <span className="text-ink-500" aria-hidden>·</span>
+                    {s.name}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          {onPick && <p className="mt-1 text-ink-500">Tap one to find its column</p>}
+        </>
+      ) : st ? (
+        <>
+          <p className="mt-0.5 text-ink-300">{tip.summary}</p>
+          <p className={`mt-1.5 ${onTap ? 'font-medium text-signal' : 'text-ink-500'}`}>{onTap ? 'Tap for details ›' : 'Click for details'}</p>
+        </>
+      ) : (
+        <p className={`mt-0.5 ${onTap ? 'font-medium text-signal' : 'text-ink-500'}`}>
+          {onTap ? 'Tap for' : 'Click for'} {tip.summary.charAt(0).toLowerCase() + tip.summary.slice(1)}
+          {onTap && ' ›'}
+        </p>
+      )}
     </div>,
     document.body,
   )
 }
 
+/**
+ * An info icon after the title when the run has notes; hovering or focusing it shows them. The bubble is
+ * position: fixed so the matrix's scroll box can't clip it.
+ */
 function NotesHint({ notes }: { notes: string }) {
   const ref = useRef<HTMLButtonElement>(null)
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
@@ -558,7 +919,7 @@ function NotesHint({ notes }: { notes: string }) {
       <button
         ref={ref}
         type="button"
-        className="grid h-5 w-5 shrink-0 cursor-help place-items-center rounded text-ink-500 hover:text-signal focus-visible:outline-2 focus-visible:outline-signal"
+        className="ml-0.5 inline-grid h-5 w-5 cursor-help place-items-center rounded align-middle -translate-y-0.5 text-ink-500 hover:text-signal focus-visible:outline-2 focus-visible:outline-signal"
         aria-label={`Notes: ${notes}`}
         data-row-notes
         onMouseEnter={show}
@@ -589,7 +950,7 @@ function NotesHint({ notes }: { notes: string }) {
  * or Add. The new run shows as a pending row right away, until the real one arrives; the field stays open
  * for the next one. Escape, or clicking away with it empty, closes it.
  */
-function AddRow({ span, onAdd }: { span: number; onAdd: (title?: string) => Promise<string | null> }) {
+function AddRow({ span, onAdd, inner }: { span: number; onAdd: (title?: string) => Promise<string | null>; inner: string }) {
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState('')
   const [pending, setPending] = useState<{ key: number; title: string }[]>([])
@@ -619,8 +980,8 @@ function AddRow({ span, onAdd }: { span: number; onAdd: (title?: string) => Prom
       {pending.map((p) => (
         <tr key={p.key} data-pending-row aria-live="polite">
           <td className={cell}>
-            <div className="w-38 sm:w-62">
-              <div className="truncate font-medium text-ink-300">{p.title || 'New run'}</div>
+            <div className={inner}>
+              <div className="font-medium [overflow-wrap:anywhere] text-ink-300">{p.title || 'New run'}</div>
               <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-500">
                 <span className="h-3 w-3 animate-spin rounded-full border-2 border-ink-600 border-t-signal" aria-hidden />
                 Adding…
@@ -635,7 +996,7 @@ function AddRow({ span, onAdd }: { span: number; onAdd: (title?: string) => Prom
           {editing ? (
             <form
               ref={formRef}
-              className="relative w-38 sm:w-62"
+              className={`relative ${inner}`}
               onSubmit={(e) => {
                 e.preventDefault()
                 void submit()
@@ -649,7 +1010,7 @@ function AddRow({ span, onAdd }: { span: number; onAdd: (title?: string) => Prom
                 className="input h-9 w-full py-1 pr-16 text-sm"
                 value={title}
                 maxLength={TITLE_MAX}
-                placeholder="Name it (optional)"
+                placeholder="Name it"
                 aria-label="New run name (optional)"
                 autoComplete="off"
                 data-add-row-input
@@ -666,6 +1027,10 @@ function AddRow({ span, onAdd }: { span: number; onAdd: (title?: string) => Prom
                 className="absolute inset-y-1 right-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-signal/15 px-2 text-xs font-medium text-signal hover:bg-signal/25 disabled:cursor-wait disabled:opacity-60"
                 disabled={!!pending.length}
                 data-add-row-submit
+                // Safari never focuses a tapped button, so the field's blur would close this empty form
+                // before the click lands. Keeping focus in the field lets the tap submit.
+                onPointerDown={(e) => e.preventDefault()}
+                onMouseDown={(e) => e.preventDefault()}
               >
                 Add <span aria-hidden>↵</span>
               </button>

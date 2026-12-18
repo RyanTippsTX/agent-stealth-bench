@@ -5,11 +5,13 @@ import { updateRun } from '~/server/data.functions'
 import { NOTES_MAX, TITLE_MAX } from '~/lib/types'
 import { defaultRunTitle } from '~/lib/prompt'
 import { copyText } from './PromptCard'
+import { RowMenu } from './RowMenu'
+import { useDeleteRun } from './DeleteRunButton'
 
 type HeaderRun = { id: string; number: number; title: string; notes: string | null; prompt: string }
 
 /**
- * A run's page header and side column: the title (✎ renames it in place) spans the page; the notes and
+ * A run's page header and side column: the title (its ⋯ menu renames it in place or deletes the run) spans the page; the notes and
  * the prompt are small fields in the side column (drag a field's corner to see more). Notes save with
  * the Save button or ⌘/Ctrl+Enter.
  */
@@ -38,8 +40,11 @@ export function RunTitleEdit({ run }: { run: HeaderRun }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const router = useRouter()
+  const { open: openDelete, dialog } = useDeleteRun(run, () => router.navigate({ to: '/dashboard' }))
   useEffect(() => {
-    if (editing) inputRef.current?.select()
+    // after the menu closes and hands focus back to its button
+    if (editing) requestAnimationFrame(() => inputRef.current?.select())
   }, [editing])
   const commit = async () => {
     if (busy) return
@@ -83,35 +88,49 @@ export function RunTitleEdit({ run }: { run: HeaderRun }) {
       </div>
     )
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-start gap-2">
       <h1 className="min-w-0 font-display text-3xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-4xl" data-run-title>
         {run.title}
       </h1>
-      <button
-        type="button"
-        className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-md text-ink-500 hover:bg-ink-800 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-signal"
-        aria-label="Rename"
-        data-rename-run
-        onClick={() => {
-          setValue(run.title)
-          setEditing(true)
-        }}
-      >
-        <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
-          <path d="M11.2 2.3a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L6 12.5 2.8 13.2l.7-3.2z" />
-          <path d="M10 3.5 12.5 6" />
-        </svg>
-      </button>
+      <RowMenu
+        label={`More actions for ${run.title}`}
+        className="mt-0.5 mr-0! h-8! w-8! sm:mt-1"
+        items={[
+          {
+            label: 'Rename',
+            onSelect: () => {
+              setValue(run.title)
+              setEditing(true)
+            },
+            data: 'data-rename-run',
+          },
+          { label: 'Delete run…', onSelect: openDelete, danger: true, data: 'data-delete-run' },
+        ]}
+      />
+      {dialog}
     </div>
   )
 }
 
-function RunNotes({ run }: { run: HeaderRun }) {
+/** `tall`: in the phone drawer, where there's room for a bigger field. */
+export function RunNotes({
+  run,
+  tall = false,
+  onDirty,
+  onSaved,
+}: {
+  run: HeaderRun
+  tall?: boolean
+  onDirty?: (dirty: boolean) => void
+  /** after a successful save (the phone drawer closes itself) */
+  onSaved?: () => void
+}) {
   const save = useSave(run)
   const [value, setValue] = useState(run.notes ?? '')
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
   const dirty = value.trim() !== (run.notes ?? '')
+  useEffect(() => onDirty?.(dirty), [dirty])
   const commit = async () => {
     if (!dirty || state === 'saving') return
     setState('saving')
@@ -119,6 +138,7 @@ function RunNotes({ run }: { run: HeaderRun }) {
     try {
       await save({ notes: value })
       setState('saved')
+      onSaved?.()
       setTimeout(() => setState((s) => (s === 'saved' ? 'idle' : s)), 2500)
     } catch (e) {
       setState('error')
@@ -154,7 +174,7 @@ function RunNotes({ run }: { run: HeaderRun }) {
       </div>
       <textarea
         id="run-notes"
-        className="input block h-22 resize-y text-sm leading-relaxed"
+        className={`input block resize-y text-sm leading-relaxed ${tall ? 'h-48' : 'h-22'}`}
         rows={3}
         maxLength={NOTES_MAX}
         value={value}
@@ -177,7 +197,7 @@ function RunNotes({ run }: { run: HeaderRun }) {
  * all or nothing: clicking the text selects the whole prompt, so a manual copy can't grab part of it.
  * Scroll it, or drag its corner taller, to read more.
  */
-function RunPrompt({ prompt, waiting }: { prompt: string; waiting: boolean }) {
+export function RunPrompt({ prompt, waiting, tall = false }: { prompt: string; waiting: boolean; tall?: boolean }) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const boxRef = useRef<HTMLDivElement>(null)
   const selectAll = () => {
@@ -205,7 +225,7 @@ function RunPrompt({ prompt, waiting }: { prompt: string; waiting: boolean }) {
           aria-labelledby="run-prompt-label"
           tabIndex={0}
           onFocus={selectAll}
-          className="h-22 min-h-14 resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 select-all [overflow-wrap:anywhere] focus:border-signal focus:outline-none"
+          className={`${tall ? 'h-48' : 'h-22'} min-h-14 resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 select-all [overflow-wrap:anywhere] focus:border-signal focus:outline-none`}
           data-prompt-text
         >
           {/* keeps the first lines clear of the Copy button */}

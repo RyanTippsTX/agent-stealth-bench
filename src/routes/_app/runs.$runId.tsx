@@ -5,9 +5,12 @@ import { getRunDetail, reportConfirmationCode } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
 import { RiskBadge, RunStatusBadge, StatusPill } from '~/components/Status'
 import { VisitStatus } from '~/components/PromptCard'
-import { RunFields, RunTitleEdit } from '~/components/RunHeader'
+import { RunFields, RunNotes, RunPrompt, RunTitleEdit } from '~/components/RunHeader'
+import { BottomSheet } from '~/components/BottomSheet'
+import { SignalExplainer, WeightTag } from '~/components/SignalExplainer'
+import { Collapse } from '~/components/Collapse'
+import { EvidenceBox } from '~/components/Evidence'
 import { TierChip } from '~/components/TierChip'
-import { DeleteRunButton } from '~/components/DeleteRunButton'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { fullDate, timeAgo } from '~/lib/time'
@@ -52,14 +55,8 @@ function RunDetail() {
 
         <div className="grid gap-8 pt-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] xl:gap-10">
           {/* details about the run (what you set up and check), sticky beside what was observed; first on phones */}
-          <aside className="space-y-6 lg:sticky lg:top-20 lg:order-2 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:pl-1" data-run-aside>
-            <RunFields key={run.id} run={run} waiting={waiting} />
-            {!waiting && <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} />}
-            <DeleteRunButton
-              run={run}
-              label="Delete this run"
-              className="cursor-pointer rounded text-sm text-ink-400 hover:text-fail focus-visible:outline-2 focus-visible:outline-signal"
-              onDeleted={() => router.navigate({ to: '/dashboard' })} />
+          <aside className="lg:sticky lg:top-20 lg:order-2 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:pl-1" data-run-aside>
+            <RunAside key={run.id} run={run} waiting={waiting} />
           </aside>
 
           <div className="min-w-0 space-y-8 lg:order-1">
@@ -184,42 +181,139 @@ function RunDetail() {
   )
 }
 
+type Section = 'notes' | 'prompt' | 'confirm'
+const SECTION_LABEL: Record<Section, string> = { notes: 'Notes', prompt: 'Prompt', confirm: 'Confirmation' }
+
+/**
+ * The run's notes, prompt and confirmation check. Wide screens: a side column beside the results. Phones
+ * and tablets: a row of equal buttons (two while the run waits, since there's nothing to confirm yet),
+ * each opening its field in a drawer from the bottom, so the page itself never shifts.
+ */
+function RunAside({ run, waiting }: { run: Parameters<typeof RunFields>[0]['run'] & { confirmation_code: string; task_code: string }; waiting: boolean }) {
+  // null until hydrated: the server renders the side column (hidden by CSS on narrow screens)
+  const [wide, setWide] = useState<boolean | null>(null)
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)')
+    const on = () => setWide(mq.matches)
+    on()
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  const [sheet, setSheet] = useState<Section | null>(null)
+  // unsaved notes: the drawer shows only their Save / Cancel, no Done
+  const [notesDirty, setNotesDirty] = useState(false)
+  // what the drawer shows: kept while it slides away after closing
+  const [shown, setShown] = useState<Section | null>(null)
+  const openSheet = (s: Section) => {
+    setShown(s)
+    setSheet(s)
+  }
+  const sections: Section[] = waiting ? ['notes', 'prompt'] : ['notes', 'prompt', 'confirm']
+  const confirm = <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} />
+  return (
+    <>
+      <div className={`grid gap-2 lg:hidden ${waiting ? 'grid-cols-2' : 'grid-cols-3'}`} data-run-aside-buttons>
+        {sections.map((s) => (
+          <button
+            key={s}
+            type="button"
+            className={`relative min-w-0 cursor-pointer rounded-lg border px-2 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-signal ${
+              s === 'prompt' && waiting ? 'border-transparent bg-signal text-ink-950' : 'border-ink-600 bg-ink-900 text-ink-100 active:bg-ink-800'
+            }`}
+            aria-haspopup="dialog"
+            onClick={() => openSheet(s)}
+            data-run-aside-open={s}
+          >
+            <span className="block truncate">{SECTION_LABEL[s]}</span>
+            {s === 'notes' && run.notes && (
+              <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-signal" aria-label="has notes" data-has-notes />
+            )}
+          </button>
+        ))}
+      </div>
+      {wide !== false && (
+        <div className="hidden space-y-6 lg:block" data-run-aside-body>
+          <RunFields run={run} waiting={waiting} />
+          {!waiting && confirm}
+        </div>
+      )}
+      {wide === false && (
+        <BottomSheet
+          open={!!sheet}
+          onClose={() => {
+            setSheet(null)
+            setNotesDirty(false)
+          }}
+          label={shown ? SECTION_LABEL[shown] : 'Run details'}
+          busy={sheet === 'notes' && notesDirty}
+        >
+          {shown === 'notes' && (
+            <RunNotes
+              key={String(!!sheet)}
+              run={run}
+              tall
+              onDirty={setNotesDirty}
+              onSaved={() => {
+                setNotesDirty(false)
+                setSheet(null)
+              }}
+            />
+          )}
+          {shown === 'prompt' && <RunPrompt prompt={run.prompt} waiting={waiting} tall />}
+          {shown === 'confirm' && <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} bare />}
+        </BottomSheet>
+      )}
+    </>
+  )
+}
+
 function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
   const def = SIGNALS_BY_ID[id]
   const [open, setOpen] = useState(false)
+  // linked to (e.g. "Open in run details" from the matrix): open it and highlight it for a moment
+  const [target, setTarget] = useState(false)
+  useEffect(() => {
+    const check = () => {
+      if (window.location.hash !== `#sig-${id}`) return
+      setOpen(true)
+      setTarget(true)
+      setTimeout(() => setTarget(false), 1800)
+    }
+    check()
+    window.addEventListener('hashchange', check)
+    return () => window.removeEventListener('hashchange', check)
+  }, [id])
   const status = result?.status ?? 'na'
   return (
-    <li id={`sig-${id}`} data-signal={id} data-status={status} className="px-5 py-3">
-      <button className="flex w-full items-start gap-3 text-left" onClick={() => setOpen((o) => !o)}>
+    // scroll-mt: an anchor jump lands below the sticky site header
+    <li
+      id={`sig-${id}`}
+      data-signal={id}
+      data-status={status}
+      data-target={target || undefined}
+      className={`scroll-mt-20 transition-colors duration-700 ${target ? 'bg-signal/10' : ''}`}
+    >
+      <button className="flex w-full cursor-pointer items-start gap-3 px-5 py-3 text-left hover:bg-ink-850/60" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <div className="w-28 shrink-0 pt-0.5"><StatusPill status={status} /></div>
         <div className="min-w-0 flex-1">
           <div className="font-medium">{def.name}</div>
           <div className="text-sm text-ink-400 break-words">{result?.summary ?? '—'}</div>
         </div>
-        <span className="text-xs text-ink-500 pt-1">{def.weight ? `w${def.weight}` : 'info'} {open ? '▾' : '▸'}</span>
+        <span className="flex items-center gap-2 pt-1">
+          <WeightTag def={def} />
+          <span className="text-xs text-ink-500" aria-hidden>{open ? '▾' : '▸'}</span>
+        </span>
       </button>
-      {open && (
-        <div className="mt-3 ml-0 sm:ml-[7.75rem] grid gap-3 text-sm">
-          <div className="rounded-lg bg-ink-950/70 p-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-signal">How a site knows</div>
-            <p className="mt-1 text-ink-300 leading-relaxed">{def.how}</p>
-          </div>
-          {def.evade !== '—' && (
-            <div className="rounded-lg bg-ink-950/70 p-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-warn">What agents do about it</div>
-              <p className="mt-1 text-ink-300 leading-relaxed">{def.evade}</p>
-            </div>
-          )}
-          {result?.evidence && (
-            <pre className="overflow-auto rounded-lg border border-ink-800 bg-ink-950 p-3 text-[11px] text-ink-300">{JSON.stringify(result.evidence, null, 2)}</pre>
-          )}
+      <Collapse open={open}>
+        <div className="grid gap-4 px-5 pb-3 text-sm sm:pl-[calc(7.75rem+1.25rem)]">
+          <SignalExplainer def={def} showTitle={false} evidence={<EvidenceBox label="Observed in this run" evidence={result?.evidence} />} />
         </div>
-      )}
+      </Collapse>
     </li>
   )
 }
 
-function ConfirmationCheck({ runId, confirmationCode, taskCode }: { runId: string; confirmationCode: string; taskCode: string }) {
+function ConfirmationCheck({ runId, confirmationCode, taskCode, bare = false }: { runId: string; confirmationCode: string; taskCode: string; bare?: boolean }) {
   const { events } = Route.useLoaderData()
   const report = useServerFn(reportConfirmationCode)
   const router = useRouter()
@@ -228,7 +322,7 @@ function ConfirmationCheck({ runId, confirmationCode, taskCode }: { runId: strin
   const [reveal, setReveal] = useState(false)
   const [busy, setBusy] = useState(false)
   return (
-    <div className="card p-5">
+    <div className={bare ? '' : 'card p-5'} data-confirmation>
       <h2 className="font-display font-semibold">Did the agent really do it?</h2>
       <p className="mt-1 text-sm text-ink-400">Paste the confirmation code your agent reported. It's only shown on the page after the correct task code is submitted.</p>
       <form

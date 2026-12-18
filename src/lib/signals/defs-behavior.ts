@@ -17,7 +17,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Trusted input events',
     category: 'behavior',
     weight: 5,
-    how: 'Every DOM event has isTrusted: true only when it came from the real input pipeline. Agents that click with element.click() or dispatchEvent() — common for DOM-based agents and extensions — produce isTrusted=false events a page can count.',
+    how: 'The browser marks every click and keypress as real (from an actual mouse or keyboard) or synthetic (created by code). Agents that click through code produce events the page can see are fake.',
     evade: 'Generate input through the browser\'s input pipeline (CDP Input.dispatchMouseEvent / OS-level events) rather than synthetic DOM events.',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -35,7 +35,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Mouse moves before clicking',
     category: 'behavior',
     weight: 4,
-    how: 'A human hand moves the pointer toward a button before clicking it, producing dozens of mousemove events. Automation often "teleports": the click lands with zero or a single mousemove right at the target.',
+    how: 'Before a person clicks a button, their mouse travels toward it, producing dozens of movement events. Automation often "teleports" the pointer, so the click arrives with little or no movement before it.',
     evade: 'Move the cursor along a path to the target before clicking (Playwright\'s mouse.move with steps, ghost-cursor, humanize libraries).',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -56,7 +56,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Human-like mouse path',
     category: 'behavior',
     weight: 3,
-    how: 'Human pointer paths curve, accelerate and decelerate, and jitter. Scripted paths are often perfectly straight lines at constant speed, or jump in large equal steps.',
+    how: 'Human mouse movements curve, speed up, slow down and wobble. Scripted movements are often perfectly straight, at constant speed, or in big equal jumps.',
     evade: 'Bezier-curve paths with variable speed and overshoot; replaying recorded human traces.',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -85,7 +85,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Click lands off-center',
     category: 'behavior',
     weight: 2,
-    how: 'Automation frameworks click the exact geometric center of an element\'s box. Humans land a few pixels off. Synthetic element.click() reports coordinates (0,0).',
+    how: 'People click a few pixels off a button\'s exact center. Automation tools often hit the precise center, and code-triggered clicks report no position at all (0,0).',
     evade: 'Add a random offset inside the target when clicking.',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -105,7 +105,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Typing rhythm',
     category: 'behavior',
     weight: 4,
-    how: 'People type with irregular gaps (often 80–250 ms) and keydown/keyup pairs. Automation types with identical intervals, zero-ms bursts, or inserts text with no key events at all (CDP Input.insertText, setting .value). Pasting is also visible.',
+    how: 'People type with uneven gaps between keys, usually 80–250 ms. Automation types at a perfectly even pace, in instant bursts, or fills the field without any key presses at all.',
     evade: 'Type character-by-character with randomized delays through real key events (e.g. Playwright pressSequentially with a delay + jitter).',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -132,7 +132,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Human-like scrolling',
     category: 'behavior',
     weight: 2,
-    how: 'Humans scroll with a wheel, trackpad, touch or keys, in many small increments. Scripts call window.scrollTo / scrollIntoView, producing scroll events with no wheel/touch/key input behind them, often in one big jump.',
+    how: 'People scroll with a wheel, trackpad, finger or keys, in many small steps. Scripts move the page by code, often in one big jump with no wheel or touch behind it.',
     evade: 'Scroll with mouse-wheel events in small, irregular steps.',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -150,7 +150,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Acts at human speed',
     category: 'behavior',
     weight: 2,
-    how: 'A person needs a few seconds to read a page before filling in and submitting a form. Submitting within a second or two of page load is superhuman. (Very slow, steady pacing is typical of screenshot-driven agents.)',
+    how: 'A person needs a few seconds to read a page before filling in a form. Submitting within a second or two of loading is faster than a human; very slow, steady pacing is typical of agents working from screenshots.',
     evade: 'Add realistic dwell time before acting.',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -167,7 +167,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Page focus & visibility',
     category: 'behavior',
     weight: 1,
-    how: 'A person looks at the tab they are using: the document is visible and focused. Background/automation tabs often stay hidden or never receive focus, and agents running "in the background" flip visibility.',
+    how: 'When you\'re using a page, its tab is visible and focused. Automated tabs often run hidden in the background or never get focus.',
     evade: 'Bring the tab to the front (Page.bringToFront) and keep the window focused.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
