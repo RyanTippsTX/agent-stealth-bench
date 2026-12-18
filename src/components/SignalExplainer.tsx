@@ -119,13 +119,13 @@ export function SignalExplainer({
       {afterTitle}
       {/* docs-style callout: the takeaway of the whole explanation, so it gets the one frame */}
       <p
-        className="rounded-md border-l-2 border-ink-400 bg-ink-800/70 px-3 py-2.5 leading-relaxed text-ink-300 first:mt-0 [&:not(:first-child)]:mt-3"
+        className="rounded-md border-l-2 border-signal/70 bg-signal/[0.07] px-3 py-2.5 leading-relaxed text-ink-200 first:mt-0 [&:not(:first-child)]:mt-3"
         data-what-this-is
       >
         <svg
           viewBox="0 0 16 16"
           aria-hidden="true"
-          className="mr-1.5 inline-block size-3.5 -translate-y-px align-middle text-ink-100"
+          className="mr-1.5 inline-block size-3.5 -translate-y-px align-middle text-signal"
           fill="none"
           stroke="currentColor"
           strokeWidth="1.5"
@@ -135,7 +135,7 @@ export function SignalExplainer({
           <path d="M8 7.25v4" />
           <circle cx="8" cy="4.9" r="0.4" fill="currentColor" />
         </svg>
-        <span className="font-medium text-ink-100">What this is: </span>
+        <span className="font-medium text-signal">What this is: </span>
         {def.how}
       </p>
       {evidence && <div className="mt-3 empty:hidden">{evidence}</div>}
