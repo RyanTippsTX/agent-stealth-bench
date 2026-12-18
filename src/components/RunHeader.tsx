@@ -112,12 +112,25 @@ export function RunTitleEdit({ run }: { run: HeaderRun }) {
   )
 }
 
-function RunNotes({ run }: { run: HeaderRun }) {
+/** `tall`: in the phone drawer, where there's room for a bigger field. */
+export function RunNotes({
+  run,
+  tall = false,
+  onDirty,
+  onSaved,
+}: {
+  run: HeaderRun
+  tall?: boolean
+  onDirty?: (dirty: boolean) => void
+  /** after a successful save (the phone drawer closes itself) */
+  onSaved?: () => void
+}) {
   const save = useSave(run)
   const [value, setValue] = useState(run.notes ?? '')
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
   const dirty = value.trim() !== (run.notes ?? '')
+  useEffect(() => onDirty?.(dirty), [dirty])
   const commit = async () => {
     if (!dirty || state === 'saving') return
     setState('saving')
@@ -125,6 +138,7 @@ function RunNotes({ run }: { run: HeaderRun }) {
     try {
       await save({ notes: value })
       setState('saved')
+      onSaved?.()
       setTimeout(() => setState((s) => (s === 'saved' ? 'idle' : s)), 2500)
     } catch (e) {
       setState('error')
@@ -160,7 +174,7 @@ function RunNotes({ run }: { run: HeaderRun }) {
       </div>
       <textarea
         id="run-notes"
-        className="input block h-22 resize-y text-sm leading-relaxed"
+        className={`input block resize-y text-sm leading-relaxed ${tall ? 'h-48' : 'h-22'}`}
         rows={3}
         maxLength={NOTES_MAX}
         value={value}
@@ -183,7 +197,7 @@ function RunNotes({ run }: { run: HeaderRun }) {
  * all or nothing: clicking the text selects the whole prompt, so a manual copy can't grab part of it.
  * Scroll it, or drag its corner taller, to read more.
  */
-function RunPrompt({ prompt, waiting }: { prompt: string; waiting: boolean }) {
+export function RunPrompt({ prompt, waiting, tall = false }: { prompt: string; waiting: boolean; tall?: boolean }) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const boxRef = useRef<HTMLDivElement>(null)
   const selectAll = () => {
@@ -211,7 +225,7 @@ function RunPrompt({ prompt, waiting }: { prompt: string; waiting: boolean }) {
           aria-labelledby="run-prompt-label"
           tabIndex={0}
           onFocus={selectAll}
-          className="h-22 min-h-14 resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 select-all [overflow-wrap:anywhere] focus:border-signal focus:outline-none"
+          className={`${tall ? 'h-48' : 'h-22'} min-h-14 resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 select-all [overflow-wrap:anywhere] focus:border-signal focus:outline-none`}
           data-prompt-text
         >
           {/* keeps the first lines clear of the Copy button */}

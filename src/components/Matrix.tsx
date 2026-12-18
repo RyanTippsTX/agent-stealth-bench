@@ -133,14 +133,14 @@ export function Matrix({
   // tap on the same one opens it. Tapping anywhere else dismisses the preview.
   const pointer = useRef('mouse')
   const touched = (e: React.MouseEvent) => pointer.current !== 'mouse' && e.detail > 0
-  const showTip = (el: Element, t: Omit<CellTipData, 'rect' | 'touch'>, touch = false) =>
-    setTip({ ...t, rect: el.getBoundingClientRect(), touch })
-  const hoverTip = (t: Omit<CellTipData, 'rect' | 'touch'>) => ({
+  const showTip = (el: Element, t: Omit<CellTipData, 'rect' | 'touch' | 'anchor'>, touch = false) =>
+    setTip({ ...t, rect: el.getBoundingClientRect(), touch, anchor: el as HTMLElement })
+  const hoverTip = (t: Omit<CellTipData, 'rect' | 'touch' | 'anchor'>) => ({
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && showTip(e.currentTarget, t),
     onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && setTip(null),
   })
   /** For a touch tap: preview first (returns true), or let the tap through when this one is already previewed. */
-  const preview = (e: React.MouseEvent, t: Omit<CellTipData, 'rect' | 'touch'>, at: Hover) => {
+  const preview = (e: React.MouseEvent, t: Omit<CellTipData, 'rect' | 'touch' | 'anchor'>, at: Hover) => {
     if (!touched(e) || tip?.key === t.key) return false
     showTip(e.currentTarget, t, true)
     setHover(at)
@@ -149,7 +149,7 @@ export function Matrix({
   useEffect(() => {
     if (!tip?.touch) return
     const away = (e: PointerEvent) => {
-      if (!(e.target as Element).closest?.('[data-signal-cell], [data-signal-header], [data-category-band]')) {
+      if (!(e.target as Element).closest?.('[data-signal-cell], [data-signal-header], [data-category-band], [data-cell-tip]')) {
         setTip(null)
         setHover(NO_HOVER)
       }
@@ -157,6 +157,21 @@ export function Matrix({
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
   }, [tip?.touch])
+  const headTip = (s: { id: string; name: string }) => ({ key: `sig:${s.id}`, name: s.name, summary: 'What it checks and how sites use it' })
+  /** A signal tapped in a category's list: bring its column into view and preview its header, as if tapped. */
+  const pickSignal = (id: string) => {
+    const el = tableRef.current?.querySelector<HTMLElement>(`[data-signal-header="${id}"]`)
+    if (!el) return
+    setTip(null)
+    el.scrollIntoView({ block: 'nearest', inline: 'center' })
+    // after the scroll event (which hides any open preview) has gone by
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        showTip(el, headTip(SIGNALS_BY_ID[id]), true)
+        setHover({ row: null, col: id })
+      }),
+    )
+  }
   const [hover, setHover] = useState<Hover>(NO_HOVER)
   // roving tabindex: one signal cell is in the tab order, arrow keys move between cells
   const [active, setActive] = useState({ r: 0, c: 0 })
@@ -215,7 +230,15 @@ export function Matrix({
   const Frame = sheet ? SheetFrame : CardFrame
   return (
     <>
-      {tip && <CellTip tip={tip} onGone={() => setTip(null)} />}
+      {tip && (
+        <CellTip
+          tip={tip}
+          onGone={() => setTip(null)}
+          // touch previews are tappable: a cell's or header's opens it (as a second tap would), a category's lists signals to jump to
+          onTap={tip.touch && !tip.list ? () => tip.anchor?.click() : undefined}
+          onPick={tip.touch && tip.list ? pickSignal : undefined}
+        />
+      )}
       <SignalDialog
         def={open ? SIGNALS_BY_ID[open.signal] : null}
         observed={open?.observed}
@@ -249,7 +272,7 @@ export function Matrix({
               </th>
               {cats.map((c) => {
                 const on = c.signals.some((s) => s.id === hl.col)
-                const band = { key: `cat:${c.category}`, name: c.label, summary: c.blurb, list: c.signals.map((s) => s.name) }
+                const band = { key: `cat:${c.category}`, name: c.label, summary: c.blurb, list: c.signals.map((s) => ({ id: s.id, name: s.name })) }
                 return (
                   <th
                     key={c.category}
@@ -272,7 +295,7 @@ export function Matrix({
                 c.signals.map((s, i) => {
                   const on = hl.col === s.id
                   const ci = signals.indexOf(s)
-                  const head = { key: `sig:${s.id}`, name: s.name, summary: 'What it checks and how sites use it' }
+                  const head = headTip(s)
                   // compact: while a cell is hovered or open, name its column above the tick
                   const label = compact && on && hl.row !== null
                   const edge = ci < 4 ? 'left-0' : ci > signals.length - 5 ? 'right-0' : 'left-1/2 -translate-x-1/2'
@@ -685,12 +708,14 @@ interface CellTipData {
   rect: DOMRect
   /** shown by a tap rather than hover */
   touch?: boolean
+  /** what was hovered or tapped */
+  anchor?: HTMLElement
   name: string
   /** absent for a column header */
   status?: SignalStatus
   summary: string
   /** a category band: the signals under it */
-  list?: string[]
+  list?: { id: string; name: string }[]
 }
 
 /**
@@ -698,7 +723,21 @@ interface CellTipData {
  * summary, and a hint that the cell opens the full explanation. Portaled and position: fixed so neither the
  * matrix's scroll box nor the sticky run column can clip or cover it; any scroll hides it.
  */
-function CellTip({ tip, onGone }: { tip: CellTipData; onGone: () => void }) {
+function CellTip({
+  tip,
+  onGone,
+  onTap,
+  onPick,
+}: {
+  tip: CellTipData
+  onGone: () => void
+  /** touch: tapping the card does what it describes */
+  onTap?: () => void
+  /** touch: a category's signals are buttons */
+  onPick?: (id: string) => void
+}) {
+  // A touch preview catches taps (never passing them to what's underneath); a hover card never sees the pointer.
+  const live = !!(onTap || onPick)
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   useLayoutEffect(() => {
@@ -706,23 +745,32 @@ function CellTip({ tip, onGone }: { tip: CellTipData; onGone: () => void }) {
     if (!el) return
     const { width, height } = el.getBoundingClientRect()
     const gap = 6
+    const vh = window.innerHeight
     const left = Math.min(Math.max(8, tip.rect.left + tip.rect.width / 2 - width / 2), window.innerWidth - width - 8)
     const below = tip.rect.bottom + gap
-    const top = below + height > window.innerHeight - 8 ? tip.rect.top - gap - height : below
+    const above = tip.rect.top - gap - height
+    // below if it fits, else above, else as close as fits on screen (it scrolls inside if taller than the window)
+    const top = below + height <= vh - 8 ? below : above >= 8 ? above : Math.max(8, Math.min(below, vh - 8 - height))
     setPos({ left, top })
   }, [tip])
   useEffect(() => {
-    window.addEventListener('scroll', onGone, true)
-    return () => window.removeEventListener('scroll', onGone, true)
+    // any scroll hides it, except scrolling the card itself
+    const gone = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) onGone()
+    }
+    window.addEventListener('scroll', gone, true)
+    return () => window.removeEventListener('scroll', gone, true)
   }, [onGone])
   const st = tip.status ? STATUS_STYLE[tip.status] : null
   return createPortal(
     <div
       ref={ref}
-      role="tooltip"
-      className="pointer-events-none fixed z-50 w-max max-w-72 rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-left text-xs leading-relaxed text-ink-200 shadow-xl shadow-black/40"
+      role={onTap ? 'button' : 'tooltip'}
+      className={`fixed z-50 max-h-[calc(100dvh-1rem)] w-max max-w-72 overflow-y-auto overscroll-contain rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-left text-xs leading-relaxed text-ink-200 shadow-xl shadow-black/40 select-none [-webkit-touch-callout:none] ${live ? 'pointer-events-auto' : 'pointer-events-none'} ${onTap ? 'cursor-pointer active:border-ink-500 active:bg-ink-800' : ''}`}
       style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}
       data-cell-tip
+      data-tappable={onTap ? '' : undefined}
+      onClick={onTap}
     >
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-medium text-ink-100">{tip.name}</span>
@@ -731,22 +779,40 @@ function CellTip({ tip, onGone }: { tip: CellTipData; onGone: () => void }) {
       {tip.list ? (
         <>
           <p className="mt-0.5 text-ink-300">{tip.summary}</p>
-          <ul className="mt-1.5 space-y-0.5 text-ink-200" data-category-signals>
-            {tip.list.map((n) => (
-              <li key={n} className="flex gap-1.5">
-                <span className="text-ink-500" aria-hidden>·</span>
-                {n}
+          <ul className={`mt-1.5 text-ink-200 ${onPick ? '-mx-1.5' : 'space-y-0.5'}`} data-category-signals>
+            {tip.list.map((s) => (
+              <li key={s.id}>
+                {onPick ? (
+                  <button
+                    type="button"
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-1.5 py-1.5 text-left active:bg-ink-700"
+                    data-pick-signal={s.id}
+                    onClick={() => onPick(s.id)}
+                  >
+                    {s.name}
+                    <span className="text-ink-500" aria-hidden>›</span>
+                  </button>
+                ) : (
+                  <span className="flex gap-1.5">
+                    <span className="text-ink-500" aria-hidden>·</span>
+                    {s.name}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
+          {onPick && <p className="mt-1 text-ink-500">Tap one to find its column</p>}
         </>
       ) : st ? (
         <>
           <p className="mt-0.5 text-ink-300">{tip.summary}</p>
-          <p className="mt-1.5 text-ink-500">{tip.touch ? 'Tap again for details' : 'Click for details'}</p>
+          <p className={`mt-1.5 ${onTap ? 'font-medium text-signal' : 'text-ink-500'}`}>{onTap ? 'Tap for details ›' : 'Click for details'}</p>
         </>
       ) : (
-        <p className="mt-0.5 text-ink-500">{tip.touch ? 'Tap again for' : 'Click for'} {tip.summary.charAt(0).toLowerCase() + tip.summary.slice(1)}</p>
+        <p className={`mt-0.5 ${onTap ? 'font-medium text-signal' : 'text-ink-500'}`}>
+          {onTap ? 'Tap for' : 'Click for'} {tip.summary.charAt(0).toLowerCase() + tip.summary.slice(1)}
+          {onTap && ' ›'}
+        </p>
       )}
     </div>,
     document.body,

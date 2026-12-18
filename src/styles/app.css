@@ -23,6 +23,21 @@
   --color-fail: #f87171;
   --color-info: #93c5fd;
 
+  /* a bottom drawer opening */
+  --animate-sheet-up: sheet-up 0.22s ease-out;
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  --animate-fade-in: fade-in 0.22s ease-out;
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
   /* /signals: a status or counter that just changed */
   --animate-flash: flash 1.1s ease-out;
   @keyframes flash {
@@ -42,8 +57,6 @@
     color-scheme: dark;
     /* no double-tap zoom (pinch zoom still works) */
     touch-action: manipulation;
-    /* no pull-to-refresh or vertical bounce: the dashboard updates itself (sideways stays, so swipe-back still works) */
-    overscroll-behavior-y: none;
   }
   html,
   body {
