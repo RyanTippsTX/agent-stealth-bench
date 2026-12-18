@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SiteHeader } from '~/components/SiteHeader'
-import { SignalExplainer, signalAnchor } from '~/components/SignalExplainer'
+import { SignalExplainer, WeightTag, signalAnchor } from '~/components/SignalExplainer'
 import { STATUS_STYLE, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
@@ -756,8 +756,11 @@ function LiveSignalRow({ id, result }: { id: string; result: DisplaySignal | und
               {hint ? <span className="text-ink-300">{hint}</span> : (result?.summary ?? 'Checking…')}
             </span>
           </span>
-          <span className="order-3 hidden pt-1 text-xs text-ink-500 transition-transform group-open:rotate-90 sm:block" aria-hidden>
-            ▸
+          <span className="order-3 flex items-center gap-2 pt-1">
+            <WeightTag def={def} />
+            <span className="hidden text-xs text-ink-500 transition-transform group-open:rotate-90 sm:block" aria-hidden>
+              ▸
+            </span>
           </span>
         </summary>
         <div className="grid gap-4 px-4 pb-5 sm:px-5 sm:pl-[calc(7.5rem+2rem)]">

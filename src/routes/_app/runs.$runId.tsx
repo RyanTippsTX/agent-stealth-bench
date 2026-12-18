@@ -7,6 +7,7 @@ import { RiskBadge, RunStatusBadge, StatusPill } from '~/components/Status'
 import { VisitStatus } from '~/components/PromptCard'
 import { RunFields, RunNotes, RunPrompt, RunTitleEdit } from '~/components/RunHeader'
 import { BottomSheet } from '~/components/BottomSheet'
+import { SignalExplainer, WeightTag } from '~/components/SignalExplainer'
 import { TierChip } from '~/components/TierChip'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
@@ -267,29 +268,43 @@ function RunAside({ run, waiting }: { run: Parameters<typeof RunFields>[0]['run'
 function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
   const def = SIGNALS_BY_ID[id]
   const [open, setOpen] = useState(false)
+  // linked to (e.g. "Open in run details" from the matrix): open it and highlight it for a moment
+  const [target, setTarget] = useState(false)
+  useEffect(() => {
+    const check = () => {
+      if (window.location.hash !== `#sig-${id}`) return
+      setOpen(true)
+      setTarget(true)
+      setTimeout(() => setTarget(false), 1800)
+    }
+    check()
+    window.addEventListener('hashchange', check)
+    return () => window.removeEventListener('hashchange', check)
+  }, [id])
   const status = result?.status ?? 'na'
   return (
-    <li id={`sig-${id}`} data-signal={id} data-status={status} className="px-5 py-3">
-      <button className="flex w-full items-start gap-3 text-left" onClick={() => setOpen((o) => !o)}>
+    // scroll-mt: an anchor jump lands below the sticky site header
+    <li
+      id={`sig-${id}`}
+      data-signal={id}
+      data-status={status}
+      data-target={target || undefined}
+      className={`scroll-mt-20 px-5 py-3 transition-colors duration-700 ${target ? 'bg-signal/10' : ''}`}
+    >
+      <button className="flex w-full cursor-pointer items-start gap-3 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <div className="w-28 shrink-0 pt-0.5"><StatusPill status={status} /></div>
         <div className="min-w-0 flex-1">
           <div className="font-medium">{def.name}</div>
           <div className="text-sm text-ink-400 break-words">{result?.summary ?? '—'}</div>
         </div>
-        <span className="text-xs text-ink-500 pt-1">{def.weight ? `w${def.weight}` : 'info'} {open ? '▾' : '▸'}</span>
+        <span className="flex items-center gap-2 pt-1">
+          <WeightTag def={def} />
+          <span className="text-xs text-ink-500" aria-hidden>{open ? '▾' : '▸'}</span>
+        </span>
       </button>
       {open && (
-        <div className="mt-3 ml-0 sm:ml-[7.75rem] grid gap-3 text-sm">
-          <div className="rounded-lg bg-ink-950/70 p-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-signal">How a site knows</div>
-            <p className="mt-1 text-ink-300 leading-relaxed">{def.how}</p>
-          </div>
-          {def.evade !== '—' && (
-            <div className="rounded-lg bg-ink-950/70 p-3">
-              <div className="text-xs font-semibold uppercase tracking-wider text-warn">What agents do about it</div>
-              <p className="mt-1 text-ink-300 leading-relaxed">{def.evade}</p>
-            </div>
-          )}
+        <div className="mt-3 ml-0 grid gap-3 text-sm sm:ml-[7.75rem]">
+          <SignalExplainer def={def} showTitle={false} showCategory={false} />
           {result?.evidence && (
             <pre className="overflow-auto rounded-lg border border-ink-800 bg-ink-950 p-3 text-[11px] text-ink-300">{JSON.stringify(result.evidence, null, 2)}</pre>
           )}

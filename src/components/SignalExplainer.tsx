@@ -97,6 +97,18 @@ function Outcomes({ def }: { def: SignalDef }) {
   )
 }
 
+/** The signal's weight in the risk score ("w3", or "info" when it doesn't count), explained on hover. */
+export function WeightTag({ def, className = '' }: { def: SignalDef; className?: string }) {
+  return (
+    <HoverTip
+      className={`shrink-0 cursor-help font-mono text-xs text-ink-500 ${className}`}
+      tip={def.weight ? `Weight ${def.weight} of 5 in the risk score: a fail adds ${def.weight} points, a warn ${def.weight / 2}` : "Informational: doesn't count toward the risk score"}
+    >
+      <span data-weight={def.weight}>{def.weight ? `w${def.weight}` : 'info'}</span>
+    </HoverTip>
+  )
+}
+
 /**
  * The explanation of one signal: what it checks, how a site knows, what each verdict means and what
  * agents do about it. Shared by the live /signals page and the dashboard matrix popover so the text lives
@@ -125,12 +137,7 @@ export function SignalExplainer({
       {showTitle && (
         <div className="flex items-baseline justify-between gap-3">
           <H className="font-display text-lg font-semibold" data-signal-title>{def.name}</H>
-          <HoverTip
-            className="shrink-0 cursor-help font-mono text-xs text-ink-500"
-            tip={def.weight ? `Weight ${def.weight} of 5 in the risk score` : "Informational: doesn't count toward the risk score"}
-          >
-            {def.weight ? `w${def.weight}` : 'info'}
-          </HoverTip>
+          <WeightTag def={def} />
         </div>
       )}
       {afterTitle}
