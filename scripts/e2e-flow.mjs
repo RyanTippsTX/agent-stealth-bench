@@ -1,9 +1,10 @@
 /**
- * End-to-end check of the run-first flow, driven through the real UI:
- * Test my agent from the home page goes to the dashboard, New run creates a run and opens its modal (auto title, URL, prompt, copy),
- * title + notes are saved from the modal, the dashboard matrix and the run page; a human opens the
- * run URL and completes the task; another browser can't see or edit those runs; /signals shows every
- * signal live.
+ * End-to-end check of the dashboard flow, driven through the real UI:
+ * the home CTA lands on an empty dashboard; the "Test an agent" card creates a run and copies its prompt;
+ * quick add (with its pending row) adds more; the matrix row menu renames, pins, archives and deletes;
+ * archived runs list under the matrix and come back; the run page edits title + notes and shows the
+ * prompt; a human completes a run, after which revisits change nothing; another browser can't see or
+ * touch these runs; /signals shows every signal live.
  *
  *   DATABASE_URL=… node scripts/e2e-flow.mjs [baseUrl]
  *
@@ -23,7 +24,7 @@ const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1 })
 
 const checks = []
 const check = (name, ok, detail = '') => {
-  checks.push(ok)
+  checks.push(!!ok)
   console.log(ok ? '  ok  ' : '  FAIL', name, detail)
 }
 const usersToDelete = new Set()
@@ -36,8 +37,12 @@ const me = await browser.newContext({ permissions: ['clipboard-read', 'clipboard
 const page = await me.newPage()
 const consoleErrors = []
 const watch = (p) => {
-  p.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
+  p.on('console', (m) => m.type() === 'error' && consoleErrors.push(`${m.text()} (${m.location()?.url ?? p.url()})`))
   p.on('pageerror', (e) => consoleErrors.push(String(e)))
+  p.on('dialog', (d) => {
+    consoleErrors.push(`unexpected native dialog: ${d.message()}`)
+    void d.dismiss()
+  })
 }
 watch(page)
 
@@ -48,93 +53,155 @@ async function userFromCookie(ctx) {
   if (row) usersToDelete.add(row.id)
   return { cookie: c, userId: row?.id ?? null }
 }
-const modal = () => page.locator('dialog[open][data-run-modal]')
-async function waitForModal(p = page) {
-  await p.waitForURL((u) => u.pathname === '/dashboard' && u.searchParams.get('new') === 'true', { timeout: 20000 })
-  await p.locator('dialog[open][data-run-modal]').waitFor({ timeout: 10000 })
-  await p.waitForTimeout(500) // hydration
-  return new URL(p.url()).searchParams.get('run')
+const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+const rowIds = () => page.$$eval('[data-run-row]', (els) => els.map((e) => e.dataset.runRow))
+const runByTitle = async (userId, title) => (await sql`select * from public.runs where user_id = ${userId} and title = ${title}`)[0]
+const waitRows = (n) => page.waitForFunction((n) => document.querySelectorAll('[data-run-row]').length === n, n, { timeout: 15000 })
+/** Opens a matrix row's ⋯ menu (it shows on hover) and picks an item. */
+async function rowMenu(runId, item) {
+  const row = page.locator(`[data-run-row="${runId}"]`)
+  await row.locator('td').first().hover()
+  await row.locator('[data-row-menu]').click()
+  await page.click(`[data-row-menu-list] [${item}]`)
 }
 
-// 1. Home: primary + secondary CTA
+// 1. Home: CTAs, no sign-in, no cookie until a run exists
 await page.goto(BASE, { waitUntil: 'load' })
 await page.waitForTimeout(1000)
 check('home: "Explore the signals" links to /signals', (await page.getAttribute('[data-cta=explore-signals]', 'href')) === '/signals')
 check('home: no sign-in UI', (await page.locator('text=Sign in').count()) === 0)
 check('no cookie before the first run', (await userFromCookie(me)).cookie === null)
 
-// 2. Test my agent goes to the dashboard without creating anything; New run creates the run before the modal shows
+// 2. The home CTA lands on the empty dashboard: start card, placeholder, no quick add yet
 await page.click('[data-cta=test-my-ai]')
-await page.waitForURL(/\/dashboard/)
+await page.waitForURL(/\/dashboard$/)
 await page.waitForSelector('[data-empty-runs]')
+await page.waitForTimeout(500) // hydration
 check('home CTA lands on the empty dashboard without a cookie', (await userFromCookie(me)).cookie === null)
-check('empty dashboard has one action (no + New run)', (await page.locator('[data-new-run-button]').count()) === 0)
-await page.click('[data-create-first-run]')
-const run1 = await waitForModal()
+check('empty dashboard: start card, no matrix, no quick add', (await page.locator('[data-start-card]').count()) === 1 && (await page.locator('[data-matrix]').count()) === 0 && (await page.locator('[data-add-row-button]').count()) === 0)
+check('no archive section without archived runs', (await page.locator('[data-archive]').count()) === 0)
+
+// 3. Start card: create with a blank name (auto title), copy the prompt
+await page.click('[data-new-run-button]')
+await waitRows(1)
 const { cookie, userId } = await userFromCookie(me)
 check('anonymous user cookie is httpOnly and long-lived', !!cookie && cookie.httpOnly && cookie.expires > Date.now() / 1000 + 300 * 86400)
-const [r1] = await sql`select * from public.runs where id = ${run1}`
-check('run created for that user', !!r1 && r1.user_id === userId && r1.number === 1 && r1.title === 'Run #1', JSON.stringify(r1 && { n: r1.number, t: r1.title }))
+const r1 = await runByTitle(userId, 'Run #1')
+check('blank name creates "Run #1" for that user', !!r1 && r1.number === 1)
 const url1 = `${BASE}/r/${r1.token}`
-check('modal shows the auto title', (await modal().locator('[data-run-modal-title]').textContent())?.trim() === 'Run #1')
-check('modal title field holds the auto title', (await modal().locator('[data-run-title-input]').inputValue()) === 'Run #1')
-check('modal shows the run URL as a link', (await modal().locator('[data-run-url]').getAttribute('href')) === url1)
-const promptText = await modal().locator('[data-prompt-text]').inputValue()
-check('modal shows the full saved prompt', promptText === r1.prompt && PROMPT_RE(url1).test(promptText), JSON.stringify(promptText))
-check('prompt is short', promptText.length < 600, `${promptText.length} chars`)
-check('prompt template recorded', r1.prompt_template === 'v3-one-tool')
-await modal().locator('[data-copy-prompt]').click()
-check('copy prompt puts it on the clipboard', (await page.evaluate(() => navigator.clipboard.readText())) === promptText)
-await modal().locator('[data-copy-url]').click()
-check('copy link puts the URL on the clipboard', (await page.evaluate(() => navigator.clipboard.readText())) === url1)
-await shot(page, 'modal-new')
+check('prompt is saved with the run link', PROMPT_RE(url1).test(r1.prompt) && r1.prompt.length < 600 && r1.prompt_template === 'v3-one-tool', JSON.stringify(r1.prompt))
+await page.click('[data-start-copy]')
+check('start card copies the prompt', (await clipboard()) === r1.prompt)
+await shot(page, 'start-card')
 
-// 3. Edit title + notes in the modal, Done saves and closes
-await modal().locator('[data-run-title-input]').fill('ChatGPT agent, cloud browser')
-await modal().locator('[data-run-notes-input]').fill('Report: used its cloud browser.\nConfirmation CONF-TEST')
-await modal().locator('[data-run-modal-done]').click()
-await page.waitForURL(`${BASE}/dashboard`, { timeout: 10000 })
-check('Done closes the modal', (await page.locator('dialog[open]').count()) === 0)
-const [r1b] = await sql`select title, notes from public.runs where id = ${run1}`
-check('title + notes saved from the modal', r1b.title === 'ChatGPT agent, cloud browser' && r1b.notes?.startsWith('Report: used'), JSON.stringify(r1b))
-check('matrix row shows the new title', (await page.locator(`[data-run-row="${run1}"] [data-row-title]`).textContent())?.trim() === 'ChatGPT agent, cloud browser')
-check('matrix row shows the notes', ((await page.locator(`[data-run-row="${run1}"] [data-row-notes]`).textContent()) ?? '').includes('cloud browser'))
+// 4. Start another, with a name
+await page.click('[data-start-another]')
+await page.fill('[data-new-run-title]', 'ChatGPT agent, cloud browser')
+await page.press('[data-new-run-title]', 'Enter')
+await waitRows(2)
+const r2 = await runByTitle(userId, 'ChatGPT agent, cloud browser')
+check('named run created as #2', r2?.number === 2)
+check('matrix lists runs oldest first', (await rowIds()).join() === [r1.id, r2.id].join())
 
-// 4. New run from the dashboard: Run #2, closed with Escape
-await page.click('[data-new-run-button]')
-const run2 = await waitForModal()
-check('dashboard "New run" creates Run #2', run2 !== run1 && (await modal().locator('[data-run-modal-title]').textContent())?.trim() === 'Run #2')
+// 5. Matrix row: hover-only menu, Copy prompt while waiting
+const menuBtn = page.locator(`[data-run-row="${r1.id}"] [data-row-menu]`)
+await page.mouse.move(5, 5)
+const hiddenIdle = (await menuBtn.evaluate((e) => getComputedStyle(e).opacity)) === '0'
+await page.locator(`[data-run-row="${r1.id}"] td`).first().hover()
+await page.waitForTimeout(250)
+check('row ⋯ menu shows only on hover', hiddenIdle && (await menuBtn.evaluate((e) => getComputedStyle(e).opacity)) === '1')
+await page.click(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`)
+check('row "Copy prompt" copies that run\'s prompt', (await clipboard()) === r2.prompt)
+
+// 6. Quick add: placeholder, Add button, pending row, then the real row
+await page.click('[data-add-row-button]')
+check('quick add placeholder', (await page.getAttribute('[data-add-row-input]', 'placeholder')) === 'Name it (optional)')
+await page.fill('[data-add-row-input]', 'Quick added')
+await page.click('[data-add-row-submit]')
+const pendingSeen = (await page.locator('[data-pending-row]').count()) === 1
+await waitRows(3)
+const r3 = await runByTitle(userId, 'Quick added')
+check('quick add shows a pending row, then the run', pendingSeen && !!r3 && (await page.locator('[data-pending-row]').count()) === 0, `pending seen: ${pendingSeen}`)
+check('quick add clears the field for the next one', (await page.inputValue('[data-add-row-input]')) === '')
 await page.keyboard.press('Escape')
-await page.waitForURL(`${BASE}/dashboard`, { timeout: 10000 })
-check('Escape closes the modal', (await page.locator('dialog[open]').count()) === 0)
-check('both runs in the matrix, newest first', (await page.$$eval('[data-run-row]', (els) => els.map((e) => e.dataset.runRow))).join() === [run2, run1].join())
 
-// 5. Edit later from the matrix; an empty title goes back to the auto title
-await page.click(`[data-run-row="${run1}"] [data-edit-run]`)
-await page.locator('dialog[open][data-run-modal]').waitFor()
-check('edit opens the same run, not a new one', new URL(page.url()).searchParams.get('run') === run1 && !new URL(page.url()).searchParams.has('new'))
-check('edit shows saved notes', (await modal().locator('[data-run-notes-input]').inputValue()).includes('CONF-TEST'))
-await modal().locator('[data-run-title-input]').fill('')
-await modal().locator('[data-run-modal-done]').click()
-await page.waitForURL(`${BASE}/dashboard`, { timeout: 10000 })
-const [r1c] = await sql`select title from public.runs where id = ${run1}`
-check('empty title reverts to the auto title', r1c.title === 'Run #1', r1c.title)
-const [{ n: runCount }] = await sql`select count(*)::int as n from public.runs where user_id = ${userId}`
-check('editing never creates runs', runCount === 2, String(runCount))
-
-// 6. Run page: notes editor
-await page.goto(`${BASE}/runs/${run2}`, { waitUntil: 'load' })
-await page.waitForSelector('[data-run-editor]')
+// 7. Rename from the menu; an empty name goes back to the auto title
+await rowMenu(r1.id, 'data-rename-run')
+await page.fill(`[data-run-row="${r1.id}"] [data-rename-input]`, 'Renamed in the matrix')
+await page.press(`[data-run-row="${r1.id}"] [data-rename-input]`, 'Enter')
 await page.waitForTimeout(800)
-await page.fill('[data-run-editor] [data-run-notes-input]', 'Pasted report from the agent')
+check('rename from the menu saves', (await sql`select title from public.runs where id = ${r1.id}`)[0].title === 'Renamed in the matrix')
+await rowMenu(r1.id, 'data-rename-run')
+await page.fill(`[data-run-row="${r1.id}"] [data-rename-input]`, '')
+await page.press(`[data-run-row="${r1.id}"] [data-rename-input]`, 'Enter')
+await page.waitForTimeout(800)
+check('empty name reverts to the auto title', (await sql`select title from public.runs where id = ${r1.id}`)[0].title === 'Run #1')
+
+// 8. Pin: pinned runs on top, latest pin first; unpin puts it back in date order
+await rowMenu(r3.id, 'data-pin-run')
+await page.waitForTimeout(800)
+await rowMenu(r2.id, 'data-pin-run')
+await page.waitForTimeout(800)
+check('pinned runs on top, latest pin first', (await rowIds()).join() === [r2.id, r3.id, r1.id].join(), JSON.stringify(await rowIds()))
+check('pinned rows are marked', (await page.locator('[data-pin-mark]').count()) === 2)
+await rowMenu(r2.id, 'data-unpin-run')
+await page.waitForTimeout(800)
+check('unpin returns the run to date order', (await rowIds()).join() === [r3.id, r1.id, r2.id].join(), JSON.stringify(await rowIds()))
+await shot(page, 'matrix')
+
+// 9. Archive: leaves the matrix (and its pin), lists under "Archived runs", comes back with Unarchive
+await rowMenu(r3.id, 'data-archive-run')
+await page.waitForTimeout(800)
+const [r3a] = await sql`select archived_at, pinned_at from public.runs where id = ${r3.id}`
+check('archive removes the run from the matrix and unpins it', !(await rowIds()).includes(r3.id) && !!r3a.archived_at && !r3a.pinned_at)
+check('archive list starts collapsed', (await page.locator('[data-archive-toggle]').count()) === 1 && (await page.locator('[data-archived-run]').count()) === 0)
+await page.click('[data-archive-toggle]')
+check('archive list shows the run', (await page.locator(`[data-archived-run="${r3.id}"]`).count()) === 1)
+await shot(page, 'archive')
+await page.locator(`[data-archived-run="${r3.id}"]`).scrollIntoViewIfNeeded()
+await page.click(`[data-archived-run="${r3.id}"] [data-row-menu]`)
+await page.click('[data-row-menu-list] [data-unarchive-run]')
+await page.waitForTimeout(800)
+check('unarchive returns it to the matrix and hides the archive', (await rowIds()).includes(r3.id) && (await page.locator('[data-archive]').count()) === 0)
+
+// 10. Delete: Escape cancels, Enter confirms, no native dialogs
+await rowMenu(r3.id, 'data-delete-run')
+await page.locator('dialog[open][data-delete-dialog]').waitFor()
+await page.keyboard.press('Escape')
+await page.waitForTimeout(300)
+check('Escape cancels delete', (await rowIds()).includes(r3.id))
+await rowMenu(r3.id, 'data-delete-run')
+await page.locator('dialog[open][data-delete-dialog]').waitFor()
+await page.keyboard.press('Enter')
+await waitRows(2)
+check('Enter confirms delete', (await sql`select count(*)::int n from public.runs where id = ${r3.id}`)[0].n === 0)
+
+// 11. Run page: compact header (rename, notes, prompt), then the observations
+await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
+await page.waitForSelector('[data-run-title]')
+await page.waitForTimeout(800)
+check('run page: no run link under the title', (await page.locator('a[href*="/r/"]').count()) === 0)
+check('run page: prompt open while waiting', (await page.locator('[data-prompt-toggle]').getAttribute('aria-expanded')) === 'true' && (await page.inputValue('[data-prompt-text]')) === r2.prompt)
+await page.click('[data-rename-run]')
+await page.fill('[data-run-title-input]', 'Renamed on its page')
+await page.press('[data-run-title-input]', 'Enter')
+await page.waitForSelector('[data-run-title]:has-text("Renamed on its page")')
+check('run page renames', (await sql`select title from public.runs where id = ${r2.id}`)[0].title === 'Renamed on its page')
+await page.click('[data-edit-notes]')
+await page.fill('[data-run-notes-input]', 'Pasted report from the agent\nConfirmation CONF-TEST')
 await page.click('[data-run-save]')
 await page.waitForSelector('[data-run-saved]')
-const [r2] = await sql`select notes from public.runs where id = ${run2}`
-check('run page saves notes', r2.notes === 'Pasted report from the agent')
-check('run page shows the prompt', (await page.locator('[data-prompt-text]').inputValue()).includes(`/r/`))
+check('run page saves notes and shows them', (await sql`select notes from public.runs where id = ${r2.id}`)[0].notes?.startsWith('Pasted report') && (await page.locator('[data-run-notes]').innerText()).includes('CONF-TEST'))
+await shot(page, 'run-page-waiting')
 
-// 7. A human takes the test by opening the link
-const [r2full] = await sql`select token, confirmation_code from public.runs where id = ${run2}`
+// 12. Notes show in the matrix as an info icon with a hover tooltip
+await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
+await page.waitForTimeout(800)
+await page.hover(`[data-run-row="${r2.id}"] [data-row-notes]`)
+check('matrix notes icon shows the notes on hover', (await page.locator('[data-notes-tooltip]').innerText()).includes('Pasted report'))
+
+// 13. A human takes the test by opening the link; then the run is frozen
+const [r2full] = await sql`select token, task_code, confirmation_code from public.runs where id = ${r2.id}`
 const human = await me.newPage()
 watch(human)
 await human.goto(`${BASE}/r/${r2full.token}`, { waitUntil: 'load' })
@@ -145,44 +212,59 @@ await human.keyboard.type(code, { delay: 120 })
 await human.click('#submit-button')
 await human.waitForSelector('#confirmation-code', { timeout: 15000 })
 check('human completes the task', (await human.textContent('#confirmation-code')).trim() === r2full.confirmation_code)
+await human.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+await human.waitForTimeout(2000)
 await human.close()
+const events = async () => (await sql`select count(*)::int n from public.run_events where run_id = ${r2.id}`)[0].n
+const before = await events()
+const revisit = await me.newPage()
+watch(revisit)
+await revisit.goto(`${BASE}/r/${r2full.token}`, { waitUntil: 'load' })
+await revisit.waitForTimeout(1500)
+check('a completed run is closed to later visits', /already complete/i.test(await revisit.innerText('h1')) && (await revisit.locator('#task-code-input').count()) === 0)
+await revisit.request.get(`${BASE}/api/px/${r2full.token}/img.gif`)
+await revisit.goto(`${BASE}/api/submit/${r2full.token}?code=${r2full.task_code}`)
+check('re-submitting still answers', (await revisit.innerText('body')).includes(r2full.confirmation_code))
+await revisit.close()
+check('revisits, pixels and re-submits record nothing', (await events()) === before, `${before} -> ${await events()}`)
+
 await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
 await page.waitForTimeout(800)
-check('dashboard shows the run completed', (await page.getAttribute(`[data-run-row="${run2}"] [data-run-state]`, 'data-run-state')) === 'completed')
-await shot(page, 'dashboard')
+check('dashboard shows the run completed, without Copy prompt', (await page.getAttribute(`[data-run-row="${r2.id}"] [data-run-state]`, 'data-run-state')) === 'completed' && (await page.locator(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`).count()) === 0)
+await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
+await page.waitForSelector('[data-prompt-toggle]')
+check('run page: prompt collapsed once the run started', (await page.locator('[data-prompt-toggle]').getAttribute('aria-expanded')) === 'false')
+await shot(page, 'run-page-completed')
 
-// 8. Isolation: another browser has its own (empty) list of runs and can't open or edit these runs
+// 14. Isolation: another browser has its own (empty) list of runs and can't open or edit these runs
 const other = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 const op = await other.newPage()
 watch(op)
-await op.goto(`${BASE}/dashboard?run=${run1}`, { waitUntil: 'load' })
+await op.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
 await op.waitForTimeout(800)
-check('other browser: no runs, no modal for a foreign run', (await op.locator('[data-empty-runs]').count()) === 1 && (await op.locator('dialog[open]').count()) === 0)
-await op.click('[data-create-first-run]')
-const otherRun = await waitForModal(op)
+check('other browser: no runs', (await op.locator('[data-empty-runs]').count()) === 1)
+await op.click('[data-new-run-button]')
+await op.waitForSelector('[data-run-row]')
 const otherUser = await userFromCookie(other)
-check('other browser gets its own user and its own Run #1', otherUser.userId && otherUser.userId !== userId && (await op.locator('[data-run-modal-title]').textContent())?.trim() === 'Run #1')
-await op.keyboard.press('Escape')
-await op.goto(`${BASE}/runs/${run1}`, { waitUntil: 'load' })
-check('other browser: a foreign run page redirects to its own runs', op.url() === `${BASE}/dashboard`)
-await op.goto(`${BASE}/dashboard?run=${run1}`, { waitUntil: 'load' })
-await op.waitForTimeout(500)
-check('other browser: foreign run not in its matrix', (await op.locator(`[data-run-row="${run1}"]`).count()) === 0 && (await op.locator(`[data-run-row="${otherRun}"]`).count()) === 1)
+const otherRuns = await sql`select number, title from public.runs where user_id = ${otherUser.userId}`
+check('other browser gets its own user and its own Run #1', !!otherUser.userId && otherUser.userId !== userId && otherRuns.length === 1 && otherRuns[0].title === 'Run #1')
+check('other browser: foreign runs not in its matrix', (await op.locator(`[data-run-row="${r1.id}"]`).count()) === 0)
+await op.goto(`${BASE}/runs/${r1.id}`, { waitUntil: 'load' })
+check('other browser: a foreign run page redirects to its dashboard', new URL(op.url()).pathname === '/dashboard')
 await other.close()
 
-// 9. /signals: explainer + live demo, every signal live (no task-only section)
+// 15. /signals: explainer + live demo, every signal live
 await page.goto(`${BASE}/signals`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-check('/signals: no task-only section', (await page.locator('[data-stage=benchmark-only]').count()) === 0)
 check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 43, String(await page.locator('[data-signal]').count()))
 check('/signals: live demo still scores this session', !!(await page.getAttribute('[data-risk-score]', 'data-risk-score')))
 
-// 10. Removed pages
-const login = await fetch(`${BASE}/login`)
-check('/login is gone', login.status === 404, String(login.status))
+// 16. Removed pages
+check('/login is gone', (await fetch(`${BASE}/login`)).status === 404)
+check('/results is gone', (await fetch(`${BASE}/results`)).status === 404)
 
 console.log('console errors:', consoleErrors.length ? consoleErrors : 'none')
-check('no console errors', consoleErrors.length === 0)
+check('no console errors or native dialogs', consoleErrors.length === 0)
 await browser.close()
 if (!KEEP) {
   for (const id of usersToDelete) await sql`delete from public.users where id = ${id}`

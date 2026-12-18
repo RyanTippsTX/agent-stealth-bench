@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react'
 import { getRunDetail, reportConfirmationCode } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
 import { RiskBadge, RunStatusBadge, StatusPill } from '~/components/Status'
-import { PromptBox, VisitStatus } from '~/components/PromptCard'
-import { RunFields, SaveStatus, useRunFields } from '~/components/RunFields'
+import { VisitStatus } from '~/components/PromptCard'
+import { RunHeader } from '~/components/RunHeader'
 import { TierChip } from '~/components/TierChip'
 import { DeleteRunButton } from '~/components/DeleteRunButton'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
@@ -40,23 +40,15 @@ function RunDetail() {
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-8">
         <div>
           <Link to="/dashboard" className="text-sm text-ink-400 hover:text-ink-100">← Dashboard</Link>
-          <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight" data-run-title>{run.title}</h1>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <RunEditor key={run.id} run={run} />
-          <section className="card p-5 sm:p-6">
-            <h2 className="font-display font-semibold">Prompt</h2>
-            <p className="mt-1 mb-3 text-sm text-ink-400">Copy it into your AI agent. Testing yourself? Read it and follow it yourself.</p>
-            <PromptBox prompt={run.prompt} primary={waiting} />
-            {waiting && <div className="mt-3"><VisitStatus state={progress.state} live={live} /></div>}
-          </section>
+          <div className="mt-3">
+            <RunHeader key={run.id} run={run} waiting={waiting} />
+          </div>
         </div>
 
         <div>
           <h2 className="font-display text-2xl font-semibold">What we observed</h2>
           <p className="mt-1 text-sm text-ink-400">Measured from the visit alone. The title and notes are never used in the assessment.</p>
-          {!waiting && <div className="mt-3"><VisitStatus state={progress.state} live={live} /></div>}
+          <div className="mt-3"><VisitStatus state={progress.state} live={live} /></div>
           <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-ink-400">
             <RunStatusBadge state={progress.state} />
             {analysis.observed && <TierChip tier={analysis.observed.tier} />}
@@ -171,30 +163,6 @@ function RunDetail() {
         </div>
       </main>
     </div>
-  )
-}
-
-function RunEditor({ run }: { run: { id: string; number: number; title: string; notes: string | null } }) {
-  const f = useRunFields(run)
-  return (
-    <section id="edit" className="card scroll-mt-20 p-5 sm:p-6" data-run-editor>
-      <h2 className="font-display font-semibold">Title &amp; notes</h2>
-      <form
-        className="mt-3"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void f.flush()
-        }}
-      >
-        <RunFields f={f} idPrefix="run" notesRows={6} />
-        <div className="mt-3 flex items-center gap-3">
-          <button type="submit" className="btn-primary" data-run-save disabled={!f.dirty || f.state === 'saving'}>
-            Save
-          </button>
-          <SaveStatus f={f} />
-        </div>
-      </form>
-    </section>
   )
 }
 

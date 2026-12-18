@@ -204,7 +204,7 @@ async function signalPopover() {
 }
 const popoverOk = await signalPopover()
 
-// Matrix crosshair hover + clickable cells (desktop and phone).
+// Matrix crosshair hover, instant hover card + clickable cells (desktop and phone).
 async function matrixCells() {
   const hl = () =>
     ui.$$eval('[data-matrix] [data-hl]', (els) =>
@@ -220,6 +220,8 @@ async function matrixCells() {
 
   // hovering a cell: whole row (title + risk + every signal) and whole column (header + every row), one crossing
   await cell.hover()
+  const tip = ui.locator('[data-cell-tip]')
+  const hoverCard = (await tip.count()) === 1 && /Click for details/.test(await tip.innerText()) && (await cell.getAttribute('title')) === null
   const h1 = await hl()
   const cellHover =
     h1.filter((x) => x.hl === 'cross').length === 1 &&
@@ -228,7 +230,7 @@ async function matrixCells() {
     h1.filter((x) => !x.th && x.c === 'webdriver').length === nRows
   if (shots) await ui.screenshot({ path: `${shots}/matrix-crosshair.png`, caret: 'initial' })
   await ui.mouse.move(5, 5)
-  const cleared = (await hl()).length === 0
+  const cleared = (await hl()).length === 0 && (await tip.count()) === 0
 
   // hovering a column header: header + full column, no row
   await ui.hover('[data-signal-header=js_executes]')
@@ -280,10 +282,10 @@ async function matrixCells() {
   const phoneSheet = !!box && box.x >= 0 && box.x + box.width <= 390 && (await dlg.locator('[data-observed]').count()) === 1
   if (shots) await ui.screenshot({ path: `${shots}/cell-popover-phone.png`, caret: 'initial' })
   await ui.mouse.click(195, 10)
-  const res = { cellHover, cleared, headerHover, rowHover, sticky, observed, pinned, focusBack, afterRight, upToHeader, kbdOpens, tabStops, overflow, tapBox, phoneSheet }
+  const res = { cellHover, hoverCard, cleared, headerHover, rowHover, sticky, observed, pinned, focusBack, afterRight, upToHeader, kbdOpens, tabStops, overflow, tapBox, phoneSheet }
   console.log('matrix cells:', JSON.stringify(res))
   return (
-    cellHover && cleared && headerHover && rowHover && sticky === 'sticky' && pinned &&
+    cellHover && hoverCard && cleared && headerHover && rowHover && sticky === 'sticky' && pinned &&
     observed.title === 'navigator.webdriver' && !!observed.summary && observed.runLink?.endsWith('#sig-webdriver') &&
     focusBack === 'webdriver' && !!afterRight && afterRight !== 'webdriver' && upToHeader === afterRight &&
     kbdOpens && tabStops === 1 && overflow <= 0 && !!tapBox && tapBox.height >= 28 && phoneSheet
@@ -291,14 +293,14 @@ async function matrixCells() {
 }
 const cellsOk = await matrixCells()
 
-// Info results use the same circled-"i" icon everywhere: matrix cells + legend, the explainer, /signals.
+// Info results use the same circled-"i" icon everywhere: matrix cells, the explainer, /signals.
 async function infoIcon() {
   await ui.setViewportSize({ width: 1280, height: 900 })
   await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
   await ui.waitForTimeout(1500)
   const svgInfo = (sel) => ui.$$eval(sel, (els) => els.map((e) => e.tagName.toLowerCase()))
   const matrix = await svgInfo('[data-matrix] [data-status-glyph=info]')
-  const all = await svgInfo('main [data-status-glyph=info]') // legend + matrix
+  const all = await svgInfo('main [data-status-glyph=info]') // the matrix is the only place on the dashboard
   await ui.locator('[data-matrix] [data-signal-cell=fp_canvas]').first().click() // informational signal
   await ui.locator('dialog[open]').waitFor({ timeout: 5000 })
   const dialog = await svgInfo('dialog[open] [data-outcome=info] [data-status-glyph=info]')
@@ -306,11 +308,11 @@ async function infoIcon() {
   await ui.goto(`${BASE}/signals`, { waitUntil: 'load' })
   const infoRows = await ui.locator('[data-outcome=info]').count()
   const signalsPage = await svgInfo('[data-outcome=info] [data-status-glyph=info]')
-  const res = { matrix: matrix.length, legendAndMatrix: all.length, dialog, infoRows, signalsPage: signalsPage.length }
+  const res = { matrix: matrix.length, dashboard: all.length, dialog, infoRows, signalsPage: signalsPage.length }
   console.log('info icon:', JSON.stringify(res))
   const svgOnly = (a) => a.every((t) => t === 'svg')
   return (
-    matrix.length > 0 && svgOnly(matrix) && all.length > matrix.length && svgOnly(all) &&
+    matrix.length > 0 && svgOnly(matrix) && all.length === matrix.length && svgOnly(all) &&
     dialog.length === 1 && dialog[0] === 'svg' && infoRows > 0 && signalsPage.length === infoRows && svgOnly(signalsPage)
   )
 }

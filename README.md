@@ -24,17 +24,17 @@ pnpm test         # unit tests (vitest)
 pnpm build
 ```
 
-Browsers never talk to the database. The app server does all reads and writes on `DATABASE_URL` (role `agent_stealth_bench_backend`) and checks ownership in its queries. A missing env var throws a clear error on first use. The schema is one migration in `supabase/migrations/`.
+Browsers never talk to the database. The app server does all reads and writes on `DATABASE_URL` (role `agent_stealth_bench_backend`) and checks ownership in its queries. A missing env var throws a clear error on first use. The schema lives in `supabase/migrations/`: the full run-first schema, plus a small patch (pin / archive, frozen completed runs) for databases created before it.
 
 ### Local database and e2e
 
-Never run the e2e scripts against production. Use the in-memory PGlite database, which applies the migration and checks the access rules on start:
+Never run the e2e scripts against production. Use the in-memory PGlite database, which applies the migrations and checks the access rules on start:
 
 ```bash
 pnpm db:local     # serves postgres://postgres@127.0.0.1:54329/postgres
 pnpm build && DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres PORT=3000 node .output/server/index.mjs
 DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres pnpm e2e        # headless Chrome + curl visits, matrix UI
-DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres pnpm e2e:flow   # the run-first flow through the UI
+DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres pnpm e2e:flow   # the dashboard flow through the UI
 ```
 
 ## How it works

@@ -4,7 +4,7 @@ import { captureRequest, completeRun, isValidToken, readCapped } from '~/server/
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 function page(token: string, title: string, body: string, status = 200) {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><title>${esc(title)}</title>
 <style>body{font:16px/1.6 system-ui,sans-serif;background:#07090c;color:#e6eaf0;max-width:640px;margin:0 auto;padding:48px 20px}code,.code{font-family:ui-monospace,Menlo,monospace}.code{font-size:28px;letter-spacing:.08em;color:#5eead4;background:#10151d;border:1px solid #1f2834;border-radius:12px;padding:16px 20px;display:inline-block}a{color:#5eead4}</style></head>
 <body><h1>${esc(title)}</h1>${body}<p><a href="/r/${esc(token)}">Back to the task page</a></p><footer><p>End of page.</p></footer></body></html>`
   return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
