@@ -2,6 +2,7 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SiteHeader } from '~/components/SiteHeader'
 import { SignalExplainer, WeightTag, signalAnchor } from '~/components/SignalExplainer'
+import { EvidenceBox } from '~/components/Evidence'
 import { STATUS_STYLE, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
@@ -764,41 +765,12 @@ function LiveSignalRow({ id, result }: { id: string; result: DisplaySignal | und
           </span>
         </summary>
         <div className="grid gap-4 px-4 pb-5 sm:px-5 sm:pl-[calc(7.5rem+2rem)]">
-          <div className="rounded-lg border border-ink-800 bg-ink-950/70 p-3">
-            <div className="text-xs font-semibold uppercase tracking-wider text-signal">In your browser right now</div>
-            <p className="mt-1 text-sm text-ink-200 [overflow-wrap:anywhere]">
-              {phase === 'observed' ? result!.summary : phase === 'waiting' ? `Not observed yet. ${hint}` : 'Still being measured…'}
-            </p>
-            {phase === 'observed' && result?.evidence && <Evidence evidence={result.evidence} />}
-          </div>
-          <SignalExplainer def={def} showTitle={false} />
+          {phase === 'observed' && <EvidenceBox label="In your browser right now" evidence={result?.evidence} />}
+          {/* the card heading above already names the category */}
+          <SignalExplainer def={def} showTitle={false} showCategory={false} />
         </div>
       </details>
     </li>
-  )
-}
-
-function fmt(v: unknown): string {
-  if (v === null || v === undefined) return '—'
-  if (typeof v === 'string') return v
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v)
-  if (Array.isArray(v) && v.every((x) => typeof x !== 'object' || x === null)) return v.length ? v.join(', ') : '(none)'
-  const s = JSON.stringify(v)
-  return s.length > 400 ? `${s.slice(0, 400)}…` : s
-}
-
-function Evidence({ evidence }: { evidence: Record<string, unknown> }) {
-  const entries = Object.entries(evidence)
-  if (!entries.length) return null
-  return (
-    <dl className="mt-2 grid gap-x-3 gap-y-1 font-mono text-[11px] sm:grid-cols-[auto_minmax(0,1fr)]">
-      {entries.map(([k, v]) => (
-        <div key={k} className="contents">
-          <dt className="text-ink-500">{k}</dt>
-          <dd className="mb-1 text-ink-300 [overflow-wrap:anywhere] sm:mb-0">{fmt(v)}</dd>
-        </div>
-      ))}
-    </dl>
   )
 }
 

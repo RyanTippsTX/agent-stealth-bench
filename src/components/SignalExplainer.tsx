@@ -132,8 +132,9 @@ export function SignalExplainer({
 }) {
   const H = `h${headingLevel}` as 'h2' | 'h3'
   const cat = CATEGORY_META[def.category]
+  // one text size of its own, so it reads the same wherever it is placed
   return (
-    <div className="min-w-0 [overflow-wrap:anywhere]">
+    <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
       {showTitle && (
         <div className="flex items-baseline justify-between gap-3">
           <H className="font-display text-lg font-semibold" data-signal-title>{def.name}</H>
@@ -142,7 +143,7 @@ export function SignalExplainer({
       )}
       {afterTitle}
       {showCategory && (
-        <p className="mt-1 text-sm text-ink-400 leading-relaxed">
+        <p className="mt-1 text-ink-400 leading-relaxed">
           <span className="text-ink-200 font-medium">What it checks: </span>
           {cat.label} · {cat.blurb}
         </p>
@@ -151,12 +152,12 @@ export function SignalExplainer({
         <span className="text-signal font-medium">How a site knows: </span>
         {def.how}
       </p>
-      <div className="mt-3 text-sm">
+      <div className="mt-3">
         <div className="mb-1.5 font-medium text-ink-200">What the result means</div>
         <Outcomes def={def} />
       </div>
       {def.evade !== '—' && (
-        <p className="mt-3 text-ink-400 leading-relaxed text-sm">
+        <p className="mt-3 text-ink-400 leading-relaxed">
           <span className="text-warn font-medium">What agents do: </span>
           {def.evade}
         </p>

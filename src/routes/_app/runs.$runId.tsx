@@ -8,6 +8,7 @@ import { VisitStatus } from '~/components/PromptCard'
 import { RunFields, RunNotes, RunPrompt, RunTitleEdit } from '~/components/RunHeader'
 import { BottomSheet } from '~/components/BottomSheet'
 import { SignalExplainer, WeightTag } from '~/components/SignalExplainer'
+import { EvidenceBox } from '~/components/Evidence'
 import { TierChip } from '~/components/TierChip'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
@@ -303,11 +304,10 @@ function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
         </span>
       </button>
       {open && (
-        <div className="mt-3 ml-0 grid gap-3 text-sm sm:ml-[7.75rem]">
+        <div className="mt-3 ml-0 grid gap-4 text-sm sm:ml-[7.75rem]">
+          {/* the raw data this run's visit produced, kept apart from the general explanation below */}
+          <EvidenceBox label="Recorded in this run" evidence={result?.evidence} />
           <SignalExplainer def={def} showTitle={false} showCategory={false} />
-          {result?.evidence && (
-            <pre className="overflow-auto rounded-lg border border-ink-800 bg-ink-950 p-3 text-[11px] text-ink-300">{JSON.stringify(result.evidence, null, 2)}</pre>
-          )}
         </div>
       )}
     </li>
