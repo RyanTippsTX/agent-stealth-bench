@@ -293,7 +293,7 @@ async function matrixCells() {
 }
 const cellsOk = await matrixCells()
 
-// Info results use the same circled-"i" icon everywhere: matrix cells, the explainer, /signals.
+// Info results use the same circled-"i" icon everywhere (matrix cells, the verdict key on /signals); the explainer calls them "Not scored".
 async function infoIcon() {
   await ui.setViewportSize({ width: 1280, height: 900 })
   await ui.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
@@ -303,17 +303,16 @@ async function infoIcon() {
   const all = await svgInfo('main [data-status-glyph=info]') // the matrix is the only place on the dashboard
   await ui.locator('[data-matrix] [data-signal-cell=fp_canvas]').first().click() // informational signal
   await ui.locator('dialog[open]').waitFor({ timeout: 5000 })
-  const dialog = await svgInfo('dialog[open] [data-outcome=info] [data-status-glyph=info]')
+  const dialog = await ui.locator('dialog[open] [data-how-much="Not scored"]').count()
   await ui.keyboard.press('Escape')
   await ui.goto(`${BASE}/signals`, { waitUntil: 'load' })
-  const infoRows = await ui.locator('[data-outcome=info]').count()
-  const signalsPage = await svgInfo('[data-outcome=info] [data-status-glyph=info]')
-  const res = { matrix: matrix.length, dashboard: all.length, dialog, infoRows, signalsPage: signalsPage.length }
+  const signalsPage = await svgInfo('[data-verdict-key] [data-status-glyph=info]')
+  const res = { matrix: matrix.length, dashboard: all.length, dialog, signalsPage: signalsPage.length }
   console.log('info icon:', JSON.stringify(res))
   const svgOnly = (a) => a.every((t) => t === 'svg')
   return (
     matrix.length > 0 && svgOnly(matrix) && all.length === matrix.length && svgOnly(all) &&
-    dialog.length === 1 && dialog[0] === 'svg' && infoRows > 0 && signalsPage.length === infoRows && svgOnly(signalsPage)
+    dialog === 1 && signalsPage.length === 1 && svgOnly(signalsPage)
   )
 }
 const infoOk = await infoIcon()

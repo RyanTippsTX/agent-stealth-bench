@@ -305,9 +305,7 @@ function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
       </button>
       {open && (
         <div className="mt-3 ml-0 grid gap-4 text-sm sm:ml-[7.75rem]">
-          {/* the raw data this run's visit produced, kept apart from the general explanation below */}
-          <EvidenceBox label="Recorded in this run" evidence={result?.evidence} />
-          <SignalExplainer def={def} showTitle={false} showCategory={false} />
+          <SignalExplainer def={def} showTitle={false} evidence={<EvidenceBox label="Observed in this run" evidence={result?.evidence} />} />
         </div>
       )}
     </li>

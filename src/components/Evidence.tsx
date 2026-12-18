@@ -24,7 +24,7 @@ export function Evidence({ evidence }: { evidence: Record<string, unknown> }) {
 }
 
 /**
- * The cyan "this is real data" box: a signal's raw evidence under a label like "Recorded in this run".
+ * The cyan "this is real data" box: a signal's raw evidence under a label like "Observed in this run".
  * Only when there is some: the verdict's one-line summary is already shown on the row, so repeating it
  * here would add nothing.
  */

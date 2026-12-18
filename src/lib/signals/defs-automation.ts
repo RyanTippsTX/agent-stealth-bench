@@ -10,7 +10,7 @@ export const automationSignals: SignalDef[] = [
     name: 'navigator.webdriver',
     category: 'automation',
     weight: 5,
-    how: 'The WebDriver spec requires automated browsers to set navigator.webdriver = true. Selenium, Puppeteer and Playwright launch Chrome with this flag on by default. One line of JS reads it.',
+    how: 'Browsers under automated control are required to raise a flag saying so. Selenium, Puppeteer and Playwright raise it by default, and any page can read it with one line of code.',
     evade: 'Launch Chrome with --disable-blink-features=AutomationControlled (keeps the property native and false) rather than deleting/patching it in JS, which leaves its own traces.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -26,7 +26,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Headless markers in JS',
     category: 'automation',
     weight: 4,
-    how: 'Besides the UA, headless Chrome exposes "HeadlessChrome" in navigator.userAgentData brands and in worker scopes.',
+    how: 'Besides its User-Agent, a headless browser can name itself "HeadlessChrome" in details that the page\'s scripts read directly.',
     evade: 'Override the UA and UA-CH metadata at launch so every scope agrees, or run headed.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -42,7 +42,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Automation framework globals',
     category: 'automation',
     weight: 5,
-    how: 'Drivers inject helpers into the page: ChromeDriver\'s cdc_… document properties, Playwright\'s __playwright* bindings, Puppeteer\'s __puppeteer_evaluation_script__ source URLs, Selenium\'s _selenium / __webdriver_* keys, PhantomJS\'s callPhantom, Nightmare\'s __nightmare. A site enumerates window and document keys.',
+    how: 'Automation tools leave traces inside the page, such as variables named __playwright… or cdc_…. A page can list everything that\'s defined and look for these names.',
     evade: 'Use patched drivers (undetected-chromedriver, Patchright/rebrowser) or drive the browser purely over CDP without injecting page-world bindings.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -56,7 +56,7 @@ export const automationSignals: SignalDef[] = [
     name: 'DevTools protocol attached',
     category: 'automation',
     weight: 3,
-    how: 'Automation tools talk to Chrome over the DevTools Protocol and enable its Runtime domain. A page can notice: it logs an Error whose "stack" property is a getter — the getter only runs when something (CDP Runtime / an open DevTools) serializes console messages.',
+    how: 'Automation tools drive Chrome through its developer-tools connection, which quietly changes how the browser handles certain page actions. A page can set one of these off and notice the difference.',
     evade: 'Avoid Runtime.enable (Patchright, rebrowser-patches, nodriver do this) or use isolated worlds.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -70,7 +70,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Patched browser APIs',
     category: 'automation',
     weight: 3,
-    how: 'Stealth plugins hide automation by overriding getters like navigator.webdriver, plugins or permissions.query in JavaScript. Native functions stringify as "function x() { [native code] }"; JS replacements often don\'t, or the property moves from the prototype to the object itself.',
+    how: 'Stealth plugins hide automation by rewriting browser features from inside the page. Built-in features look different from rewritten ones when inspected, so the disguise itself becomes the giveaway.',
     evade: 'Patch at the browser (C++/launch flag) level instead of with injected JS, or use carefully proxied toString — both are arms races.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -84,7 +84,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Plugins & MIME types',
     category: 'automation',
     weight: 2,
-    how: 'Desktop Chrome always reports a fixed list of 5 PDF viewer plugins. Old headless Chrome reported 0, and some automation setups still do.',
+    how: 'Desktop Chrome always reports the same short list of built-in PDF viewers. Some headless and automated setups report none.',
     evade: 'Use Chrome\'s new headless mode or headed Chrome, which expose the normal plugin list.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -101,7 +101,7 @@ export const automationSignals: SignalDef[] = [
     name: 'navigator.languages populated',
     category: 'automation',
     weight: 2,
-    how: 'Some headless/automation setups leave navigator.languages empty or set to just one bare value.',
+    how: 'Browsers give scripts a list of your preferred languages. Some automated setups leave it empty or with a single bare entry, which real browsers rarely do.',
     evade: 'Pass a --lang / locale option at launch so languages are filled natively.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -115,7 +115,7 @@ export const automationSignals: SignalDef[] = [
     name: 'window.chrome present',
     category: 'automation',
     weight: 2,
-    how: 'Real Chrome exposes a window.chrome object (with runtime, loadTimes, csi…). Old headless Chrome and some Chromium embeddings lack it while still claiming "Chrome".',
+    how: 'Real Chrome gives every page a built-in window.chrome object. Some automated or embedded browsers claim to be Chrome but don\'t have it.',
     evade: 'Use a full Chrome build; stealth plugins fake window.chrome but rarely all of it.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -131,7 +131,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Notification permission quirk',
     category: 'automation',
     weight: 3,
-    how: 'In headless Chrome, Notification.permission says "denied" while navigator.permissions.query({name:"notifications"}) says "prompt" — an impossible combination in a normal browser.',
+    how: 'In headless Chrome, two ways of asking "may this page show notifications?" give contradictory answers ("denied" and "ask"). A normal browser never does that.',
     evade: 'Run headed, or patch permissions.query consistently (detectable as tampering).',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -146,7 +146,7 @@ export const automationSignals: SignalDef[] = [
     name: 'GPU / WebGL renderer',
     category: 'automation',
     weight: 4,
-    how: 'WebGL reveals the GPU via WEBGL_debug_renderer_info. Servers have no GPU, so headless and cloud browsers render with software: "SwiftShader", "llvmpipe", "Mesa OffScreen" or a virtual-machine adapter. Real laptops say "Apple M2", "Intel Iris", "NVIDIA…".',
+    how: 'Pages can ask which graphics chip is drawing them. Servers have no real graphics card, so cloud and headless browsers report a software stand-in (like "SwiftShader") instead of something like "Apple M2".',
     evade: 'Run on machines with a real GPU, enable GPU in headless, or spoof the renderer string (which then has to match canvas/WebGL rendering output).',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -163,7 +163,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Screen & window geometry',
     category: 'automation',
     weight: 2,
-    how: 'A real browser window has toolbars, so outerHeight > innerHeight, and sits inside a realistic screen. Headless/virtual displays show 0×0 outer windows, inner == outer, the default 800×600 / 1280×720 screens, or windows larger than the screen.',
+    how: 'A real browser window has toolbars and sits on a real screen, so the window is bigger than the page inside it. Virtual displays often report impossible or default sizes, like a 0×0 window or exactly 800×600.',
     evade: 'Run headed or set realistic --window-size and screen metrics that match a common device.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -185,7 +185,7 @@ export const automationSignals: SignalDef[] = [
     name: 'CPU & memory profile',
     category: 'automation',
     weight: 1,
-    how: 'navigator.hardwareConcurrency and deviceMemory describe the machine. Tiny containers report 1–2 cores; a "gaming PC" UA on a 1-core VM is suspicious. Weak signal alone.',
+    how: 'Browsers report how many processor cores and how much memory the device has. Small cloud machines report 1–2 cores, which is odd for something claiming to be a gaming PC.',
     evade: 'Run on realistic hardware or spoof consistently with the rest of the profile.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -200,7 +200,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Iframe & worker agree',
     category: 'automation',
     weight: 3,
-    how: 'Spoofing scripts often patch only the main window. A fresh iframe or a Web Worker has its own navigator — if its userAgent, webdriver flag or CPU count differ from the page\'s, the main window was tampered with.',
+    how: 'A page can open hidden sub-pages (iframes and workers) that each describe the browser again. Disguise scripts often patch only the main page, so the descriptions disagree.',
     evade: 'Apply overrides at the browser level (CDP/launch flags) so every realm, including workers, is consistent.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -228,7 +228,7 @@ export const fingerprintSignals: SignalDef[] = [
     name: 'Canvas fingerprint',
     category: 'fingerprint',
     weight: 0,
-    how: 'Drawing text and shapes to a hidden canvas produces slightly different pixels per GPU/driver/font stack. The hash is stable for a device and identical across a fleet of identical cloud browsers.',
+    how: 'Drawing the same shapes and text produces slightly different pixels on each device\'s hardware and fonts. The result works like a device ID, and a fleet of identical cloud browsers all share one.',
     evade: 'Anti-detect browsers add noise per profile (randomization) or match a common device (standardization).',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -242,7 +242,7 @@ export const fingerprintSignals: SignalDef[] = [
     name: 'Audio fingerprint',
     category: 'fingerprint',
     weight: 0,
-    how: 'An OfflineAudioContext renders an oscillator through a compressor; tiny floating-point differences identify the audio stack.',
+    how: 'Processing the same sound produces tiny numerical differences on each device\'s audio hardware and software. The result works like a device ID.',
     evade: 'Same as canvas: noise or standardization.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -256,7 +256,7 @@ export const fingerprintSignals: SignalDef[] = [
     name: 'WebGL fingerprint',
     category: 'fingerprint',
     weight: 0,
-    how: 'Rendering a WebGL scene and hashing the pixels, plus the list of supported parameters/extensions, identifies the GPU + driver.',
+    how: 'Rendering the same 3D scene, plus the list of graphics features available, identifies the graphics chip and driver. Like the others, it works as a device ID.',
     evade: 'Real GPU, or consistent spoofing of both strings and output.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
@@ -270,7 +270,7 @@ export const fingerprintSignals: SignalDef[] = [
     name: 'Installed fonts',
     category: 'fingerprint',
     weight: 1,
-    how: 'Measuring text in candidate fonts reveals which are installed. Desktop OSes ship dozens; minimal Linux containers have only a couple (DejaVu, Liberation), which stands out next to a "Windows" UA.',
+    how: 'A page can tell which fonts are installed by measuring text. Desktops ship dozens; bare cloud servers have only a couple, which stands out next to a "Windows" identity.',
     evade: 'Install a realistic font set for the claimed OS.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
