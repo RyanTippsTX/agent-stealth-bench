@@ -11,7 +11,11 @@ export function timeAgo(iso: string | null | undefined): string {
 
 /** Relative time for the last day ("3h ago"), the date and time after that. */
 export function runTime(iso: string): string {
-  if (Date.now() - new Date(iso).getTime() < 24 * 60 * 60 * 1000) return timeAgo(iso)
+  return Date.now() - new Date(iso).getTime() < 24 * 60 * 60 * 1000 ? timeAgo(iso) : fullDate(iso)
+}
+
+/** Local date and time, e.g. "Dec 16, 2:46 AM" (with the year when it isn't this year). */
+export function fullDate(iso: string): string {
   const d = new Date(iso)
   return d.toLocaleString(undefined, {
     month: 'short',
