@@ -5,11 +5,13 @@ import { updateRun } from '~/server/data.functions'
 import { NOTES_MAX, TITLE_MAX } from '~/lib/types'
 import { defaultRunTitle } from '~/lib/prompt'
 import { copyText } from './PromptCard'
+import { RowMenu } from './RowMenu'
+import { useDeleteRun } from './DeleteRunButton'
 
 type HeaderRun = { id: string; number: number; title: string; notes: string | null; prompt: string }
 
 /**
- * A run's page header and side column: the title (✎ renames it in place) spans the page; the notes and
+ * A run's page header and side column: the title (its ⋯ menu renames it in place or deletes the run) spans the page; the notes and
  * the prompt are small fields in the side column (drag a field's corner to see more). Notes save with
  * the Save button or ⌘/Ctrl+Enter.
  */
@@ -38,8 +40,11 @@ export function RunTitleEdit({ run }: { run: HeaderRun }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const router = useRouter()
+  const { open: openDelete, dialog } = useDeleteRun(run, () => router.navigate({ to: '/dashboard' }))
   useEffect(() => {
-    if (editing) inputRef.current?.select()
+    // after the menu closes and hands focus back to its button
+    if (editing) requestAnimationFrame(() => inputRef.current?.select())
   }, [editing])
   const commit = async () => {
     if (busy) return
@@ -83,25 +88,26 @@ export function RunTitleEdit({ run }: { run: HeaderRun }) {
       </div>
     )
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-start gap-2">
       <h1 className="min-w-0 font-display text-3xl font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-4xl" data-run-title>
         {run.title}
       </h1>
-      <button
-        type="button"
-        className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-md text-ink-500 hover:bg-ink-800 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-signal"
-        aria-label="Rename"
-        data-rename-run
-        onClick={() => {
-          setValue(run.title)
-          setEditing(true)
-        }}
-      >
-        <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
-          <path d="M11.2 2.3a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L6 12.5 2.8 13.2l.7-3.2z" />
-          <path d="M10 3.5 12.5 6" />
-        </svg>
-      </button>
+      <RowMenu
+        label={`More actions for ${run.title}`}
+        className="mt-0.5 mr-0! h-8! w-8! sm:mt-1"
+        items={[
+          {
+            label: 'Rename',
+            onSelect: () => {
+              setValue(run.title)
+              setEditing(true)
+            },
+            data: 'data-rename-run',
+          },
+          { label: 'Delete run…', onSelect: openDelete, danger: true, data: 'data-delete-run' },
+        ]}
+      />
+      {dialog}
     </div>
   )
 }

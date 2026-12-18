@@ -1,12 +1,14 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { getDashboard, setRunPlacement, type DashboardRun } from '~/server/data.functions'
 import { useDeleteRun } from '~/components/DeleteRunButton'
 import { RowMenu } from '~/components/RowMenu'
 import { runTime } from '~/lib/time'
 import { SiteHeader } from '~/components/SiteHeader'
-import { Matrix } from '~/components/Matrix'
+import { LiveBadge, Matrix, ViewToggle, useMatrixView } from '~/components/Matrix'
+import { HoverTip } from '~/components/HoverTip'
+import { useLiveRefresh } from '~/hooks/useLiveRefresh'
 import { copyText } from '~/components/PromptCard'
 import { RunStatusBadge } from '~/components/Status'
 import { useNewRun } from '~/hooks/useNewRun'
@@ -23,7 +25,6 @@ export const Route = createFileRoute('/_app/dashboard')({
 
 function Dashboard() {
   const data = Route.useLoaderData()
-  const router = useRouter()
   const { add, busy, error } = useNewRun()
 
   // Rows created in the last few seconds get a highlight so they're easy to spot.
@@ -43,13 +44,8 @@ function Dashboard() {
 
   // Live updates while any run is in flight (or was just created and is waiting for its first visit).
   const inFlight = active.some((r) => isLive(r.analysis.progress.state, r.created_at))
-  useEffect(() => {
-    if (!inFlight) return
-    const id = setInterval(() => {
-      if (document.visibilityState === 'visible') router.invalidate()
-    }, 6000)
-    return () => clearInterval(id)
-  }, [inFlight, router])
+  useLiveRefresh(inFlight)
+  const { view, pref, setView } = useMatrixView()
 
   return (
     <div className="min-h-screen">
@@ -62,16 +58,29 @@ function Dashboard() {
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold">Detection matrix</h2>
-            {inFlight && (
-              <span className="inline-flex items-center gap-2 text-xs text-ink-400">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-signal" />
-                Updates live for runs in progress
-              </span>
+            <div className="flex items-center gap-3">
+              <h2 className="font-display text-xl font-semibold">Detection matrix</h2>
+              {inFlight && <LiveBadge />}
+            </div>
+            {active.length > 0 && (
+              <div className="flex items-center gap-2">
+                {/* phones always get compact, so no switch there */}
+                <ViewToggle value={pref} onChange={setView} className="hidden sm:inline-flex" />
+                <HoverTip tip="Open the full matrix on its own page">
+                  <Link
+                    to="/dashboard/matrix"
+                    aria-label="Open the full matrix on its own page"
+                    className="grid h-[30px] w-[30px] place-items-center rounded-lg border border-ink-700 text-ink-400 hover:border-ink-500 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-signal"
+                    data-matrix-fullpage
+                  >
+                    <ExpandIcon />
+                  </Link>
+                </HoverTip>
+              </div>
             )}
           </div>
           {active.length ? (
-            <Matrix runs={active} fresh={fresh} onAdd={addRun} />
+            <Matrix runs={active} fresh={fresh} onAdd={addRun} view={view} />
           ) : (
             <div className="rounded-2xl border border-dashed border-ink-600 px-6 py-12 text-center" data-empty-runs>
               <p className="font-medium text-ink-200">No runs yet</p>
@@ -335,5 +344,13 @@ function ArchivedRun({ run }: { run: DashboardRun }) {
         {dialog}
       </td>
     </tr>
+  )
+}
+
+function ExpandIcon() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
+    </svg>
   )
 }

@@ -85,26 +85,3 @@ export function useDeleteRun(run: { id: string; title: string }, onDeleted: () =
 
   return { open, dialog }
 }
-
-/** A button that asks for confirmation (see useDeleteRun), deletes the run, then calls onDeleted. */
-export function DeleteRunButton({
-  run,
-  onDeleted,
-  className = 'btn-danger',
-  label = 'Delete run',
-}: {
-  run: { id: string; title: string }
-  onDeleted: () => void | Promise<void>
-  className?: string
-  label?: string
-}) {
-  const { open, dialog } = useDeleteRun(run, onDeleted)
-  return (
-    <>
-      <button type="button" className={className} data-delete-run onClick={open}>
-        {label}
-      </button>
-      {dialog}
-    </>
-  )
-}

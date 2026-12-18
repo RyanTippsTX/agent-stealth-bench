@@ -40,6 +40,10 @@
 @layer base {
   html {
     color-scheme: dark;
+    /* no double-tap zoom (pinch zoom still works) */
+    touch-action: manipulation;
+    /* no pull-to-refresh or vertical bounce: the dashboard updates itself (sideways stays, so swipe-back still works) */
+    overscroll-behavior-y: none;
   }
   html,
   body {
@@ -79,4 +83,15 @@
     linear-gradient(to right, color-mix(in oklab, var(--color-ink-700) 40%, transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in oklab, var(--color-ink-700) 40%, transparent) 1px, transparent 1px);
   background-size: 44px 44px;
+}
+
+/* Phones zoom in on any field whose text is under 16px when it gets focus. Keep fields at 16px on touch
+   screens. Unlayered and !important so it beats text-sm and friends. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select,
+  [contenteditable] {
+    font-size: 16px !important;
+  }
 }

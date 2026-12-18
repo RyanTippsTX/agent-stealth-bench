@@ -7,7 +7,6 @@ import { RiskBadge, RunStatusBadge, StatusPill } from '~/components/Status'
 import { VisitStatus } from '~/components/PromptCard'
 import { RunFields, RunTitleEdit } from '~/components/RunHeader'
 import { TierChip } from '~/components/TierChip'
-import { DeleteRunButton } from '~/components/DeleteRunButton'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { fullDate, timeAgo } from '~/lib/time'
@@ -52,14 +51,11 @@ function RunDetail() {
 
         <div className="grid gap-8 pt-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] xl:gap-10">
           {/* details about the run (what you set up and check), sticky beside what was observed; first on phones */}
-          <aside className="space-y-6 lg:sticky lg:top-20 lg:order-2 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:pl-1" data-run-aside>
-            <RunFields key={run.id} run={run} waiting={waiting} />
-            {!waiting && <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} />}
-            <DeleteRunButton
-              run={run}
-              label="Delete this run"
-              className="cursor-pointer rounded text-sm text-ink-400 hover:text-fail focus-visible:outline-2 focus-visible:outline-signal"
-              onDeleted={() => router.navigate({ to: '/dashboard' })} />
+          <aside className="lg:sticky lg:top-20 lg:order-2 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:pl-1" data-run-aside>
+            <RunAside key={run.id} waiting={waiting} notes={run.notes}>
+              <RunFields run={run} waiting={waiting} />
+              {!waiting && <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} />}
+            </RunAside>
           </aside>
 
           <div className="min-w-0 space-y-8 lg:order-1">
@@ -181,6 +177,38 @@ function RunDetail() {
         </div>
       </main>
     </div>
+  )
+}
+
+/**
+ * The side column's fields. Always shown beside the results on wide screens; on phones and tablets they
+ * fold into one bar above the results, so the results stay in view. It starts open while the run waits
+ * for its visit (the prompt is what you need then) and closed after.
+ */
+function RunAside({ waiting, notes, children }: { waiting: boolean; notes: string | null; children: React.ReactNode }) {
+  const [open, setOpen] = useState(waiting)
+  const preview = notes?.split('\n').find((l) => l.trim())
+  return (
+    <>
+      <button
+        type="button"
+        className="card flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left hover:border-ink-600 focus-visible:outline-2 focus-visible:outline-signal lg:hidden"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        data-run-aside-toggle
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-ink-100">Notes, prompt{waiting ? '' : ' & confirmation'}</span>
+          {!open && <span className="block truncate text-xs text-ink-400">{preview ?? 'No notes yet'}</span>}
+        </span>
+        <svg viewBox="0 0 16 16" className={`h-4 w-4 shrink-0 text-ink-400 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="m4 6 4 4 4-4" />
+        </svg>
+      </button>
+      <div className={`space-y-6 max-lg:mt-4 lg:block ${open ? '' : 'hidden'}`} data-run-aside-body>
+        {children}
+      </div>
+    </>
   )
 }
 
