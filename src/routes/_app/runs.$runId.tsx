@@ -8,6 +8,7 @@ import { VisitStatus } from '~/components/PromptCard'
 import { RunFields, RunNotes, RunPrompt, RunTitleEdit } from '~/components/RunHeader'
 import { BottomSheet } from '~/components/BottomSheet'
 import { SignalExplainer, WeightTag } from '~/components/SignalExplainer'
+import { Collapse } from '~/components/Collapse'
 import { EvidenceBox } from '~/components/Evidence'
 import { TierChip } from '~/components/TierChip'
 import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
@@ -290,9 +291,9 @@ function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
       data-signal={id}
       data-status={status}
       data-target={target || undefined}
-      className={`scroll-mt-20 px-5 py-3 transition-colors duration-700 ${target ? 'bg-signal/10' : ''}`}
+      className={`scroll-mt-20 transition-colors duration-700 ${target ? 'bg-signal/10' : ''}`}
     >
-      <button className="flex w-full cursor-pointer items-start gap-3 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <button className="flex w-full cursor-pointer items-start gap-3 px-5 py-3 text-left hover:bg-ink-850/60" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <div className="w-28 shrink-0 pt-0.5"><StatusPill status={status} /></div>
         <div className="min-w-0 flex-1">
           <div className="font-medium">{def.name}</div>
@@ -303,11 +304,11 @@ function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
           <span className="text-xs text-ink-500" aria-hidden>{open ? '▾' : '▸'}</span>
         </span>
       </button>
-      {open && (
-        <div className="mt-3 ml-0 grid gap-4 text-sm sm:ml-[7.75rem]">
+      <Collapse open={open}>
+        <div className="grid gap-4 px-5 pb-3 text-sm sm:pl-[calc(7.75rem+1.25rem)]">
           <SignalExplainer def={def} showTitle={false} evidence={<EvidenceBox label="Observed in this run" evidence={result?.evidence} />} />
         </div>
-      )}
+      </Collapse>
     </li>
   )
 }

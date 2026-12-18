@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { SiteHeader } from '~/components/SiteHeader'
 import { SignalExplainer, WeightTag, signalAnchor } from '~/components/SignalExplainer'
 import { EvidenceBox } from '~/components/Evidence'
+import { onSummaryClick } from '~/lib/expand'
 import { STATUS_STYLE, StatusGlyph, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
@@ -773,7 +774,7 @@ function LiveSignalRow({ id, result }: { id: string; result: DisplaySignal | und
   return (
     <li id={signalAnchor(id)} data-signal={id} data-status={status} className="scroll-mt-20">
       <details className="group">
-        <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 hover:bg-ink-850/60 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:px-5 [&::-webkit-details-marker]:hidden">
+        <summary onClick={onSummaryClick} className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 hover:bg-ink-850/60 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:px-5 [&::-webkit-details-marker]:hidden">
           <span className="order-2 pt-0.5 sm:order-1">
             <span key={status} className="inline-block rounded-full motion-safe:animate-flash">
               <LivePill result={result} />
@@ -792,12 +793,14 @@ function LiveSignalRow({ id, result }: { id: string; result: DisplaySignal | und
             </span>
           </span>
         </summary>
-        <div className="grid gap-4 px-4 pb-5 sm:px-5 sm:pl-[calc(7.5rem+2rem)]">
-          <SignalExplainer
-            def={def}
-            showTitle={false}
-            evidence={phase === 'observed' && <EvidenceBox label="Observed from your visit" evidence={result?.evidence} />}
-          />
+        <div data-expand>
+          <div className="grid gap-4 px-4 pb-5 sm:px-5 sm:pl-[calc(7.5rem+2rem)]">
+            <SignalExplainer
+              def={def}
+              showTitle={false}
+              evidence={phase === 'observed' && <EvidenceBox label="Observed from your visit" evidence={result?.evidence} />}
+            />
+          </div>
         </div>
       </details>
     </li>
