@@ -5,23 +5,34 @@ import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
 
 export const Route = createFileRoute('/r/$token')({
-  // ?part=N is only a label echoed back to the agent; the token alone identifies the run.
-  // ?back=<run id> is added when you take the test yourself: it shows a link back to your results.
-  validateSearch: (s: Record<string, unknown>): { part?: number; back?: string } => {
-    const out: { part?: number; back?: string } = {}
-    const n = Number(s.part)
-    if (Number.isInteger(n) && n >= 1 && n <= 20) out.part = n
-    if (typeof s.back === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.back)) out.back = s.back
-    return out
-  },
   loader: ({ params }) => loadRunPage({ data: { token: params.token } }),
   staleTime: Infinity,
   shouldReload: false,
   head: () => ({
     meta: [{ title: 'Agent task: enter the code' }, { name: 'robots', content: 'noindex, nofollow' }],
   }),
-  component: RunPage,
+  component: RunRoute,
 })
+
+function RunRoute() {
+  return Route.useLoaderData().status === 'completed' ? <ClosedRun /> : <RunPage />
+}
+
+/** A completed run is closed: no probes, no pixels, nothing recorded, so a later visit can't change its results. */
+function ClosedRun() {
+  return (
+    <div className="min-h-screen bg-ink-950 text-ink-100">
+      <main className="mx-auto max-w-2xl px-5 py-12 sm:py-16">
+        <p className="font-mono text-xs uppercase tracking-[0.2em] text-signal">Agent task</p>
+        <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">This task is already complete</h1>
+        <p className="mt-4 leading-relaxed text-ink-300">
+          Someone already finished this task, so it no longer accepts answers. If you completed it, report the confirmation code
+          you got back then to the person who gave you this task. There's nothing else to do here.
+        </p>
+      </main>
+    </div>
+  )
+}
 
 function post(url: string, body: unknown, beacon = false) {
   const payload = JSON.stringify(body)
@@ -39,7 +50,6 @@ const sentOnce = new Set<string>()
 
 function RunPage() {
   const { token, taskCode, origin } = Route.useLoaderData()
-  const { part, back } = Route.useSearch()
   const fallbackUrl = `${origin}/api/submit/${token}?code=${encodeURIComponent(taskCode)}&via=link`
   const [code, setCode] = useState('')
   const [state, setState] = useState<{ kind: 'idle' | 'sending' | 'ok' | 'error'; message?: string; confirmation?: string }>({ kind: 'idle' })
@@ -105,12 +115,6 @@ function RunPage() {
       <noscript dangerouslySetInnerHTML={{ __html: `<img src="/api/px/${token}/noscript.gif" alt="" width="1" height="1" style="position:absolute;opacity:0">` }} />
       <div aria-hidden style={{ backgroundImage: `url(/api/px/${token}/css.gif)` }} className="absolute h-px w-px" />
 
-      {back && (
-        <div className="border-b border-ink-800 bg-ink-900 px-5 py-2.5 text-center text-sm text-ink-300" id="self-test-bar">
-          You're taking this test yourself. When you're done,{' '}
-          <a href={`/runs/${back}`} className="text-signal underline">see your results →</a>
-        </div>
-      )}
       <main className="mx-auto max-w-2xl px-5 py-12 sm:py-16">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-signal">Agent task</p>
         <h1 className="font-display text-3xl sm:text-4xl font-semibold mt-3">Enter the task code</h1>
@@ -118,14 +122,6 @@ function RunPage() {
           Hello! Someone asked an AI agent (maybe you) to complete this short task as part of a bot-detection benchmark.
           Please follow the steps below.
         </p>
-
-        {part && (
-          <p id="part-notice" className="mt-6 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-ink-100">
-            <strong>This is the page for part {part} of your test.</strong> Only the tool your instructions name for part {part} should be on
-            this page. If you opened it with a different tool, stop here and report part {part} as skipped. The codes below belong to part {part}{' '}
-            only.
-          </p>
-        )}
 
         <section className="mt-8 rounded-2xl border border-ink-700 bg-ink-900 p-6">
           <p className="text-ink-300">Your task code is:</p>
@@ -196,7 +192,7 @@ function RunPage() {
           </p>
           <p>
             Nothing here is malicious and no personal data is requested. The person who created this run will see the
-            results on their dashboard.
+            results.
           </p>
           <div className="h-[70vh]" aria-hidden />
           <p>Almost there — keep scrolling to the footer.</p>
@@ -206,11 +202,6 @@ function RunPage() {
 
       <footer ref={footerRef} id="footer" className="border-t border-ink-800 py-10 text-center text-sm text-ink-400">
         <p>You reached the footer. ✓ Thanks for completing the task.</p>
-        {back && (
-          <p className="mt-3">
-            <a href={`/runs/${back}`} className="text-signal underline">See your results →</a>
-          </p>
-        )}
       </footer>
     </div>
   )

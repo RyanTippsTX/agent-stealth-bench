@@ -21,9 +21,6 @@ export interface LiveObservation {
   behavior: BehaviorData | null
 }
 
-/** Signals about the benchmark task itself that mean nothing on the demo page. */
-export const LIVE_HIDDEN_SIGNALS: ReadonlySet<string> = new Set(['task_completed'])
-
 /** Build the run_events a real run would have stored for this observation. */
 export function liveEvents(obs: LiveObservation, now = Date.now()): RunEvent[] {
   const at = new Date(now).toISOString()
@@ -42,7 +39,12 @@ export function liveEvents(obs: LiveObservation, now = Date.now()): RunEvent[] {
 export function analyzeLive(obs: LiveObservation, startedAt: number, now = Date.now()): RunAnalysis {
   const run: Run = {
     id: 'live',
-    subject_id: 'live',
+    user_id: 'live',
+    number: 0,
+    title: 'Live',
+    notes: null,
+    prompt: '',
+    prompt_template: '',
     token: '',
     task_code: '',
     confirmation_code: '',
@@ -50,6 +52,8 @@ export function analyzeLive(obs: LiveObservation, startedAt: number, now = Date.
     created_at: new Date(startedAt).toISOString(),
     started_at: new Date(startedAt).toISOString(),
     completed_at: null,
+    pinned_at: null,
+    archived_at: null,
   }
   return analyzeRun(run, liveEvents(obs, now), now)
 }

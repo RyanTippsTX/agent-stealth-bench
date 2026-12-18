@@ -1,27 +1,26 @@
 export type RunStatus = 'pending' | 'started' | 'completed'
 
-export interface Subject {
-  id: string
-  name: string
-  agent: string | null
-  tool: string | null
-  notes: string | null
-  created_at: string
-}
-
 export interface Run {
   id: string
-  subject_id: string
+  user_id: string
+  /** per-user sequence number; the auto title is "Run #<number>" */
+  number: number
+  title: string
+  notes: string | null
   token: string
   task_code: string
   confirmation_code: string
   status: RunStatus
+  /** the exact prompt this run was given and its template version */
+  prompt: string
+  prompt_template: string
   created_at: string
   started_at: string | null
   completed_at: string | null
-  /** the prompt this run was given and its template version; absent on older runs */
-  prompt?: string | null
-  prompt_template?: string | null
+  /** set while pinned to the top of the matrix */
+  pinned_at: string | null
+  /** set while archived (out of the matrix, in the archive list) */
+  archived_at: string | null
 }
 
 export interface RunEvent {
@@ -32,7 +31,6 @@ export interface RunEvent {
   created_at: string
 }
 
-export interface SessionUser {
-  id: string
-  email: string
-}
+/** Limits for user-editable run fields (the database enforces the same). */
+export const TITLE_MAX = 120
+export const NOTES_MAX = 20000

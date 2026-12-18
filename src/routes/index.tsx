@@ -1,6 +1,5 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { SiteHeader } from '~/components/SiteHeader'
-import { useStartTest } from '~/hooks/useStartTest'
 import { SIGNALS, SIGNALS_BY_CATEGORY } from '~/lib/signals'
 import { STATUS_STYLE, StatusGlyph } from '~/components/Status'
 import type { SignalStatus } from '~/lib/signals'
@@ -19,11 +18,9 @@ const DEMO: { name: string; cells: SignalStatus[]; score: number }[] = [
 const DEMO_COLS = ['Bot UA', 'Headers', 'IP rep.', 'Runs JS', 'webdriver', 'Headless', 'GPU', 'Timezone', 'Mouse', 'Typing', 'isTrusted', 'Scroll']
 
 function Landing() {
-  const { user } = Route.useRouteContext()
-  const { start, busy, error } = useStartTest()
   return (
     <div className="min-h-screen">
-      <SiteHeader user={user} />
+      <SiteHeader />
       <section className="relative overflow-hidden border-b border-ink-800">
         <div className="absolute inset-0 grid-bg [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]" />
         <div className="relative mx-auto max-w-7xl px-4 sm:px-6 pt-16 pb-20 sm:pt-24 grid gap-12 lg:grid-cols-[1.1fr_1fr] items-center [&>*]:min-w-0">
@@ -35,18 +32,16 @@ function Landing() {
               Can websites tell your AI agent is a <span className="text-signal">bot</span>?
             </h1>
             <p className="mt-5 text-lg text-ink-300 max-w-xl leading-relaxed">
-              Agent Stealth Bench sends your agent — ChatGPT Agent, Claude in Chrome, Comet, Grok, Browser Use, a plain fetch tool — to a
-              test page that measures everything a bot-detection system would. Then it shows you, signal by signal, <em>how</em> the site knew.
+              Agent Stealth Bench sends your agent — ChatGPT, Claude, Gemini, OpenClaw, Browser Use, Aside — to a
+              private page that measures everything a bot-detection system would. Then it shows you, signal by signal, <em>how</em> the site knew.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <button className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai" disabled={!!busy} onClick={() => start('ai')}>
-                {busy ? 'Starting…' : 'Test my AI'}
-              </button>
+              <Link to="/dashboard" className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai">
+                Test my agent
+              </Link>
               {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
-              <a href="/signals" className="btn-ghost px-5 py-3 text-base" data-cta="test-myself">Test myself</a>
+              <a href="/signals" className="btn-ghost px-5 py-3 text-base" data-cta="explore-signals">Explore the signals</a>
             </div>
-            <p className="mt-3 text-sm text-ink-400">You and your AI do the same task, so you can compare what the website observes.</p>
-            {error && <p className="mt-2 text-sm text-fail" role="alert">{error}</p>}
           </div>
           <DemoMatrix />
         </div>
@@ -56,9 +51,9 @@ function Landing() {
         <h2 className="font-display text-3xl font-semibold tracking-tight">How it works</h2>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
-            ['01', 'Copy one prompt', 'Click Test my AI and paste the prompt into ChatGPT, Claude, Gemini or any other AI. No account, no setup.'],
-            ['02', 'Your AI does a small task', 'It visits a private test page, reads a code, types it in and submits. The page measures everything a bot-detection system would.'],
-            ['03', 'Compare with yourself', 'Do the same task yourself, then compare both in one matrix, signal by signal. Label tests by product or browsing method if you like.'],
+            ['01', 'Copy one prompt', 'Start a run and paste its prompt into ChatGPT, Claude, Gemini or any other AI agent. No account, no setup.'],
+            ['02', 'Your AI does a small task', 'It visits a private page, reads a code, types it in and submits. The page measures everything a bot-detection system would.'],
+            ['03', 'See how the site knew', 'Every run lands in one matrix, signal by signal. Open the same link yourself to compare with a human visit.'],
           ].map(([n, t, d]) => (
             <div key={n} className="card p-6">
               <div className="font-mono text-sm text-signal">{n}</div>
@@ -101,10 +96,6 @@ function Landing() {
             <em> which</em> signal gave it away tells you whether to switch tools, run the agent in your own browser, or simply accept that
             the site wants to know it is talking to a bot.
           </p>
-          <p className="mt-4 text-ink-300 leading-relaxed">
-            The report also writes a web-access <span className="font-mono text-signal">skill</span> for your agent: what gives it away,
-            what it can change, and when to ask you for a different tool. You read it first, then paste it into the agent.
-          </p>
         </div>
         <div className="card p-6 font-mono text-sm leading-relaxed text-ink-300">
           <div className="text-ink-500"># what a plain fetch tool looks like to a server</div>
@@ -121,7 +112,13 @@ function Landing() {
       </section>
 
       <footer className="border-t border-ink-800 py-10 text-center text-sm text-ink-500">
-        Built with TanStack Start + Supabase for a hackathon. Educational tool — be a good citizen of the web.
+        <p>
+          Built for Supabase Builder Day.{' '}
+          <a href="https://github.com/RyanTippsTX/agent-stealth-bench" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-ink-300">
+            Source on GitHub
+          </a>
+        </p>
+        <p className="mt-1">Educational tool — be a good citizen of the web.</p>
       </footer>
     </div>
   )

@@ -1,9 +1,9 @@
 /**
- * Server-side capture for the public run page. Everything here runs with the publishable key and
- * writes only through the token-validated RPCs.
+ * Server-side capture for the public run page. It writes only through the token-validated SQL
+ * functions, on the server's own Postgres connection.
  *
  * Abuse guard (this is a production database): malformed tokens are rejected before any DB call,
- * payloads are size-capped, event kinds are allow-listed, and IP lookups are cached (in memory and for 7 days in Supabase, see
+ * payloads are size-capped, event kinds are allow-listed, and IP lookups are cached (in memory and for 7 days in Postgres, see
  * ip-intel.server.ts).
  */
 import { getRequest } from '@tanstack/react-start/server'

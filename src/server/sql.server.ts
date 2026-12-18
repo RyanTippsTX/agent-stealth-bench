@@ -3,7 +3,7 @@ import { getDatabaseUrl } from '~/lib/env'
 
 /**
  * The server's only path to the database: a direct Postgres connection as the app's backend role.
- * Ownership is checked in the queries themselves (every owner-scoped query filters by owner_id);
+ * Ownership is checked in the queries themselves (every run query filters by user_id);
  * browsers never talk to the database.
  *
  * Timestamps come back as ISO strings and int8 as numbers, matching the shapes the app already uses.

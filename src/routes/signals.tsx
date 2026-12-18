@@ -1,7 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { SiteHeader } from '~/components/SiteHeader'
-import { useStartTest } from '~/hooks/useStartTest'
 import { SignalExplainer, signalAnchor } from '~/components/SignalExplainer'
 import { STATUS_STYLE, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
@@ -16,7 +15,7 @@ import {
   type RiskScore,
   type SignalCategory,
 } from '~/lib/signals'
-import { LIVE_HIDDEN_SIGNALS, analyzeLive } from '~/lib/signals/live'
+import { analyzeLive } from '~/lib/signals/live'
 import type { BehaviorData, FingerprintData, ServerRequestData } from '~/lib/probe-types'
 
 /**
@@ -30,7 +29,7 @@ export const Route = createFileRoute('/signals')({
   shouldReload: false,
   head: () => ({
     meta: [
-      { title: 'See what a website sees about you — Agent Stealth Bench' },
+      { title: 'How websites tell bots from people — Agent Stealth Bench' },
       {
         name: 'description',
         content: 'Your own session scored live by the same bot-detection engine Agent Stealth Bench uses to benchmark AI agents.',
@@ -40,8 +39,6 @@ export const Route = createFileRoute('/signals')({
   }),
   component: DemoPage,
 })
-
-const VISIBLE_SIGNALS = SIGNALS.filter((s) => !LIVE_HIDDEN_SIGNALS.has(s.id))
 
 type StageKey = 'request' | 'browser' | 'behavior'
 const STAGES: { key: StageKey; step: string; title: string; when: string; blurb: string; categories: SignalCategory[] }[] = [
@@ -66,7 +63,7 @@ const STAGES: { key: StageKey; step: string; title: string; when: string; blurb:
   {
     key: 'behavior',
     step: '3',
-    title: 'You',
+    title: 'Your behavior',
     when: 'Live, while you use this page',
     blurb:
       'Now the page is watching how you use it: mouse paths, clicks, typing rhythm, scrolling, focus. A human hand is messy; automation is too perfect, too fast, or not there at all. Move around and watch these change.',
@@ -86,7 +83,6 @@ const BEHAVIOR_HINTS: Record<string, string> = {
   typing_rhythm: 'Type the code into the playground.',
   scroll_behavior: 'Scroll the page.',
   task_timing: 'Submit the playground form.',
-  footer_reached: 'Scroll to the bottom of the page.',
 }
 
 type Phase = 'ssr' | 'checking' | 'ready'
@@ -98,8 +94,6 @@ type DisplaySignal = EvaluatedSignal & { phase: 'pending' | 'waiting' | 'observe
 
 function DemoPage() {
   const { page, code, servedAt } = Route.useLoaderData()
-  const { user } = Route.useRouteContext()
-  const { start: startTest, busy: startBusy } = useStartTest()
 
   const [hydrated, setHydrated] = useState(false)
   const [beacon, setBeacon] = useState<ServerRequestData | null>(null)
@@ -113,6 +107,11 @@ function DemoPage() {
   const inputRef = useRef<HTMLInputElement>(null)
   const footerRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLElement>(null)
+  const sideRef = useRef<HTMLDivElement>(null)
+  const sideMore = useHasMoreBelow(sideRef)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const rawEndRef = useRef<HTMLDivElement>(null)
+  useSnapColumnOnSight(sideRef, titleRef, rawEndRef)
   const [panelInView, setPanelInView] = useState(true)
 
   // JS ran: send the beacon, probe the environment and watch which subresources loaded.
@@ -184,15 +183,13 @@ function DemoPage() {
 
   const display: DisplaySignal[] = useMemo(() => {
     const pendingText = (ph: Phase) => (ph === 'ssr' ? 'Waiting for JavaScript…' : 'Checking…')
-    return analysis.signals
-      .filter((s) => !LIVE_HIDDEN_SIGNALS.has(s.id))
-      .map((s): DisplaySignal => {
-        const stage = STAGE_OF.get(s.id)
-        const ph = stage === 'browser' ? browserPhase : stage === 'behavior' ? behaviorPhase : 'ready'
-        if (ph !== 'ready') return { id: s.id, status: 'na', summary: pendingText(ph), phase: 'pending' }
-        if (stage === 'behavior' && s.status === 'na' && BEHAVIOR_HINTS[s.id]) return { ...s, phase: 'waiting' }
-        return { ...s, phase: 'observed' }
-      })
+    return analysis.signals.map((s): DisplaySignal => {
+      const stage = STAGE_OF.get(s.id)
+      const ph = stage === 'browser' ? browserPhase : stage === 'behavior' ? behaviorPhase : 'ready'
+      if (ph !== 'ready') return { id: s.id, status: 'na', summary: pendingText(ph), phase: 'pending' }
+      if (stage === 'behavior' && s.status === 'na' && BEHAVIOR_HINTS[s.id]) return { ...s, phase: 'waiting' }
+      return { ...s, phase: 'observed' }
+    })
   }, [analysis, browserPhase, behaviorPhase])
 
   const risk = useMemo(() => computeRisk(display), [display])
@@ -211,35 +208,16 @@ function DemoPage() {
       <noscript dangerouslySetInnerHTML={{ __html: '<img src="/api/demo-px/noscript.gif" alt="" width="1" height="1" style="position:absolute;opacity:0">' }} />
       <div aria-hidden style={{ backgroundImage: 'url(/api/demo-px/css.gif)' }} className="absolute h-px w-px" />
 
-      <SiteHeader user={user} />
+      <SiteHeader />
 
       <main className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-10 [&>*]:min-w-0">
         <section className="lg:col-start-1">
           <p className="inline-flex items-center gap-2 rounded-full border border-ink-700 bg-ink-900/80 px-3 py-1 text-xs text-ink-300">
-            <LiveDot /> Live demo · runs on your browser · nothing is stored
+            <LiveDot /> Live signal explainer
           </p>
-          <h1 className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
-            See what a website sees <span className="text-signal">about you</span>
+          <h1 ref={titleRef} className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
+            How websites tell <span className="text-signal">bots</span> from people
           </h1>
-          <p className="mt-5 max-w-2xl text-lg leading-relaxed text-ink-300">
-            Websites grade every visitor across three layers — your request, your browser fingerprint, and how you interact. This is your
-            own session scored live by the same engine we use to benchmark AI agents.
-          </p>
-          <p className="mt-3 max-w-2xl leading-relaxed text-ink-400">
-            All {VISIBLE_SIGNALS.length} checks are running on <strong className="text-ink-100">you</strong> right now. Move your mouse,
-            scroll, and type in the playground to watch the results change, and open any row to see what it checks and how bots get
-            caught by it.
-          </p>
-          <p className="mt-3 max-w-2xl leading-relaxed text-ink-400">
-            Open this page in <code className="rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[0.9em] text-ink-200">curl</code>,
-            Playwright, or an agent to watch the score jump.
-          </p>
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button type="button" className="btn-primary" data-cta="test-my-ai" disabled={!!startBusy} onClick={() => startTest('ai')}>
-              {startBusy ? 'Starting…' : 'Now test my AI'}
-            </button>
-            <span className="text-sm text-ink-400">Your AI does the same kind of task, and you can compare it with yourself on your bench.</span>
-          </div>
           {clientNav && (
             <div className="mt-5 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-ink-200" role="status">
               You opened this page from inside the app, so the request the server saw was a data fetch, not a page load.{' '}
@@ -252,10 +230,12 @@ function DemoPage() {
         </section>
 
         <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1" aria-label="Live results">
-          {/* sticky on desktop: the score always stays in view, the playground scrolls inside when the window is short */}
-          <div className="space-y-4 lg:sticky lg:top-20 lg:flex lg:max-h-[calc(100dvh-6rem)] lg:flex-col lg:gap-4 lg:space-y-0">
+          {/* desktop: a window-height column pinned to the top that scrolls on its own when the cards don't fit.
+              It reaches up to the top of the window (-mt/pt keep the cards where they'd be), so it's pinned from
+              the first pixel; cards scrolled up slide behind the header. At the end of the page the column's
+              grid cell ends and the whole column slides up with the page (plain sticky, no JS). */}
+          <div ref={sideRef} data-more={sideMore || undefined} className="space-y-4 lg:sticky lg:top-0 lg:-mt-28 lg:max-h-dvh lg:overflow-y-auto lg:data-more:[mask-image:linear-gradient(to_bottom,black_calc(100%-4rem),transparent)] lg:pb-4 lg:pt-28 lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden">
             <RiskPanel risk={risk} counts={counts} pending={pending} browserPhase={browserPhase} interactions={interactions} panelRef={panelRef} />
-            <div className="rounded-2xl lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:[scrollbar-width:thin]">
             <Playground
               code={code}
               behavior={behavior}
@@ -270,7 +250,6 @@ function DemoPage() {
                 return snap.submitAt
               }}
             />
-            </div>
           </div>
         </aside>
 
@@ -278,24 +257,74 @@ function DemoPage() {
           {STAGES.map((st) => (
             <StageSection key={st.key} stage={st} byId={byId} phase={st.key === 'request' ? 'ready' : st.key === 'browser' ? browserPhase : behaviorPhase} />
           ))}
-          <RawData page={page} beacon={beacon} fingerprint={fingerprint} />
+          <RawData page={page} beacon={beacon} fingerprint={fingerprint} endRef={rawEndRef} />
         </div>
       </main>
 
       <footer ref={footerRef} id="footer" className="border-t border-ink-800 px-4 py-12 text-center">
-        <p className="font-display text-lg font-semibold">You reached the bottom. ✓</p>
-        <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-ink-400">
-          AI agents get the same checks, plus a small task to complete, on a private test page. The benchmark records which ones each
-          agent + tool combination trips.
-        </p>
+        <p className="mx-auto max-w-xl text-ink-300">AI agents get these same checks on their own private page.</p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
-          <Link to="/" className="btn-primary">How the benchmark works</Link>
+          <Link to="/dashboard" className="btn-primary" data-cta="test-my-ai">Test my agent</Link>
         </div>
       </footer>
 
       <MobileRiskBar risk={risk} counts={counts} pending={pending} hidden={panelInView} />
     </div>
   )
+}
+
+/**
+ * Desktop side column: when the page title comes into view, smoothly scroll the column to its top (the
+ * score); when the very bottom of the raw data card comes into view, scroll it to its bottom (the form).
+ * One nudge each time the element enters the visible area (below the header); after that the column is
+ * the visitor's to scroll.
+ */
+function useSnapColumnOnSight(
+  ref: React.RefObject<HTMLElement | null>,
+  topMarker: React.RefObject<HTMLElement | null>,
+  bottomMarker: React.RefObject<HTMLElement | null>,
+) {
+  useEffect(() => {
+    const el = ref.current
+    const top = topMarker.current
+    const bottom = bottomMarker.current
+    if (!el || !top || !bottom || !('IntersectionObserver' in window)) return
+    const seen = new Map<Element, boolean>()
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) {
+          const was = seen.get(en.target) ?? false
+          seen.set(en.target, en.isIntersecting)
+          if (!en.isIntersecting || was || getComputedStyle(el).position !== 'sticky') continue
+          el.scrollTo({ top: en.target === top ? 0 : el.scrollHeight, behavior: 'smooth' })
+        }
+      },
+      { rootMargin: '-57px 0px 0px 0px' }, // the sticky header covers the top 57px
+    )
+    io.observe(top)
+    io.observe(bottom)
+    return () => io.disconnect()
+  }, [ref, topMarker, bottomMarker])
+}
+
+/** True while a scroll container has content below its visible area (drives the side column's bottom fade). */
+function useHasMoreBelow(ref: React.RefObject<HTMLElement | null>) {
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2)
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    for (const child of el.children) ro.observe(child)
+    return () => {
+      el.removeEventListener('scroll', update)
+      ro.disconnect()
+    }
+  }, [ref])
+  return more
 }
 
 function LiveDot() {
@@ -559,12 +588,12 @@ function Playground({
           const at = onSubmitted()
           setResult({
             ok: true,
-            text: `Submitted ${at != null ? `${(at / 1000).toFixed(1)} s` : ''} after the page loaded. Check "Typing rhythm", "Click lands off-center" and "Time to complete".`,
+            text: `Submitted ${at != null ? `${(at / 1000).toFixed(1)} s` : ''} after the page loaded. Check "Typing rhythm", "Click lands off-center" and "Acts at human speed".`,
           })
         }}
       >
         <label htmlFor="demo-input" className="text-sm text-ink-300">
-          The agents' task in miniature: type <span className="font-mono font-semibold tracking-widest text-signal" data-demo-code>{code}</span> and submit.
+          Try a form: type <span className="font-mono font-semibold tracking-widest text-signal" data-demo-code>{code}</span> and submit.
         </label>
         <div className="mt-2 flex gap-2">
           <input
@@ -670,7 +699,6 @@ function StageSection({
       </div>
       <div className="mt-5 space-y-4">
         {groups.map((g) => {
-          const sigs = g.signals.filter((s) => !LIVE_HIDDEN_SIGNALS.has(s.id))
           return (
             <div key={g.category} className="card overflow-hidden">
               <div className="border-b border-ink-700 bg-ink-850 px-4 py-3 sm:px-5">
@@ -678,7 +706,7 @@ function StageSection({
                 <p className="text-xs text-ink-400">{g.blurb}</p>
               </div>
               <ul className="divide-y divide-ink-800">
-                {sigs.map((s) => (
+                {g.signals.map((s) => (
                   <LiveSignalRow key={s.id} id={s.id} result={byId.get(s.id)} />
                 ))}
               </ul>
@@ -771,14 +799,24 @@ function Evidence({ evidence }: { evidence: Record<string, unknown> }) {
   )
 }
 
-function RawData({ page, beacon, fingerprint }: { page: ServerRequestData; beacon: ServerRequestData | null; fingerprint: FingerprintData | null }) {
+function RawData({
+  page,
+  beacon,
+  fingerprint,
+  endRef,
+}: {
+  page: ServerRequestData
+  beacon: ServerRequestData | null
+  fingerprint: FingerprintData | null
+  endRef: React.RefObject<HTMLDivElement | null>
+}) {
   const intel = page.ipIntel
   return (
-    <section className="card p-5" data-raw-data>
+    <section className="card relative p-5" data-raw-data>
       <h2 className="font-display text-xl font-semibold">The raw data</h2>
       <p className="mt-1 text-sm leading-relaxed text-ink-400">
         Nothing on this page is saved. The server captured your request only to send it back to this page, and looked your IP up in a
-        public IP-reputation service (ip-api.com, falling back to ipapi.is) to classify the network. Everything else was measured and
+        public IP-reputation service to classify the network. Everything else was measured and
         scored in your browser.
       </p>
       <dl className="mt-4 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
@@ -820,6 +858,8 @@ function RawData({ page, beacon, fingerprint }: { page: ServerRequestData; beaco
           {fingerprint ? JSON.stringify(fingerprint, null, 2) : 'Not collected yet.'}
         </pre>
       </details>
+      {/* marks the card's very bottom edge: the side column snaps to its bottom when this comes into view */}
+      <div ref={endRef} aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-px" />
     </section>
   )
 }

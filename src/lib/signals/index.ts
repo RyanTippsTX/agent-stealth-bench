@@ -2,14 +2,14 @@
  * Signal registry. To add a signal: add a SignalDef to one of the defs-*.ts arrays (or a new file
  * and spread it into SIGNALS below). evaluate() receives the parsed run context and returns
  * pass / warn / fail / info / na with a one-line summary. Nothing else needs to change: the
- * dashboard matrix, drill-down, risk score and SKILL.md generator all read from SIGNALS.
+ * dashboard matrix, drill-down, risk score and /signals all read from SIGNALS.
  */
 import type { Run, RunEvent } from '../types'
 import { buildContext } from './context'
 import { serverSignals } from './defs-server'
 import { jsSignals } from './defs-js'
 import { automationSignals, fingerprintSignals } from './defs-automation'
-import { behaviorSignals, taskSignals } from './defs-behavior'
+import { behaviorSignals } from './defs-behavior'
 import type { RunProgress } from '../run-progress'
 import { classifyObserved, type ObservedClient } from '../tiers'
 import { CATEGORY_META, type EvaluatedSignal, type SignalCategory, type SignalDef } from './types'
@@ -22,7 +22,6 @@ export const SIGNALS: SignalDef[] = [
   ...automationSignals,
   ...fingerprintSignals,
   ...behaviorSignals,
-  ...taskSignals,
 ]
 
 export const SIGNALS_BY_ID = Object.fromEntries(SIGNALS.map((s) => [s.id, s])) as Record<string, SignalDef>
@@ -59,8 +58,6 @@ export interface RunAnalysis {
   progress: RunProgress
   /** what kind of client the evidence points to; null until the task page was fetched */
   observed: ObservedClient | null
-  /** the tool name the agent said it used, if the owner recorded it */
-  reportedTool: string | null
 }
 
 export function riskLabel(score: number | null) {
@@ -107,5 +104,5 @@ export function analyzeRun(run: Run, events: RunEvent[], now = Date.now()): RunA
   })
   const counts = { pass: 0, warn: 0, fail: 0, info: 0, na: 0 }
   for (const s of signals) counts[s.status]++
-  return { signals, counts, risk: computeRisk(signals), progress: ctx.progress, observed: classifyObserved(ctx), reportedTool: ctx.toolReport }
+  return { signals, counts, risk: computeRisk(signals), progress: ctx.progress, observed: classifyObserved(ctx) }
 }

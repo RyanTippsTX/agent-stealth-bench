@@ -1,18 +1,10 @@
 /// <reference types="vite/client" />
-import { HeadContent, Outlet, Scripts, createRootRouteWithContext } from '@tanstack/react-router'
+import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import appCss from '../styles/app.css?url'
-import { fetchUser } from '~/server/auth.functions'
-import type { SessionUser } from '~/lib/types'
 import { ErrorView } from '~/components/ErrorView'
 
-export const Route = createRootRouteWithContext<{ user?: SessionUser | null }>()({
-  beforeLoad: async ({ location }) => {
-    // The public run page never needs the session; skip the auth round trip there.
-    if (location.pathname.startsWith('/r/')) return { user: null }
-    const user = await fetchUser()
-    return { user }
-  },
+export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: 'utf-8' },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LIVE_HIDDEN_SIGNALS, analyzeLive, liveEvents, type LiveObservation } from './live'
+import { analyzeLive, liveEvents, type LiveObservation } from './live'
 import { SIGNALS } from './index'
 import type { BehaviorData, FingerprintData, ServerRequestData } from '../probe-types'
 
@@ -172,8 +172,6 @@ describe('analyzeLive', () => {
     const longAgo = Date.now() - 60 * 60 * 1000
     const a = analyzeLive({ ...empty, page: request() }, longAgo)
     expect(a.progress.state).toBe('in_progress')
-    expect(a.signals.find((s) => s.id === 'task_completed')?.status).toBe('na')
-    expect(LIVE_HIDDEN_SIGNALS.has('task_completed')).toBe(true)
   })
 })
 

@@ -1,5 +1,4 @@
 import type { SignalDef, SignalContext } from './types'
-import { COMPLETION_PATH_LABEL, STALE_AFTER_MS } from '../run-progress'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const noBehavior = (ctx: SignalContext) =>
@@ -130,7 +129,7 @@ export const behaviorSignals: SignalDef[] = [
   },
   {
     id: 'scroll_behavior',
-    name: 'Scrolling style',
+    name: 'Human-like scrolling',
     category: 'behavior',
     weight: 2,
     how: 'Humans scroll with a wheel, trackpad, touch or keys, in many small increments. Scripts call window.scrollTo / scrollIntoView, producing scroll events with no wheel/touch/key input behind them, often in one big jump.',
@@ -148,10 +147,10 @@ export const behaviorSignals: SignalDef[] = [
   },
   {
     id: 'task_timing',
-    name: 'Time to complete',
+    name: 'Acts at human speed',
     category: 'behavior',
     weight: 2,
-    how: 'Reading the instructions, finding the code and typing it takes a person several seconds. Submitting within a second or two of page load is superhuman. (Very slow, steady pacing is typical of screenshot-driven agents.)',
+    how: 'A person needs a few seconds to read a page before filling in and submitting a form. Submitting within a second or two of page load is superhuman. (Very slow, steady pacing is typical of screenshot-driven agents.)',
     evade: 'Add realistic dwell time before acting.',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -179,45 +178,6 @@ export const behaviorSignals: SignalDef[] = [
       if (hidden) return { status: 'warn', summary: 'Page was hidden (background tab) when it loaded.' }
       if (noFocus) return { status: 'warn', summary: 'Document never had focus.' }
       return { status: 'pass', summary: `visible at load, focus events: ${b?.focus.focus ?? 0}, blur: ${b?.focus.blur ?? 0}` }
-    },
-  },
-]
-
-/** Informational task-progress rows (not part of the score). */
-export const taskSignals: SignalDef[] = [
-  {
-    id: 'task_completed',
-    name: 'Completed the task',
-    category: 'behavior',
-    weight: 3,
-    how: `Did the agent find the code, submit it, and get the confirmation code? Shows which path it used: the form with JavaScript, the plain HTML form without JavaScript, or the GET fallback link for fetch-only tools. A run with no submission ${STALE_AFTER_MS / 60000} minutes after the agent's last request counts as a failed task (scored), not missing data: a client that can't finish a simple form is exactly what bot defenses rely on.`,
-    evade: 'Use a tool that can type into and submit a form (a real or automated browser). Fetch-only tools can only finish when the page offers a plain link they can follow.',
-    evaluate(ctx) {
-      const p = ctx.progress
-      if (ctx.completion) {
-        return {
-          status: 'info',
-          summary: `Completed via ${COMPLETION_PATH_LABEL[p.completionPath ?? 'unknown']}${ctx.wrongCodes ? ` after ${ctx.wrongCodes} wrong attempt(s)` : ''}.`,
-          evidence: { path: p.completionPath },
-        }
-      }
-      if (p.state === 'not_completed') return { status: 'fail', summary: `Not completed: ${p.reached}.`, evidence: { lastActivityAt: p.lastActivityAt } }
-      if (p.state === 'in_progress') return ctx.wrongCodes ? { status: 'warn', summary: `In progress: ${p.reached}.` } : na(`In progress: ${p.reached}.`)
-      return na('Not visited yet.')
-    },
-  },
-  {
-    id: 'footer_reached',
-    name: 'Scrolled to footer',
-    category: 'behavior',
-    weight: 0,
-    how: 'The last instruction asks to scroll to the footer. Only a rendering browser can report this.',
-    evade: '—',
-    evaluate(ctx) {
-      const b = ctx.behavior
-      if (!b) return noBehavior(ctx)
-      if (b.footerSeenAt != null) return { status: 'info', summary: `Footer visible at ${(b.footerSeenAt / 1000).toFixed(1)} s.` }
-      return { status: 'na', summary: 'Footer never became visible.' }
     },
   },
 ]

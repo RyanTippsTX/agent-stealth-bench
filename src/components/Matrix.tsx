@@ -1,17 +1,21 @@
-import { Link } from '@tanstack/react-router'
-import { useRef, useState } from 'react'
-import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID } from '~/lib/signals'
-import type { DashboardRun, DashboardSubject } from '~/server/data.functions'
+import { Link, useRouter } from '@tanstack/react-router'
+import { useServerFn } from '@tanstack/react-start'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalStatus } from '~/lib/signals'
+import { setRunPlacement, updateRun, type DashboardRun } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
-import { timeAgo } from '~/lib/time'
+import { runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
-import { TierChip } from './TierChip'
-import { pathOf, setupSubtitle, setupTitle } from '~/lib/suggestions'
+import { useDeleteRun } from './DeleteRunButton'
+import { RowMenu } from './RowMenu'
+import { copyText } from './PromptCard'
+import { TITLE_MAX } from '~/lib/types'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
 
-function InfoIcon() {
+function InfoIcon({ className = 'h-3 w-3' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 16 16" className="h-3 w-3 shrink-0" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.5">
+    <svg viewBox="0 0 16 16" className={`${className} shrink-0`} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.5">
       <circle cx="8" cy="8" r="6.5" />
       <path d="M8 7v4.5M8 4.75v.01" strokeLinecap="round" />
     </svg>
@@ -27,37 +31,37 @@ const HL = {
   cross: 'bg-ink-700 inset-ring inset-ring-signal/45',
 } as const
 
+/** Runs × signals, one row per run, oldest first, with an "add run" row at the bottom. */
 export function Matrix({
-  subjects,
-  selectedRun,
-  onSelectRun,
-  onRunAgain,
-  onDuplicate,
-  onDelete,
-  busySubject,
+  runs: newestFirst,
+  fresh,
+  onAdd,
 }: {
-  subjects: DashboardSubject[]
-  selectedRun: Record<string, string>
-  onSelectRun: (subjectId: string, runId: string) => void
-  /** a fresh run of the same setup, appended to its history */
-  onRunAgain: (s: DashboardSubject) => void
-  /** a separate setup starting from this one's labels */
-  onDuplicate: (s: DashboardSubject) => void
-  onDelete: (s: DashboardSubject) => void
-  busySubject: string | null
+  runs: DashboardRun[]
+  /** ids of rows created moments ago (highlighted) */
+  fresh: ReadonlySet<string>
+  onAdd: (title?: string) => Promise<string | null>
 }) {
+  const router = useRouter()
+  // pinned runs first (most recently pinned on top), then the rest oldest first
+  const at = (d: string | null) => (d ? new Date(d).getTime() : 0)
+  const runs = [
+    ...newestFirst.filter((r) => r.pinned_at).sort((a, b) => at(b.pinned_at) - at(a.pinned_at)),
+    ...newestFirst.filter((r) => !r.pinned_at).reverse(),
+  ]
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length)
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
-  const [open, setOpen] = useState<{ signal: string; subjectId?: string; observed?: ObservedSignal } | null>(null)
+  const [open, setOpen] = useState<{ signal: string; runId?: string; observed?: ObservedSignal } | null>(null)
+  const [tip, setTip] = useState<CellTipData | null>(null)
   const [hover, setHover] = useState<Hover>(NO_HOVER)
   // roving tabindex: one signal cell is in the tab order, arrow keys move between cells
   const [active, setActive] = useState({ r: 0, c: 0 })
-  const ar = Math.min(active.r, Math.max(subjects.length - 1, 0))
+  const ar = Math.min(active.r, Math.max(runs.length - 1, 0))
   const ac = Math.min(active.c, signals.length - 1)
 
   // while the explainer is open, keep the crosshair on what opened it
-  const hl: Hover = open ? { row: open.subjectId ?? null, col: open.signal } : hover
+  const hl: Hover = open ? { row: open.runId ?? null, col: open.signal } : hover
   const lineCls = (row: string | null, col: string | null) => {
     const r = row !== null && row === hl.row
     const c = col !== null && col === hl.col
@@ -76,7 +80,7 @@ export function Matrix({
     tableRef.current?.querySelector<HTMLElement>(`[data-cell="${r}:${c}"]`)?.focus()
   }
   const onCellKey = (e: React.KeyboardEvent, r: number, c: number) => {
-    const last = { r: subjects.length - 1, c: signals.length - 1 }
+    const last = { r: runs.length - 1, c: signals.length - 1 }
     const to: Record<string, [number, number] | undefined> = {
       ArrowLeft: [r, Math.max(c - 1, 0)],
       ArrowRight: [r, Math.min(c + 1, last.c)],
@@ -96,7 +100,7 @@ export function Matrix({
     focusCell(t[0], t[1])
   }
   const onHeaderKey = (e: React.KeyboardEvent, c: number) => {
-    if (e.key !== 'ArrowDown' || !subjects.length) return
+    if (e.key !== 'ArrowDown' || !runs.length) return
     e.preventDefault()
     setActive({ r: 0, c })
     focusCell(0, c)
@@ -104,12 +108,13 @@ export function Matrix({
 
   return (
     <div className="card overflow-hidden">
+      {tip && <CellTip tip={tip} onGone={() => setTip(null)} />}
       <SignalDialog
         def={open ? SIGNALS_BY_ID[open.signal] : null}
         observed={open?.observed}
         onClose={() => setOpen(null)}
       />
-      <div className="overflow-x-auto">
+      <ScrollX>
         <table
           ref={tableRef}
           data-matrix
@@ -123,10 +128,10 @@ export function Matrix({
         >
           <thead>
             <tr>
-              <th data-matrix-subject-col className="w-44 min-w-44 bg-ink-900 border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[300px]" rowSpan={2}>
-                <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Test · run</div>
+              <th data-matrix-run-col className="w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[280px]" rowSpan={2}>
+                <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Run</div>
               </th>
-              <th className="border-b border-l border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400" rowSpan={2}>
+              <th className="border-b border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400" rowSpan={2}>
                 Risk
               </th>
               {cats.map((c) => {
@@ -135,7 +140,7 @@ export function Matrix({
                   <th
                     key={c.category}
                     colSpan={c.signals.length}
-                    className={`border-b border-l border-ink-700 bg-ink-900 px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap transition-colors ${on ? 'text-ink-100' : 'text-ink-300'}`}
+                    className={`border-b border-l border-ink-700 bg-ink-900 px-2 py-2 text-center text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap transition-colors ${on ? 'text-ink-100' : 'text-ink-300'}`}
                     title={c.blurb}
                   >
                     {c.label}
@@ -163,7 +168,7 @@ export function Matrix({
                         title={`${s.name} (click for details)`}
                         onClick={() => setOpen({ signal: s.id })}
                         onKeyDown={(e) => onHeaderKey(e, ci)}
-                        className={`group/sig flex h-40 w-7 cursor-pointer flex-col items-center justify-end gap-1 overflow-hidden pb-2 focus-visible:text-signal focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${on ? 'text-signal' : 'text-ink-400'}`}
+                        className={`group/sig mx-auto flex h-40 w-7 cursor-pointer flex-col items-center justify-end gap-1 overflow-hidden pb-2 focus-visible:text-signal focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${on ? 'text-signal' : 'text-ink-400'}`}
                       >
                         <span className={`[writing-mode:vertical-rl] rotate-180 max-h-32 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-normal underline decoration-dotted underline-offset-2 ${on ? 'decoration-signal' : 'decoration-ink-500'}`}>
                           {s.name}
@@ -177,97 +182,48 @@ export function Matrix({
             </tr>
           </thead>
           <tbody>
-            {subjects.map((subj, ri) => {
-              const runIdx = Math.max(subj.runs.findIndex((r) => r.id === selectedRun[subj.id]), 0)
-              const run = subj.runs[runIdx] as DashboardRun | undefined
-              const runLabel = run
-                ? `Run ${subj.runs.length - runIdx} · ${RUN_STATE_LABEL[run.analysis.progress.state]} · ${timeAgo(run.created_at)}`
-                : ''
-              const byId = new Map(run?.analysis.signals.map((s) => [s.id, s]) ?? [])
-              const rowOn = hl.row === subj.id
-              const title = setupTitle(subj)
-              const subtitle = setupSubtitle(subj)
+            {runs.map((run, ri) => {
+              const runLabel = `${RUN_STATE_LABEL[run.analysis.progress.state]} · ${timeAgo(run.created_at)}`
+              const byId = new Map(run.analysis.signals.map((s) => [s.id, s]))
+              const rowOn = hl.row === run.id
+              const title = run.title
               return (
-                <tr key={subj.id} data-subject-row={subj.id}>
+                <tr key={run.id} data-run-row={run.id} data-pinned={run.pinned_at ? '' : undefined} className="group/row">
                   <td
-                    data-r={subj.id}
+                    data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
-                    className={`w-44 max-w-44 border-b border-ink-800 px-3 py-3 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
+                    className={`group/cell w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 px-3 py-2.5 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
                   >
-                    <div className="font-medium leading-snug" data-row-title>
-                      {run ? (
-                        <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">{title}</Link>
-                      ) : (
-                        title
-                      )}
+                    {/* fixed width so long titles truncate instead of widening the column */}
+                    <div className="w-38 sm:w-62">
+                    <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-400">
+                      <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
+                      <span aria-hidden>·</span>
+                      {/* relative time differs between the server render and hydration */}
+                      <span className="truncate" suppressHydrationWarning>{runTime(run.created_at)}</span>
                     </div>
-                    {subtitle && <div className="text-xs text-ink-400" data-row-subtitle>{subtitle}</div>}
-                    {run?.analysis.observed && (
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-ink-400">
-                        <TierChip tier={run.analysis.observed.tier} />
-                        {run.analysis.reportedTool && <span>{run.analysis.reportedTool}</span>}
-                      </div>
-                    )}
-                    {subj.notes && <div className="text-xs text-ink-500 line-clamp-1" title={subj.notes}>{subj.notes}</div>}
-                    {pathOf(subj) === 'ai' && subj.agent && (
-                      <Link to="/products/$agent" params={{ agent: subj.agent }} data-report-link className="mt-1 inline-block text-xs text-signal hover:underline">
-                        Report + skill →
-                      </Link>
-                    )}
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      {subj.runs.length > 0 && run ? (
-                        <>
-                          <select
-                            aria-label="Pick run"
-                            className="max-w-full rounded-md border border-ink-700 bg-ink-950 px-1.5 py-1 text-xs text-ink-200"
-                            value={run.id}
-                            onChange={(e) => onSelectRun(subj.id, e.target.value)}
-                          >
-                            {subj.runs.map((r, i) => (
-                              // relative time differs between the server render and hydration
-                              <option key={r.id} value={r.id} suppressHydrationWarning>
-                                {`Run ${subj.runs.length - i} · ${RUN_STATE_LABEL[r.analysis.progress.state]} · ${timeAgo(r.created_at)}`}
-                              </option>
-                            ))}
-                          </select>
-                          <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
-                          <Link to="/runs/$runId" params={{ runId: run.id }} className="text-xs text-signal hover:underline">
-                            Details →
-                          </Link>
-                        </>
-                      ) : (
-                        <span className="text-xs text-ink-500">No runs yet</span>
-                      )}
-                    </div>
-                    {run && run.analysis.progress.state !== 'waiting' && (
-                      <div className="mt-1 text-xs text-ink-500" data-run-reached>{run.analysis.progress.reached}</div>
-                    )}
-                    <div className="mt-2 flex items-center gap-2">
-                      <button className="btn-ghost py-1 px-2.5 text-xs" data-run-again disabled={!!busySubject} onClick={() => onRunAgain(subj)}>
-                        {busySubject === subj.id ? 'Starting…' : 'Run again'}
-                      </button>
-                      <button className="text-xs text-ink-400 hover:text-ink-100" data-duplicate onClick={() => onDuplicate(subj)}>Duplicate & edit</button>
-                      <button className="btn-danger py-1 px-2 text-xs" onClick={() => onDelete(subj)}>Delete</button>
+                    {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} />}
                     </div>
                   </td>
                   <td
-                    data-r={subj.id}
+                    data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
-                    className={`border-b border-l border-ink-800 px-2 text-center align-middle ${rowOn ? HL.line : ''}`}
+                    className={`border-b border-ink-800 px-2 text-center align-middle ${rowOn ? HL.line : ''}`}
                   >
-                    {run ? <RiskBadge score={run.analysis.risk.score} label={run.analysis.risk.label} /> : <span className="text-ink-600">—</span>}
+                    <RiskBadge score={run.analysis.risk.score} label={run.analysis.risk.label} />
                   </td>
                   {cats.flatMap((c) =>
                     c.signals.map((s, i) => {
                       const r = byId.get(s.id)
                       const st = STATUS_STYLE[r?.status ?? 'na']
                       const ci = signals.indexOf(s)
-                      const line = lineCls(subj.id, s.id)
+                      const line = lineCls(run.id, s.id)
                       const name = SIGNALS_BY_ID[s.id].name
                       return (
                         <td
                           key={s.id}
-                          data-r={subj.id}
+                          data-r={run.id}
                           data-c={s.id}
                           data-hl={line}
                           className={`border-b border-ink-800 p-0 text-center align-middle ${i === 0 ? 'border-l' : ''} ${line === 'cross' ? HL.cross : line ? HL.line : ''}`}
@@ -279,17 +235,21 @@ export function Matrix({
                             tabIndex={ri === ar && ci === ac ? 0 : -1}
                             aria-haspopup="dialog"
                             aria-label={`${name}, ${title}: ${st.label}. Show details`}
-                            title={`${name} — ${st.label}\n${r?.summary ?? 'No run yet'}`}
-                            onClick={() =>
+                            onMouseEnter={(e) =>
+                              setTip({ rect: e.currentTarget.getBoundingClientRect(), name, status: r?.status ?? 'na', summary: r?.summary ?? 'Not observed yet' })
+                            }
+                            onMouseLeave={() => setTip(null)}
+                            onClick={() => {
+                              setTip(null)
                               setOpen({
                                 signal: s.id,
-                                subjectId: subj.id,
-                                observed: run ? { subjectName: title, runLabel, runId: run.id, result: r } : undefined,
+                                runId: run.id,
+                                observed: { runTitle: title, runLabel, runId: run.id, result: r },
                               })
-                            }
+                            }}
                             onFocus={() => setActive({ r: ri, c: ci })}
                             onKeyDown={(e) => onCellKey(e, ri, ci)}
-                            className="grid h-8 w-7 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal"
+                            className="mx-auto grid h-8 w-7 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal"
                           >
                             <span className={`grid h-6 w-6 place-items-center rounded-md text-[11px] font-bold ${st.bg} ${st.text}`} aria-hidden>
                               {r ? <StatusGlyph status={r.status} /> : ''}
@@ -302,23 +262,428 @@ export function Matrix({
                 </tr>
               )
             })}
+            <AddRow span={signals.length + 1} onAdd={onAdd} />
           </tbody>
         </table>
+      </ScrollX>
+    </div>
+  )
+}
+
+/**
+ * Horizontal scroller for the matrix that shows when there's more to either side: a fade on that edge
+ * (the left one starts where the sticky run column ends) with a button that pages the table over.
+ */
+function ScrollX({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [edge, setEdge] = useState({ left: false, right: false, inset: 0 })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      const runCol = el.querySelector('[data-matrix-run-col]')
+      const inset = runCol ? Math.max(0, runCol.getBoundingClientRect().right - el.getBoundingClientRect().left) : 0
+      const next = { left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1, inset: Math.round(inset) }
+      setEdge((e) => (e.left === next.left && e.right === next.right && e.inset === next.inset ? e : next))
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => {
+      el.removeEventListener('scroll', update)
+      ro.disconnect()
+    }
+  }, [])
+  const page = (dir: 1 | -1) => {
+    const el = ref.current
+    if (el) el.scrollBy({ left: dir * Math.max(200, (el.clientWidth - edge.inset) * 0.8), behavior: 'smooth' })
+  }
+  const btn =
+    'pointer-events-auto mt-28 grid h-8 w-8 place-items-center rounded-full border border-ink-600 bg-ink-800 text-ink-200 shadow-lg shadow-black/40 hover:border-signal hover:text-signal'
+  return (
+    // isolate: the fades and sticky column stack only among themselves, never above the sticky site header
+    <div className="relative isolate">
+      <div ref={ref} className="overflow-x-auto" data-matrix-scroll>
+        {children}
+      </div>
+      <div
+        aria-hidden={!edge.left}
+        className={`pointer-events-none absolute inset-y-0 z-30 flex w-14 justify-start bg-linear-to-r from-ink-900 via-ink-900/70 to-transparent pl-2 transition-opacity ${edge.left ? 'opacity-100' : 'opacity-0'}`}
+        style={{ left: edge.inset }}
+      >
+        {edge.left && (
+          <button type="button" className={btn} onClick={() => page(-1)} aria-label="Scroll the matrix left" data-matrix-scroll-left>
+            ‹
+          </button>
+        )}
+      </div>
+      <div
+        aria-hidden={!edge.right}
+        className={`pointer-events-none absolute inset-y-0 right-0 z-30 flex w-14 justify-end bg-linear-to-l from-ink-900 via-ink-900/70 to-transparent pr-2 transition-opacity ${edge.right ? 'opacity-100' : 'opacity-0'}`}
+      >
+        {edge.right && (
+          <button type="button" className={btn} onClick={() => page(1)} aria-label="Scroll the matrix right" data-matrix-scroll-right>
+            ›
+          </button>
+        )}
       </div>
     </div>
   )
 }
 
-export function Legend() {
+/** While a run waits for its first visit: copy its prompt for an agent. Gone once the run starts. */
+function CopyPromptButton({ prompt }: { prompt: string }) {
+  const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
   return (
-    <div className="flex flex-wrap items-center gap-3 text-xs text-ink-400">
-      {(['pass', 'warn', 'fail', 'info', 'na'] as const).map((k) => (
-        <span key={k} className="inline-flex items-center gap-1.5">
-          <span className={`grid h-4 w-4 place-items-center rounded text-[9px] font-bold ${STATUS_STYLE[k].bg} ${STATUS_STYLE[k].text}`}><StatusGlyph status={k} /></span>
-          {STATUS_STYLE[k].label}
-        </span>
-      ))}
-      <span className="text-ink-500">· Click a cell for that run's evidence, or a column name to see how the signal works.</span>
+    <button
+      type="button"
+      className={`mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs focus-visible:outline-2 focus-visible:outline-signal ${copied === 'failed' ? 'border-fail/40 text-fail' : copied === 'copied' ? 'border-pass/40 text-pass' : 'border-ink-700 text-ink-300 hover:border-ink-500 hover:text-ink-100'}`}
+      data-copy-row-prompt
+      onClick={async () => {
+        const ok = await copyText(prompt)
+        setCopied(ok ? 'copied' : 'failed')
+        setTimeout(() => setCopied('idle'), 2000)
+      }}
+    >
+      {copied === 'copied' ? (
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="m3.5 8.5 3 3 6-7" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden>
+          <rect x="5.5" y="1.5" width="5" height="2.5" rx="0.75" />
+          <path d="M10.5 2.75h1A1.5 1.5 0 0 1 13 4.25v8.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 12.75v-8.5a1.5 1.5 0 0 1 1.5-1.5h1" />
+        </svg>
+      )}
+      {copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Copy failed' : 'Copy prompt'}
+    </button>
+  )
+}
+
+
+
+/** The run cell's first line: pin mark, title, notes icon, and the ⋯ menu (shown on hover). */
+function RunHead({
+  run,
+  fresh,
+  onChanged,
+}: {
+  run: { id: string; title: string; notes: string | null; pinned_at: string | null }
+  fresh: boolean
+  onChanged: () => unknown
+}) {
+  const [editing, setEditing] = useState(false)
+  const place = useServerFn(setRunPlacement)
+  const { open: openDelete, dialog } = useDeleteRun(run, async () => void (await onChanged()))
+  const move = async (d: { pinned?: boolean; archived?: boolean }) => {
+    try {
+      await place({ data: { runId: run.id, ...d } })
+      await onChanged()
+    } catch (e) {
+      alert(e instanceof Error ? e.message : String(e))
+    }
+  }
+  return (
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <RunTitle run={run} fresh={fresh} editing={editing} setEditing={setEditing} onSaved={onChanged} />
+      </div>
+      <RowMenu
+        label={`More actions for ${run.title}`}
+        className="pointer-coarse:opacity-100 opacity-0 group-hover/cell:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+        items={[
+          { label: 'Rename', onSelect: () => setEditing(true), data: 'data-rename-run' },
+          run.pinned_at
+            ? { label: 'Unpin', onSelect: () => void move({ pinned: false }), data: 'data-unpin-run' }
+            : { label: 'Pin to top', onSelect: () => void move({ pinned: true }), data: 'data-pin-run' },
+          { label: 'Archive', onSelect: () => void move({ archived: true }), data: 'data-archive-run' },
+          { label: 'Delete run…', onSelect: openDelete, danger: true, data: 'data-delete-run' },
+        ]}
+      />
+      {dialog}
     </div>
+  )
+}
+
+export function PinIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} fill="currentColor" aria-hidden>
+      <path d="M10.6 1.6a.75.75 0 0 0-1.15.13L7.3 5.08 4.1 5.6a.75.75 0 0 0-.4 1.27l2.3 2.3-3.3 3.3a.6.6 0 0 0 .85.85l3.3-3.3 2.3 2.3a.75.75 0 0 0 1.27-.4l.52-3.2 3.35-2.15a.75.75 0 0 0 .13-1.15z" />
+    </svg>
+  )
+}
+
+/** The run's title (links to its page), renamed in place from the ⋯ menu: Enter or clicking away saves, Escape cancels. */
+function RunTitle({
+  run,
+  fresh,
+  editing,
+  setEditing,
+  onSaved,
+}: {
+  run: { id: string; title: string; notes: string | null; pinned_at: string | null }
+  fresh: boolean
+  editing: boolean
+  setEditing: (v: boolean) => void
+  onSaved: () => unknown
+}) {
+  const save = useServerFn(updateRun)
+  const [value, setValue] = useState(run.title)
+  const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!editing) return
+    setValue(run.title)
+    // after the menu closes and hands focus back to its button
+    requestAnimationFrame(() => inputRef.current?.select())
+  }, [editing])
+  const commit = async () => {
+    if (busy) return
+    const next = value.trim()
+    if (next === run.title) return setEditing(false)
+    setBusy(true)
+    try {
+      await save({ data: { runId: run.id, title: next } })
+      await onSaved()
+      setEditing(false)
+    } catch (e) {
+      alert(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (editing)
+    return (
+      <input
+        ref={inputRef}
+        className="input -my-1 -ml-2 h-[29px] w-[calc(100%+0.5rem)] px-2 py-0 text-base leading-snug font-medium"
+        value={value}
+        maxLength={TITLE_MAX}
+        disabled={busy}
+        aria-label="Run name"
+        data-rename-input
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            void commit()
+          } else if (e.key === 'Escape') {
+            setValue(run.title)
+            setEditing(false)
+          }
+        }}
+        onBlur={() => void commit()}
+      />
+    )
+  return (
+    <div className={`flex min-w-0 items-center font-medium leading-snug ${fresh ? 'rounded text-signal motion-safe:animate-flash' : ''}`} data-row-title data-fresh={fresh || undefined}>
+      {run.pinned_at && (
+        <span className="mr-1 shrink-0 text-signal" role="img" aria-label="Pinned" data-pin-mark>
+          <PinIcon />
+        </span>
+      )}
+      <Link to="/runs/$runId" params={{ runId: run.id }} className="truncate hover:text-signal" title={run.title}>
+        {run.title}
+      </Link>
+      {run.notes && <NotesHint notes={run.notes} />}
+    </div>
+  )
+}
+
+/**
+ * An info icon after the title when the run has notes; hovering or focusing it shows them. The bubble is
+ * position: fixed so the matrix's scroll box can't clip it.
+ */
+interface CellTipData {
+  rect: DOMRect
+  name: string
+  status: SignalStatus
+  summary: string
+}
+
+/**
+ * Hover card for a matrix cell, shown at once (no native title delay): the signal, this run's verdict and
+ * summary, and a hint that the cell opens the full explanation. Portaled and position: fixed so neither the
+ * matrix's scroll box nor the sticky run column can clip or cover it; any scroll hides it.
+ */
+function CellTip({ tip, onGone }: { tip: CellTipData; onGone: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const { width, height } = el.getBoundingClientRect()
+    const gap = 6
+    const left = Math.min(Math.max(8, tip.rect.left + tip.rect.width / 2 - width / 2), window.innerWidth - width - 8)
+    const below = tip.rect.bottom + gap
+    const top = below + height > window.innerHeight - 8 ? tip.rect.top - gap - height : below
+    setPos({ left, top })
+  }, [tip])
+  useEffect(() => {
+    window.addEventListener('scroll', onGone, true)
+    return () => window.removeEventListener('scroll', onGone, true)
+  }, [onGone])
+  const st = STATUS_STYLE[tip.status]
+  return createPortal(
+    <div
+      ref={ref}
+      role="tooltip"
+      className="pointer-events-none fixed z-50 w-max max-w-72 rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-left text-xs leading-relaxed text-ink-200 shadow-xl shadow-black/40"
+      style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}
+      data-cell-tip
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="font-medium text-ink-100">{tip.name}</span>
+        <span className={`shrink-0 font-medium ${st.text}`}>{st.label}</span>
+      </div>
+      <p className="mt-0.5 text-ink-300">{tip.summary}</p>
+      <p className="mt-1.5 text-ink-500">Click for details</p>
+    </div>,
+    document.body,
+  )
+}
+
+function NotesHint({ notes }: { notes: string }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect()
+    if (r) setAt({ x: r.left, y: r.bottom + 6 })
+  }
+  const hide = () => setAt(null)
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className="grid h-5 w-5 shrink-0 cursor-help place-items-center rounded text-ink-500 hover:text-signal focus-visible:outline-2 focus-visible:outline-signal"
+        aria-label={`Notes: ${notes}`}
+        data-row-notes
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+      >
+        <InfoIcon className="h-3.5 w-3.5" />
+      </button>
+      {at &&
+        createPortal(
+        <div
+          role="tooltip"
+          className="pointer-events-none fixed z-50 max-h-64 w-max max-w-xs overflow-hidden rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-xs font-normal leading-relaxed whitespace-pre-line text-ink-200 shadow-xl shadow-black/40"
+          style={{ left: at.x, top: at.y }}
+          data-notes-tooltip
+        >
+          {notes}
+        </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
+/**
+ * A spreadsheet-style "next row" at the bottom of the matrix. Click it, type a name (optional), then Enter
+ * or Add. The new run shows as a pending row right away, until the real one arrives; the field stays open
+ * for the next one. Escape, or clicking away with it empty, closes it.
+ */
+function AddRow({ span, onAdd }: { span: number; onAdd: (title?: string) => Promise<string | null> }) {
+  const [editing, setEditing] = useState(false)
+  const [title, setTitle] = useState('')
+  const [pending, setPending] = useState<{ key: number; title: string }[]>([])
+  const [failed, setFailed] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (editing) inputRef.current?.focus()
+  }, [editing])
+  const submit = async () => {
+    if (pending.length) return
+    const item = { key: Date.now(), title: title.trim() }
+    setPending([item])
+    setTitle('')
+    setFailed(false)
+    inputRef.current?.focus()
+    const id = await onAdd(item.title || undefined)
+    setPending([])
+    if (!id) {
+      setTitle(item.title)
+      setFailed(true)
+    }
+  }
+  const cell = 'h-14 w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 bg-ink-900 px-3 align-middle sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4'
+  return (
+    <>
+      {pending.map((p) => (
+        <tr key={p.key} data-pending-row aria-live="polite">
+          <td className={cell}>
+            <div className="w-38 sm:w-62">
+              <div className="truncate font-medium text-ink-300">{p.title || 'New run'}</div>
+              <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-500">
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-ink-600 border-t-signal" aria-hidden />
+                Adding…
+              </div>
+            </div>
+          </td>
+          <td colSpan={span} className="border-b border-ink-800" />
+        </tr>
+      ))}
+      <tr data-add-row>
+        <td className={cell}>
+          {editing ? (
+            <form
+              ref={formRef}
+              className="relative w-38 sm:w-62"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void submit()
+              }}
+              onBlur={(e) => {
+                if (!formRef.current?.contains(e.relatedTarget as Node) && !title.trim() && !pending.length) setEditing(false)
+              }}
+            >
+              <input
+                ref={inputRef}
+                className="input h-9 w-full py-1 pr-16 text-sm"
+                value={title}
+                maxLength={TITLE_MAX}
+                placeholder="Name it (optional)"
+                aria-label="New run name (optional)"
+                autoComplete="off"
+                data-add-row-input
+                onChange={(e) => setTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setTitle('')
+                    setEditing(false)
+                  }
+                }}
+              />
+              <button
+                type="submit"
+                className="absolute inset-y-1 right-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-signal/15 px-2 text-xs font-medium text-signal hover:bg-signal/25 disabled:cursor-wait disabled:opacity-60"
+                disabled={!!pending.length}
+                data-add-row-submit
+              >
+                Add <span aria-hidden>↵</span>
+              </button>
+              {failed && <p className="absolute top-full mt-0.5 text-xs text-fail">Couldn't add it. Try again.</p>}
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border border-dashed border-ink-700 px-3 text-left text-sm text-ink-400 hover:border-signal/60 hover:text-signal"
+              data-add-row-button
+              onClick={() => setEditing(true)}
+            >
+              <span aria-hidden>+</span> Add run
+            </button>
+          )}
+        </td>
+        <td colSpan={span} className="h-14 border-b border-ink-800" />
+      </tr>
+    </>
   )
 }

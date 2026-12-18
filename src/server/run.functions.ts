@@ -18,6 +18,8 @@ export const loadRunPage = createServerFn({ method: 'GET' })
     setResponseHeader('x-robots-tag', 'noindex')
     const task = await getRunTask(data.token)
     if (!task) throw notFound()
+    // A completed run is closed: later visits get a notice and record nothing, so they can't change its results.
+    if (task.status === 'completed') return { token: data.token, taskCode: '', status: task.status, origin: getRequestOrigin() }
     const snap = await capturePageRequest()
     await recordEvent(data.token, 'server_request', snap as unknown as Record<string, unknown>)
     return { token: data.token, taskCode: task.task_code, status: task.status, origin: getRequestOrigin() }

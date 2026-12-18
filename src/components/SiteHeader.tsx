@@ -1,15 +1,11 @@
 import { Link, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Logo } from './Logo'
-import { signOutFn } from '~/server/auth.functions'
-import type { SessionUser } from '~/lib/types'
 
 const navLink = 'px-3 py-1.5 rounded-lg text-ink-300 hover:text-ink-100 hover:bg-ink-800'
 const menuLink = 'block rounded-lg px-3 py-2.5 text-ink-300 hover:text-ink-100 hover:bg-ink-800'
 
-export function SiteHeader({ user }: { user?: SessionUser | null }) {
-  const signOut = useServerFn(signOutFn)
+export function SiteHeader() {
   const router = useRouter()
   // Each page renders its own header, so reading the current path at render is enough. The cast
   // keeps this file out of the registered route tree's type inference (typing it here is circular).
@@ -35,16 +31,6 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
     }
   }, [open])
 
-  const handleSignOut = async () => {
-    setOpen(false)
-    try {
-      await signOut()
-    } finally {
-      await router.invalidate()
-      router.navigate({ to: '/' })
-    }
-  }
-
   return (
     <header ref={headerRef} className="sticky top-0 z-30 border-b border-ink-800 bg-ink-950/80 backdrop-blur">
       <div className="mx-auto flex h-14 max-w-7xl items-center gap-4 px-4 sm:px-6">
@@ -62,20 +48,8 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
             Signals
           </a>
           <Link to="/dashboard" className={navLink} activeProps={{ className: 'text-ink-100' }}>
-            Your bench
+            Dashboard
           </Link>
-          {user ? (
-            <>
-              <span className="hidden lg:inline text-ink-500 px-2 max-w-48 truncate">{user.email}</span>
-              <button className="btn-ghost py-1.5" onClick={handleSignOut}>
-                Sign out
-              </button>
-            </>
-          ) : (
-            <Link to="/login" className="btn-primary py-1.5">
-              Sign in
-            </Link>
-          )}
         </nav>
 
         {/* Phone: menu button */}
@@ -94,27 +68,18 @@ export function SiteHeader({ user }: { user?: SessionUser | null }) {
       </div>
 
       {open && (
-        <nav id={menuId} aria-label="Main" className="border-t border-ink-800 bg-ink-950 px-4 pb-4 pt-2 text-sm sm:hidden">
+        // Overlays the page (absolute, under the menu button) instead of pushing the layout down.
+        <nav
+          id={menuId}
+          aria-label="Main"
+          className="absolute right-4 top-full mt-2 w-max rounded-xl border border-ink-700 bg-ink-900 p-1.5 text-sm shadow-xl shadow-black/40 sm:hidden"
+        >
           <a href="/signals" className={onSignals ? `${menuLink} text-ink-100 bg-ink-800` : menuLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
           <Link to="/dashboard" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
-            Your bench
+            Dashboard
           </Link>
-          {user ? (
-            <>
-              <div className="mt-2 flex items-center gap-3 border-t border-ink-800 pt-3">
-                <span className="min-w-0 flex-1 truncate text-ink-500">{user.email}</span>
-                <button className="btn-ghost shrink-0 py-1.5" onClick={handleSignOut}>
-                  Sign out
-                </button>
-              </div>
-            </>
-          ) : (
-            <Link to="/login" className="btn-primary mt-2 w-full py-2">
-              Sign in
-            </Link>
-          )}
         </nav>
       )}
     </header>
