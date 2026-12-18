@@ -1,19 +1,20 @@
 import { Link, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
-import { useEffect, useRef, useState } from 'react'
-import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID } from '~/lib/signals'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalStatus } from '~/lib/signals'
 import { updateRun, type DashboardRun } from '~/server/data.functions'
 import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
-import { DeleteRunButton } from './DeleteRunButton'
+import { useDeleteRun } from './DeleteRunButton'
 import { copyText } from './PromptCard'
 import { TITLE_MAX } from '~/lib/types'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
 
-function InfoIcon() {
+function InfoIcon({ className = 'h-3 w-3' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 16 16" className="h-3 w-3 shrink-0" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.5">
+    <svg viewBox="0 0 16 16" className={`${className} shrink-0`} aria-hidden fill="none" stroke="currentColor" strokeWidth="1.5">
       <circle cx="8" cy="8" r="6.5" />
       <path d="M8 7v4.5M8 4.75v.01" strokeLinecap="round" />
     </svg>
@@ -48,6 +49,7 @@ export function Matrix({
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
   const [open, setOpen] = useState<{ signal: string; runId?: string; observed?: ObservedSignal } | null>(null)
+  const [tip, setTip] = useState<CellTipData | null>(null)
   const [hover, setHover] = useState<Hover>(NO_HOVER)
   // roving tabindex: one signal cell is in the tab order, arrow keys move between cells
   const [active, setActive] = useState({ r: 0, c: 0 })
@@ -102,6 +104,7 @@ export function Matrix({
 
   return (
     <div className="card overflow-hidden">
+      {tip && <CellTip tip={tip} onGone={() => setTip(null)} />}
       <SignalDialog
         def={open ? SIGNALS_BY_ID[open.signal] : null}
         observed={open?.observed}
@@ -121,10 +124,10 @@ export function Matrix({
         >
           <thead>
             <tr>
-              <th data-matrix-run-col className="w-44 min-w-44 bg-ink-900 border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[300px]" rowSpan={2}>
+              <th data-matrix-run-col className="w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 sm:w-auto sm:min-w-[280px]" rowSpan={2}>
                 <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Run</div>
               </th>
-              <th className="border-b border-l border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400" rowSpan={2}>
+              <th className="border-b border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400" rowSpan={2}>
                 Risk
               </th>
               {cats.map((c) => {
@@ -185,28 +188,24 @@ export function Matrix({
                   <td
                     data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
-                    className={`w-44 max-w-44 border-b border-ink-800 px-3 py-3 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
+                    className={`w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 px-3 py-2.5 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
                   >
-                    <RunTitle run={run} fresh={fresh.has(run.id)} onSaved={() => router.invalidate()} />
-                    {/* relative time differs between the server render and hydration */}
-                    <div className="mt-0.5 text-xs text-ink-400" suppressHydrationWarning>
-                      {runTime(run.created_at)}
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    {/* fixed width so long titles truncate instead of widening the column */}
+                    <div className="w-38 sm:w-62">
+                    <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-ink-400">
                       <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
                       {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} />}
-                      <DeleteRunButton
-                        run={run}
-                        label="Delete"
-                        className="text-xs text-ink-500 underline underline-offset-2 hover:text-red-400"
-                        onDeleted={() => router.invalidate()}
-                      />
+                      <span aria-hidden>·</span>
+                      {/* relative time differs between the server render and hydration */}
+                      <span className="truncate" suppressHydrationWarning>{runTime(run.created_at)}</span>
+                    </div>
                     </div>
                   </td>
                   <td
                     data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
-                    className={`border-b border-l border-ink-800 px-2 text-center align-middle ${rowOn ? HL.line : ''}`}
+                    className={`border-b border-ink-800 px-2 text-center align-middle ${rowOn ? HL.line : ''}`}
                   >
                     <RiskBadge score={run.analysis.risk.score} label={run.analysis.risk.label} />
                   </td>
@@ -232,14 +231,18 @@ export function Matrix({
                             tabIndex={ri === ar && ci === ac ? 0 : -1}
                             aria-haspopup="dialog"
                             aria-label={`${name}, ${title}: ${st.label}. Show details`}
-                            title={`${name} — ${st.label}\n${r?.summary ?? 'Not observed yet'}`}
-                            onClick={() =>
+                            onMouseEnter={(e) =>
+                              setTip({ rect: e.currentTarget.getBoundingClientRect(), name, status: r?.status ?? 'na', summary: r?.summary ?? 'Not observed yet' })
+                            }
+                            onMouseLeave={() => setTip(null)}
+                            onClick={() => {
+                              setTip(null)
                               setOpen({
                                 signal: s.id,
                                 runId: run.id,
                                 observed: { runTitle: title, runLabel, runId: run.id, result: r },
                               })
-                            }
+                            }}
                             onFocus={() => setActive({ r: ri, c: ci })}
                             onKeyDown={(e) => onCellKey(e, ri, ci)}
                             className="mx-auto grid h-8 w-7 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal"
@@ -328,10 +331,13 @@ function ScrollX({ children }: { children: React.ReactNode }) {
 /** While a run waits for its first visit: copy its prompt for an agent. */
 function CopyPromptButton({ prompt }: { prompt: string }) {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const label = copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Copy failed' : 'Copy prompt'
   return (
     <button
       type="button"
-      className="btn-primary w-24 justify-center py-0.5 px-2 text-xs"
+      className={`-mx-0.5 grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded focus-visible:outline-2 focus-visible:outline-signal ${copied === 'failed' ? 'text-fail' : copied === 'copied' ? 'text-pass' : 'text-ink-500 hover:text-ink-100'}`}
+      aria-label={label}
+      title={label}
       data-copy-row-prompt
       onClick={async () => {
         const ok = await copyText(prompt)
@@ -339,8 +345,111 @@ function CopyPromptButton({ prompt }: { prompt: string }) {
         setTimeout(() => setCopied('idle'), 2000)
       }}
     >
-      {copied === 'copied' ? 'Copied ✓' : copied === 'failed' ? 'Copy failed' : 'Copy prompt'}
+      {copied === 'copied' ? (
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="m3.5 8.5 3 3 6-7" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden>
+          <rect x="5.5" y="1.5" width="5" height="2.5" rx="0.75" />
+          <path d="M10.5 2.75h1A1.5 1.5 0 0 1 13 4.25v8.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 12.75v-8.5a1.5 1.5 0 0 1 1.5-1.5h1" />
+        </svg>
+      )}
     </button>
+  )
+}
+
+/**
+ * The row's "⋯" menu: Rename and Delete. The menu is position: fixed so the matrix's scroll box can't clip
+ * it; it closes on a click elsewhere, Escape or scrolling. The delete dialog lives outside the menu so it
+ * survives the menu closing.
+ */
+function RowMenu({ run, onRename, onDeleted }: { run: { id: string; title: string }; onRename: () => void; onDeleted: () => void | Promise<void> }) {
+  const { open: openDelete, dialog } = useDeleteRun(run, onDeleted)
+  const btnRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<{ right: number; top: number } | null>(null)
+  useEffect(() => {
+    if (!at) return
+    const close = (e: Event) => {
+      if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Escape') return
+      if (e.type === 'pointerdown' && (menuRef.current?.contains(e.target as Node) || btnRef.current?.contains(e.target as Node))) return
+      setAt(null)
+      if (e.type === 'keydown') btnRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    menuRef.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus()
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [at])
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className="-mr-1.5 grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-md text-ink-500 hover:bg-ink-800 hover:text-ink-100 focus-visible:outline-2 focus-visible:outline-signal"
+        aria-label={`More actions for ${run.title}`}
+        aria-haspopup="menu"
+        aria-expanded={!!at}
+        data-row-menu
+        onClick={() => {
+          if (at) return setAt(null)
+          const r = btnRef.current?.getBoundingClientRect()
+          if (r) setAt({ right: window.innerWidth - r.right, top: r.bottom + 4 })
+        }}
+      >
+        <svg viewBox="0 0 16 16" className="h-4 w-4" fill="currentColor" aria-hidden>
+          <circle cx="3.5" cy="8" r="1.3" />
+          <circle cx="8" cy="8" r="1.3" />
+          <circle cx="12.5" cy="8" r="1.3" />
+        </svg>
+      </button>
+      {at &&
+        // portaled: inside the sticky run cell, the next row's cell would paint over it
+        createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          className="fixed z-50 min-w-36 rounded-xl border border-ink-700 bg-ink-900 p-1 text-sm shadow-xl shadow-black/50"
+          style={{ right: at.right, top: at.top }}
+          data-row-menu-list
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="flex w-full cursor-pointer items-center rounded-lg px-3 py-1.5 text-left text-ink-100 hover:bg-ink-800 focus-visible:bg-ink-800 focus-visible:outline-none"
+            data-rename-run
+            onClick={() => {
+              setAt(null)
+              onRename()
+            }}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="flex w-full cursor-pointer items-center rounded-lg px-3 py-1.5 text-left text-red-400 hover:bg-ink-800 focus-visible:bg-ink-800 focus-visible:outline-none"
+            data-delete-run
+            onClick={() => {
+              setAt(null)
+              openDelete()
+            }}
+          >
+            Delete run…
+          </button>
+        </div>,
+          document.body,
+        )}
+      {dialog}
+    </>
   )
 }
 
@@ -357,15 +466,50 @@ function runTime(iso: string): string {
   })
 }
 
-/** The run's title (links to its page) with a pencil to rename it in place: Enter or clicking away saves, Escape cancels. */
-function RunTitle({ run, fresh, onSaved }: { run: { id: string; title: string }; fresh: boolean; onSaved: () => unknown }) {
-  const save = useServerFn(updateRun)
+/** The run cell's first line: title, notes icon, and the ⋯ menu. */
+function RunHead({
+  run,
+  fresh,
+  onChanged,
+}: {
+  run: { id: string; title: string; notes: string | null }
+  fresh: boolean
+  onChanged: () => unknown
+}) {
   const [editing, setEditing] = useState(false)
+  return (
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <RunTitle run={run} fresh={fresh} editing={editing} setEditing={setEditing} onSaved={onChanged} />
+      </div>
+      <RowMenu run={run} onRename={() => setEditing(true)} onDeleted={async () => void (await onChanged())} />
+    </div>
+  )
+}
+
+/** The run's title (links to its page), renamed in place from the ⋯ menu: Enter or clicking away saves, Escape cancels. */
+function RunTitle({
+  run,
+  fresh,
+  editing,
+  setEditing,
+  onSaved,
+}: {
+  run: { id: string; title: string; notes: string | null }
+  fresh: boolean
+  editing: boolean
+  setEditing: (v: boolean) => void
+  onSaved: () => unknown
+}) {
+  const save = useServerFn(updateRun)
   const [value, setValue] = useState(run.title)
   const [busy, setBusy] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    if (editing) inputRef.current?.select()
+    if (!editing) return
+    setValue(run.title)
+    // after the menu closes and hands focus back to its button
+    requestAnimationFrame(() => inputRef.current?.select())
   }, [editing])
   const commit = async () => {
     if (busy) return
@@ -406,27 +550,104 @@ function RunTitle({ run, fresh, onSaved }: { run: { id: string; title: string };
       />
     )
   return (
-    <div className={`font-medium leading-snug ${fresh ? 'rounded text-signal motion-safe:animate-flash' : ''}`} data-row-title data-fresh={fresh || undefined}>
-      <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">
+    <div className={`flex min-w-0 items-center font-medium leading-snug ${fresh ? 'rounded text-signal motion-safe:animate-flash' : ''}`} data-row-title data-fresh={fresh || undefined}>
+      <Link to="/runs/$runId" params={{ runId: run.id }} className="truncate hover:text-signal" title={run.title}>
         {run.title}
       </Link>
-      <button
-        type="button"
-        className="ml-1.5 inline-grid h-5 w-5 cursor-pointer place-items-center rounded align-[-3px] text-ink-500 hover:text-signal focus-visible:outline-2 focus-visible:outline-signal"
-        aria-label={`Rename ${run.title}`}
-        title="Rename"
-        data-rename-run
-        onClick={() => {
-          setValue(run.title)
-          setEditing(true)
-        }}
-      >
-        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden>
-          <path d="M11.2 2.3a1.4 1.4 0 0 1 2 0l.5.5a1.4 1.4 0 0 1 0 2L6 12.5 2.8 13.2l.7-3.2z" />
-          <path d="M10 3.5 12.5 6" />
-        </svg>
-      </button>
+      {run.notes && <NotesHint notes={run.notes} />}
     </div>
+  )
+}
+
+/**
+ * An info icon after the title when the run has notes; hovering or focusing it shows them. The bubble is
+ * position: fixed so the matrix's scroll box can't clip it.
+ */
+interface CellTipData {
+  rect: DOMRect
+  name: string
+  status: SignalStatus
+  summary: string
+}
+
+/**
+ * Hover card for a matrix cell, shown at once (no native title delay): the signal, this run's verdict and
+ * summary, and a hint that the cell opens the full explanation. Portaled and position: fixed so neither the
+ * matrix's scroll box nor the sticky run column can clip or cover it; any scroll hides it.
+ */
+function CellTip({ tip, onGone }: { tip: CellTipData; onGone: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const { width, height } = el.getBoundingClientRect()
+    const gap = 6
+    const left = Math.min(Math.max(8, tip.rect.left + tip.rect.width / 2 - width / 2), window.innerWidth - width - 8)
+    const below = tip.rect.bottom + gap
+    const top = below + height > window.innerHeight - 8 ? tip.rect.top - gap - height : below
+    setPos({ left, top })
+  }, [tip])
+  useEffect(() => {
+    window.addEventListener('scroll', onGone, true)
+    return () => window.removeEventListener('scroll', onGone, true)
+  }, [onGone])
+  const st = STATUS_STYLE[tip.status]
+  return createPortal(
+    <div
+      ref={ref}
+      role="tooltip"
+      className="pointer-events-none fixed z-50 w-max max-w-72 rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-left text-xs leading-relaxed text-ink-200 shadow-xl shadow-black/40"
+      style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}
+      data-cell-tip
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="font-medium text-ink-100">{tip.name}</span>
+        <span className={`shrink-0 font-medium ${st.text}`}>{st.label}</span>
+      </div>
+      <p className="mt-0.5 text-ink-300">{tip.summary}</p>
+      <p className="mt-1.5 text-ink-500">Click for details</p>
+    </div>,
+    document.body,
+  )
+}
+
+function NotesHint({ notes }: { notes: string }) {
+  const ref = useRef<HTMLButtonElement>(null)
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect()
+    if (r) setAt({ x: r.left, y: r.bottom + 6 })
+  }
+  const hide = () => setAt(null)
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className="grid h-5 w-5 shrink-0 cursor-help place-items-center rounded text-ink-500 hover:text-signal focus-visible:outline-2 focus-visible:outline-signal"
+        aria-label={`Notes: ${notes}`}
+        data-row-notes
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocus={show}
+        onBlur={hide}
+      >
+        <InfoIcon className="h-3.5 w-3.5" />
+      </button>
+      {at &&
+        createPortal(
+        <div
+          role="tooltip"
+          className="pointer-events-none fixed z-50 max-h-64 w-max max-w-xs overflow-hidden rounded-lg border border-ink-700 bg-ink-850 px-3 py-2 text-xs font-normal leading-relaxed whitespace-pre-line text-ink-200 shadow-xl shadow-black/40"
+          style={{ left: at.x, top: at.y }}
+          data-notes-tooltip
+        >
+          {notes}
+        </div>,
+          document.body,
+        )}
+    </>
   )
 }
 
@@ -449,7 +670,7 @@ function AddRow({ span, onAdd, adding }: { span: number; onAdd: (title?: string)
   }
   return (
     <tr data-add-row>
-      <td className="h-14 w-44 max-w-44 border-b border-ink-800 bg-ink-900 px-3 align-middle sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4">
+      <td className="h-14 w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 bg-ink-900 px-3 align-middle sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4">
         {editing ? (
           <input
             ref={inputRef}
@@ -484,7 +705,7 @@ function AddRow({ span, onAdd, adding }: { span: number; onAdd: (title?: string)
           </button>
         )}
       </td>
-      <td colSpan={span} className="h-14 border-b border-l border-ink-800" />
+      <td colSpan={span} className="h-14 border-b border-ink-800" />
     </tr>
   )
 }

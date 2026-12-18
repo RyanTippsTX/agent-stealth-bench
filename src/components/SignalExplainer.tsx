@@ -1,9 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import { CATEGORY_META, STATUS_MEANING, type EvaluatedSignal, type SignalDef, type SignalStatus } from '~/lib/signals'
+import { HoverTip } from './HoverTip'
 import { STATUS_STYLE, StatusGlyph, StatusPill } from './Status'
 
-/** One matrix cell's outcome, shown above the explanation when the dialog is opened from a cell. */
+/** One matrix cell's outcome, shown under the signal's title when the dialog is opened from a cell. */
 export interface ObservedSignal {
   runTitle: string
   /** e.g. "Run 3 · Completed · 2h ago" */
@@ -17,7 +18,7 @@ function Observed({ observed, signalId }: { observed: ObservedSignal; signalId: 
   const { result } = observed
   const evidence = result?.evidence && Object.keys(result.evidence).length ? result.evidence : null
   return (
-    <section data-observed className="mb-4 rounded-xl border border-ink-700 bg-ink-950/70 p-3.5 [overflow-wrap:anywhere]">
+    <section data-observed className="mt-3 mb-4 rounded-xl border border-ink-700 bg-ink-950/70 p-3.5 [overflow-wrap:anywhere]">
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-semibold uppercase tracking-wider text-ink-300">This run</span>
         <span data-observed-status={result?.status ?? 'na'}>
@@ -106,6 +107,7 @@ export function SignalExplainer({
   headingLevel = 3,
   showCategory = true,
   showTitle = true,
+  afterTitle,
 }: {
   def: SignalDef
   headingLevel?: 2 | 3
@@ -113,6 +115,8 @@ export function SignalExplainer({
   showCategory?: boolean
   /** off on /signals, where the signal's row already shows its name */
   showTitle?: boolean
+  /** shown right under the title (the matrix dialog's "This run" card) */
+  afterTitle?: React.ReactNode
 }) {
   const H = `h${headingLevel}` as 'h2' | 'h3'
   const cat = CATEGORY_META[def.category]
@@ -121,11 +125,15 @@ export function SignalExplainer({
       {showTitle && (
         <div className="flex items-baseline justify-between gap-3">
           <H className="font-display text-lg font-semibold" data-signal-title>{def.name}</H>
-          <span className="font-mono text-xs text-ink-500 shrink-0" title={def.weight ? `Weight ${def.weight} of 5 in the risk score` : 'Informational'}>
+          <HoverTip
+            className="shrink-0 cursor-help font-mono text-xs text-ink-500"
+            tip={def.weight ? `Weight ${def.weight} of 5 in the risk score` : "Informational: doesn't count toward the risk score"}
+          >
             {def.weight ? `w${def.weight}` : 'info'}
-          </span>
+          </HoverTip>
         </div>
       )}
+      {afterTitle}
       {showCategory && (
         <p className="mt-1 text-sm text-ink-400 leading-relaxed">
           <span className="text-ink-200 font-medium">What it checks: </span>
@@ -161,7 +169,7 @@ export function SignalDialog({
   onClose,
 }: {
   def: SignalDef | null
-  /** set when opened from a matrix cell: that run's outcome is shown above the explanation */
+  /** set when opened from a matrix cell: that run's outcome is shown under the title */
   observed?: ObservedSignal | null
   onClose: () => void
 }) {
@@ -200,8 +208,7 @@ export function SignalDialog({
             </button>
           </div>
           <div className="overflow-y-auto overscroll-contain px-5 py-4">
-            {observed && <Observed observed={observed} signalId={def.id} />}
-            <SignalExplainer def={def} headingLevel={2} />
+            <SignalExplainer def={def} headingLevel={2} afterTitle={observed && <Observed observed={observed} signalId={def.id} />} />
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-ink-800 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}

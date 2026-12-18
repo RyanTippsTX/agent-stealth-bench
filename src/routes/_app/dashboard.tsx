@@ -193,7 +193,7 @@ function StartCard({
               <span className="text-ink-500">Start a new chat with any AI agent.</span>
             )}
           </div>
-          <p className="mt-2 text-xs text-ink-500">Results show up below as the agent works. You don't need to do anything else.</p>
+          <p className="mt-2 text-xs text-ink-500">Results stream in below as the agent works. No need to refresh.</p>
         </Step>
       </ol>
     </section>
