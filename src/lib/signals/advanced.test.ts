@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeLive, type LiveObservation } from './live'
-import { CHROME_UA, behavior, fingerprint, request } from './test-fixtures'
+import { CHROME_UA, MAC_VOICES, behavior, fingerprint, request } from './test-fixtures'
 import type { BehaviorData, FingerprintData } from '../probe-types'
 
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'
@@ -138,6 +138,26 @@ describe('operating system story', () => {
     expect(status(withFp({ ua: LINUX_UA, fonts: linuxFonts }), 'fonts_vs_os')).toBe('pass')
     expect(status(withFp({ ua: IPHONE_UA, fonts: ['Arial'] }), 'fonts_vs_os')).toBe('na')
   })
+  it('compares the speech voices with the claimed OS, once the browser has listed them', () => {
+    const voices = (names: string[], elapsedMs = 6000): LiveObservation => ({ ...base, behavior: humanBehavior({ elapsedMs, voices: { total: names.length, local: names.length, names, changedAt: names.length ? 1500 : null } }) })
+    const onWindows = (o: LiveObservation): LiveObservation => ({ ...o, fingerprint: fingerprint({ ua: WINDOWS_UA }) })
+    const onLinux = (o: LiveObservation): LiveObservation => ({ ...o, fingerprint: fingerprint({ ua: LINUX_UA }) })
+    const microsoft = ['Microsoft David - English (United States)', 'Microsoft Zira - English (United States)']
+    expect(status(voices(MAC_VOICES), 'voices_vs_os')).toBe('pass')
+    // measured: Chrome on a Mac sent a Windows User-Agent and still listed Apple's voices
+    expect(result(onWindows(voices(MAC_VOICES)), 'voices_vs_os')).toMatchObject({ status: 'fail', summary: expect.stringContaining("Apple's") })
+    expect(status(onWindows(voices(microsoft)), 'voices_vs_os')).toBe('pass')
+    expect(status(voices(microsoft), 'voices_vs_os')).toBe('fail')
+    expect(status(onLinux(voices(MAC_VOICES)), 'voices_vs_os')).toBe('fail')
+    // one shared name is not a family
+    expect(status(onWindows(voices(['Daniel', ...microsoft])), 'voices_vs_os')).toBe('pass')
+    // none at all: expected on Linux, odd on a Mac, and unknown until the browser has had time to list them
+    expect(status(onLinux(voices([])), 'voices_vs_os')).toBe('pass')
+    expect(status(voices([]), 'voices_vs_os')).toBe('warn')
+    expect(status(voices([], 1500), 'voices_vs_os')).toBe('na')
+    expect(status(voices(['English (America)', 'Afrikaans']), 'voices_vs_os')).toBe('warn')
+    expect(status({ ...base, behavior: humanBehavior({ voices: null }) }, 'voices_vs_os')).toBe('na')
+  })
   it('checks the time zone name against the clock, daylight saving included', () => {
     expect(status(base, 'tz_offset')).toBe('pass')
     // Chicago in January is UTC-6 (offset 360), not UTC-5
@@ -214,9 +234,10 @@ describe('runs recorded before these checks existed', () => {
     delete b.presses
     delete b.keyHolds
     delete b.agentUi
+    delete b.voices
     const a = analyzeLive({ ...base, fingerprint: fp, behavior: b }, at, at)
     const byId = Object.fromEntries(a.signals.map((s) => [s.id, s.status]))
-    for (const id of ['cdp_detected', 'chrome_build', 'js_engine', 'media_devices', 'http_version', 'fp_gpu_math', 'key_dwell', 'pointer_press', 'agent_ui']) expect(byId[id], id).toBe('na')
+    for (const id of ['cdp_detected', 'chrome_build', 'js_engine', 'media_devices', 'http_version', 'fp_gpu_math', 'key_dwell', 'pointer_press', 'agent_ui', 'voices_vs_os']) expect(byId[id], id).toBe('na')
     expect(a.risk.score).toBe(0)
   })
 })

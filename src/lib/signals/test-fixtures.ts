@@ -96,6 +96,9 @@ export function fingerprint(overrides: Partial<FingerprintData> = {}): Fingerpri
   }
 }
 
+/** The first system voices Chrome 159 listed on a Mac, 1.5 s after the page loaded (measured, December 2026). */
+export const MAC_VOICES = ['Samantha', 'Albert', 'Alice', 'Alva', 'Amélie', 'Amira', 'Anna', 'Bad News', 'Bahh', 'Bells', 'Boing', 'Bubbles']
+
 export function behavior(overrides: Partial<BehaviorData> = {}): BehaviorData {
   return {
     elapsedMs: 5000,
@@ -115,6 +118,7 @@ export function behavior(overrides: Partial<BehaviorData> = {}): BehaviorData {
     presses: [],
     keyHolds: [],
     agentUi: [],
+    voices: { total: 180, local: 180, names: MAC_VOICES, changedAt: 1506 },
     ...overrides,
   }
 }

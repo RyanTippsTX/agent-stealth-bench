@@ -148,6 +148,24 @@ export interface PressRecord {
   holdMs: number | null
 }
 
+/** An empty voice list means something only once the browser has had this long to fill it. */
+export const VOICES_SETTLE_MS = 4000
+
+/**
+ * The browser's text-to-speech voices, read whenever a snapshot is taken. They are part of the environment,
+ * not of behavior, but browsers list them late (Chrome: about 1.5 s after load), so they travel with the
+ * snapshots instead of the load-time fingerprint.
+ */
+export interface VoiceReading {
+  total: number
+  /** voices the operating system provides (localService), as opposed to a browser's cloud voices */
+  local: number
+  /** the first 40 system voice names */
+  names: string[]
+  /** ms after page start when the list last changed; null if it never did */
+  changedAt: number | null
+}
+
 export interface BehaviorData {
   elapsedMs: number
   final: boolean
@@ -178,6 +196,8 @@ export interface BehaviorData {
   keyHolds?: number[]
   /** agent UI the page saw injected into its DOM while it was open, e.g. "Claude in Chrome: #claude-agent-glow-border" */
   agentUi?: string[]
+  /** null when the browser has no speech synthesis (absent in runs recorded before this existed) */
+  voices?: VoiceReading | null
 }
 
 export interface CompletionData {

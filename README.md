@@ -56,7 +56,7 @@ ip_reputation_cache
 - **Client probes:**
   - `src/probe/fingerprint.ts`: webdriver, automation globals, the DevTools-protocol console traps, native-function tampering, plugins, `window.chrome`, the permissions quirk, WebGL renderer, screen/window geometry, iframe and worker consistency, JS engine quirks, codecs, media devices, canvas/audio/WebGL hashes, and fonts.
   - `src/probe/gpu.ts`: the GPU's arithmetic signature (float results computed in a shader and read back bit for bit).
-  - `src/probe/behavior.ts`: mouse path, clicks and centre offset, press and key hold times, pointer pressure, `isTrusted`, keystroke timing, paste, scroll source, focus/visibility, agent controls injected into the page, and time-to-submit.
+  - `src/probe/behavior.ts`: mouse path, clicks and centre offset, press and key hold times, pointer pressure, `isTrusted`, keystroke timing, paste, scroll source, focus/visibility, agent controls injected into the page, and time-to-submit. It also reads the speech voices, which browsers list too late for the load-time fingerprint.
   - Both post to `/api/ev/<token>`.
 - **Three ways to finish the task:**
   - the JS form (`/api/complete/<token>`, which includes the behavior snapshot)

@@ -1,7 +1,12 @@
 import type { SignalDef } from './types'
+import { VOICES_SETTLE_MS } from '../probe-types'
 import { parseUa, platformToOs, type UaInfo } from './ua'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
+
+/** Voices that Chrome, Firefox and Safari all listed on a Mac (measured), plus Apple's novelty voices. Two are needed to count. */
+const APPLE_VOICES = new Set(['Samantha', 'Daniel', 'Karen', 'Moira', 'Rishi', 'Tessa', 'Fred', 'Junior', 'Kathy', 'Ralph', 'Albert', 'Bad News', 'Bahh', 'Bells', 'Boing', 'Bubbles', 'Cellos', 'Zarvox'])
+const OS_NAME: Record<UaInfo['os'], string> = { windows: 'Windows', mac: 'macOS', linux: 'Linux', android: 'Android', ios: 'iOS', chromeos: 'ChromeOS', other: 'this system' }
 
 export const jsSignals: SignalDef[] = [
   {
@@ -257,6 +262,35 @@ export const jsSignals: SignalDef[] = [
       }
       if (ua.os === 'linux' && mac.length === 3) return { status: 'fail', summary: 'Claims Linux, but has the fonts only Apple ships.', evidence }
       return { status: 'pass', summary: `Nothing contradicts ${ua.os === 'other' ? 'the claimed OS' : ua.os}.`, evidence }
+    },
+  },
+  {
+    id: 'voices_vs_os',
+    name: 'Voices match the OS',
+    category: 'consistency',
+    weight: 2,
+    how: 'Every operating system comes with its own text-to-speech voices, and a page can list them: Samantha and Daniel on Apple devices, voices named "Microsoft …" on Windows. Linux servers usually have none. A browser that says it is on Windows while listing Apple\'s voices is not on Windows. Browsers fill the list a second or two after the page loads, so this is read late.',
+    evade: 'Run on the operating system you claim. Hiding the list is no help: a Mac or Windows browser with no voices at all stands out too, though Firefox\'s fingerprinting protection does the same.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      if (!b) return na(ctx.jsBeacon ? 'No snapshot of the visit was reported.' : 'No JavaScript ran, so the voices could not be listed.')
+      if (b.voices === undefined) return na('Not measured in this run (recorded before this check existed).')
+      if (b.voices === null) return na('This browser has no speech synthesis.')
+      const v = b.voices
+      // an empty list is only final once the browser has had time to fill it
+      if (!v.local && b.elapsedMs < VOICES_SETTLE_MS) return na(`The visit ended before the browser had listed its voices (${(b.elapsedMs / 1000).toFixed(1)} s; it can take ${VOICES_SETTLE_MS / 1000}).`)
+      const os = parseUa(ctx.fingerprint?.ua ?? ctx.page?.headers['user-agent']).os
+      const apple = v.names.filter((n) => APPLE_VOICES.has(n)).length >= 2
+      const microsoft = v.names.some((n) => n.startsWith('Microsoft '))
+      const evidence = { claims: os, systemVoices: v.local, allVoices: v.total, first: v.names.slice(0, 8), listedAfterMs: v.changedAt }
+      const family = apple ? "Apple's" : microsoft ? "Microsoft's" : null
+      const expected = os === 'mac' || os === 'ios' ? "Apple's" : os === 'windows' ? "Microsoft's" : null
+      if (family && os !== 'other' && family !== expected)
+        return { status: 'fail', summary: `The User-Agent says ${OS_NAME[os]}, but the system voices are ${family} (${v.names.slice(0, 3).join(', ')}).`, evidence }
+      if (!expected) return { status: 'pass', summary: v.local ? `${v.local} system voices; nothing contradicts ${OS_NAME[os]}.` : `No system voices, which is common on ${OS_NAME[os]}.`, evidence }
+      if (family) return { status: 'pass', summary: `${v.local} system voices, ${family} (${v.names.slice(0, 3).join(', ')}).`, evidence }
+      if (!v.local) return { status: 'warn', summary: `No system voices, though ${OS_NAME[os]} always ships some. Typical of a server; Firefox's fingerprinting protection hides them too.`, evidence }
+      return { status: 'warn', summary: `${v.local} system voices, but none of the ones ${OS_NAME[os]} ships (${v.names.slice(0, 3).join(', ')}).`, evidence }
     },
   },
   {

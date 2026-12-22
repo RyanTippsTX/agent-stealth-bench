@@ -1,4 +1,4 @@
-import type { BehaviorData, ClickRecord, PressRecord } from '~/lib/probe-types'
+import { VOICES_SETTLE_MS, type BehaviorData, type ClickRecord, type PressRecord, type VoiceReading } from '~/lib/probe-types'
 
 const MAX_POINTS = 600
 const MAX_KEYS = 300
@@ -6,6 +6,7 @@ const MAX_INPUTS = 200
 const MAX_CLICKS = 50
 const MAX_SCROLL_SAMPLES = 200
 const MAX_PRESSES = 50
+const MAX_VOICE_NAMES = 40
 
 /**
  * Elements that browser agents add to the pages they drive (a stop button, a glowing border, a cursor
@@ -215,6 +216,36 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
   }
   scanAgentUi()
 
+  // Speech voices arrive late and in stages, so they are read at every snapshot, not once at load.
+  let synth: SpeechSynthesis | null = null
+  try {
+    const api = (window as { speechSynthesis?: SpeechSynthesis }).speechSynthesis
+    synth = api && typeof api.getVoices === 'function' ? api : null
+  } catch {}
+  let voicesChangedAt: number | null = null
+  const onVoices = () => {
+    voicesChangedAt = now()
+    dirty = true
+  }
+  synth?.addEventListener?.('voiceschanged', onVoices)
+  // Firefox starts loading its voices only when a page first asks for them (measured: the list was still empty
+  // after 5 s when nothing had asked, and complete 0.3 s after the first call)
+  try {
+    synth?.getVoices()
+  } catch {}
+  // one snapshot after the settle time, so a list that stays empty is reported as empty and not as unread
+  const voicesTimer = setTimeout(() => (dirty = true), VOICES_SETTLE_MS + 100)
+  const readVoices = (): VoiceReading | null => {
+    if (!synth) return null
+    try {
+      const all = synth.getVoices()
+      const local = all.filter((v) => v.localService)
+      return { total: all.length, local: local.length, names: local.slice(0, MAX_VOICE_NAMES).map((v) => String(v.name).slice(0, 60)), changedAt: voicesChangedAt }
+    } catch {
+      return null
+    }
+  }
+
   const opt = { capture: true, passive: true } as const
   window.addEventListener('mousemove', onMove, opt)
   window.addEventListener('pointerdown', onPointerDown, opt)
@@ -250,6 +281,7 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
   return {
     snapshot(final = false): BehaviorData {
       scanAgentUi()
+      d.voices = readVoices()
       d.elapsedMs = now()
       d.final = final
       d.scroll.docHeight = document.documentElement.scrollHeight
@@ -266,6 +298,8 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     dispose() {
       io?.disconnect()
       mo?.disconnect()
+      clearTimeout(voicesTimer)
+      synth?.removeEventListener?.('voiceschanged', onVoices)
       window.removeEventListener('mousemove', onMove, opt)
       window.removeEventListener('pointerdown', onPointerDown, opt)
       window.removeEventListener('pointerup', onPointerUp, opt)

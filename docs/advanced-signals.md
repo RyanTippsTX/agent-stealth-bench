@@ -1,6 +1,6 @@
 # Signals beyond the first set
 
-The hackathon version had 43 signals, mostly the ones that catch a default headless browser or a fetch tool. This note covers the 13 added since and the 3 reworked, what a complete set would contain, and what each missing piece needs: nothing, our own network edge, or someone else's data.
+The hackathon version had 43 signals, mostly the ones that catch a default headless browser or a fetch tool. This note covers the 14 added since and the 3 reworked, what a complete set would contain, and what each missing piece needs: nothing, our own network edge, or someone else's data.
 
 Three labels are used throughout:
 
@@ -25,6 +25,7 @@ Three labels are used throughout:
 | `fonts_vs_os` | consistency | A claimed operating system whose fonts are missing | Measured, passing case only |
 | `tz_offset` | consistency | A spoofed time zone name over an unchanged clock | Measured, passing case only |
 | `scope_consistency` (extended) | automation | A worker reporting a different time zone from the page | Measured, passing case only |
+| `voices_vs_os` | consistency | Text-to-speech voices from another operating system (Apple's under a "Windows" User-Agent), or none at all where the OS always has some | Measured for Apple's voices and for the mismatch; Windows voice names from documentation; the empty case untested |
 | `media_devices` | automation | No microphone, speaker or camera at all, as on a server | Measured, passing case only |
 | `http_version` | network | HTTP/1.1 from a client that claims to be a current browser | Measured, passing case only |
 | `fp_gpu_math` | fingerprint | Nothing by itself (weight 0): the GPU's arithmetic signature, kept for comparing runs | Measured |
@@ -36,6 +37,8 @@ All of them are evaluated from the raw events already stored, so they need no mi
 **The old DevTools trap is dead.** The well-known check (a getter on an Error's `stack`, passed to `console.debug`) stopped firing in Chrome 138, when V8 stopped running getters while previewing console arguments. The benchmark's `cdp_detected` had been passing every Chrome run since. Two side effects still work, and both were measured in Chrome 159: with Playwright attached, an installed `Error.prepareStackTrace` hook was called once (0 without) and an Error subclass's `name` getter was read 3 times (1 without). Open DevTools sets these off too, so the signal warns and does not fail. Tools that avoid `Runtime.enable` (Patchright, nodriver, rebrowser-patches) are reported to pass it.
 
 **Protocol input has no duration.** Playwright's `page.click()` pressed and released in 0.1 ms. `keyboard.type()` held each key for about 1.1 ms. With `delay: 60` the hold became 62 ms, which looks human, but the next key went down 0.5 ms after the last came up, every time; people overlap keys or pause. Playwright sets pointer pressure to 0.5 as a real mouse does, but a raw `Input.dispatchMouseEvent` that leaves `force` out (as Puppeteer does, by its source) reported pressure 0 with the button down.
+
+**Voices arrive late, and headless Chrome on a Mac has all of them.** Chrome listed its 180 system voices between 0.2 s and 1.9 s after the page loaded, in one step. Firefox listed nothing until a page first asked, then 53 voices 0.3 s to 0.8 s later, so the probe asks once at the start and reads the list again at every snapshot. An empty list counts only after 4 s on the page. Headless Chrome and the older `chrome-headless-shell` (157) both listed the same 180 voices as a normal window, so on a Mac this is no headless check. What it does catch was also measured: Chrome sent a Windows User-Agent and still listed Samantha, Albert and the rest. The claim that a Linux server lists none comes from documentation; there was no Linux machine to try.
 
 The effect on the existing end-to-end test: its "humanized Playwright" run passes every behavior signal from the first set (curved mouse path, off-centre clicks, uneven typing gaps) and now fails `key_dwell` and warns on `pointer_press`.
 
@@ -116,13 +119,14 @@ Vendors also score things a benchmark with a few hundred runs cannot: request ve
 - **`cdp_detected` warns, at weight 3.** It cannot tell automation from a person with DevTools open.
 - **Zero-length clicks only warn.** A trackpad tap-to-click was not measured, and if it is as short as a protocol click a fail would hit real people.
 - **`agent_ui` is weight 5 and untested.** The selectors come from CHEQ's and Castle's write-ups of Claude in Chrome and Comet. They should be confirmed against the real extensions before the score depends on them.
-- **The voice list was dropped from the benchmark probe.** Chrome delivers its cloud voices after about 30 ms and the operating system's after about 1.8 s, so a count taken at page load says more about timing than about the machine.
+- **`voices_vs_os` only warns on an empty list.** A Mac or Windows browser with no system voices is what a Linux server behind a spoofed User-Agent would show, but that case was not produced here, and Firefox with `privacy.resistFingerprinting` on listed none either (measured), so an empty list also means a privacy setting. A mismatch (one system's voices under another's User-Agent) fails.
 
 ## Not verified
 
 - Anything in Safari on the benchmark side (the fingerprint demo was checked there; see [`device-fingerprinting.md`](device-fingerprinting.md)).
 - Chrome for Testing and Playwright's bundled Chromium: neither is installed here, so `chrome_build` rests on documentation.
 - The failing case of `gpu_vs_os`, `fonts_vs_os`, `tz_offset` and `media_devices`, which needs a Linux container or a spoofing tool to produce.
+- `voices_vs_os` on Windows, Linux, Android and iOS. Only macOS was measured; the "Microsoft …" voice names and the empty Linux list come from documentation.
 - `key_dwell` and `pointer_press` on a phone. Both are skipped for touch and soft keyboards.
 
 ## Sources
