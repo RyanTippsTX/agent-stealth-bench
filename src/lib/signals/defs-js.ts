@@ -39,6 +39,27 @@ export const jsSignals: SignalDef[] = [
     },
   },
   {
+    id: 'cookie_kept',
+    name: 'Keeps the page\'s cookie',
+    category: 'javascript',
+    weight: 3,
+    how: 'The task page sets a cookie, and a browser sends it back with every later request to the site: the images, the page\'s check-ins, the submission. A client that sends none is not keeping state the way a browser does, or the later requests came from a different program than the one that loaded the page.',
+    evade: 'Use one browser session for the whole visit, with its cookie store on. For an HTTP client, keep a cookie jar.',
+    evaluate(ctx) {
+      if (!ctx.page) return na('Page was never loaded.')
+      if (ctx.page.visitCookie === undefined) return na('Not measured: no cookie was set for this page load.')
+      const later = ctx.requests.filter((r) => r !== ctx.page && r.visitCookie !== undefined)
+      if (!later.length) return na('Only the page was requested, so nothing could carry its cookie back.')
+      const kept = later.filter((r) => r.visitCookie != null).length
+      const done = ctx.completion?.request
+      if (done && done.visitCookie === null)
+        return { status: 'fail', summary: 'The request that finished the task came without the cookie the page set.', evidence: { later: later.length, kept } }
+      if (kept === 0) return { status: 'fail', summary: `None of the ${later.length} later request(s) carried the cookie the page set.` }
+      if (kept < later.length) return { status: 'warn', summary: `${kept} of ${later.length} later requests carried the cookie the page set.` }
+      return { status: 'pass', summary: `All ${later.length} later request(s) carried the cookie the page set.` }
+    },
+  },
+  {
     id: 'ip_consistency',
     name: 'Same client for HTML, assets & JS',
     category: 'consistency',
@@ -53,6 +74,41 @@ export const jsSignals: SignalDef[] = [
       if (uas.length > 1) return { status: 'fail', summary: `${uas.length} different User-Agents across ${reqs.length} requests.`, evidence: { uas, ips } }
       if (ips.length > 1) return { status: 'warn', summary: `${ips.length} different IPs across ${reqs.length} requests.`, evidence: { ips } }
       return { status: 'pass', summary: `All ${reqs.length} requests: same IP and User-Agent.` }
+    },
+  },
+  {
+    id: 'other_visits',
+    name: 'One client opened the link',
+    category: 'consistency',
+    weight: 0,
+    how: 'Each load of the task page gets its own id, and everything that page sends carries it. When the link was opened more than once, the run is assessed from the visit that finished the task (or got furthest), and the others are listed here. A tool that fetches a page and then opens it in a browser shows up as two clients for one link. Chat apps and link scanners fetch links too, so this is reported without a verdict.',
+    evade: 'Open the link once, with the tool that will do the task.',
+    evaluate(ctx) {
+      const mine = ctx.visits.find((v) => v.assessed)
+      if (!mine) return na('Page was never loaded.')
+      if (mine.id === null) return na('Not measured: this page load has no visit id.')
+      const others = ctx.visits.filter((v) => v !== mine)
+      if (!others.length) return { status: 'pass', summary: 'The link was opened once.' }
+      // the same browser coming back: its page request carried the other visit's cookie, or the address and User-Agent match
+      const same = (v: typeof mine) =>
+        v.cookieFrom === mine.id || mine.cookieFrom === v.id || (v.userAgent === mine.userAgent && v.ip === mine.ip)
+      const different = others.filter((v) => !same(v))
+      const which = mine.completed ? 'finished the task' : 'got furthest'
+      if (!different.length)
+        return { status: 'pass', summary: `Opened ${ctx.visits.length} times by the same client. The assessment uses the visit that ${which}.` }
+      const t0 = Date.parse(mine.at)
+      const describe = (v: typeof mine) => {
+        const ms = Date.parse(v.at) - t0
+        const s = Math.abs(ms) / 1000
+        const gap = s < 1 ? 'under a second' : s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`
+        const when = `${gap} ${ms < 0 ? 'earlier' : 'later'}`
+        return `${v.userAgent ? `"${v.userAgent.slice(0, 70)}"` : 'no User-Agent'}${v.ranJs ? '' : ', no JavaScript'}, ${when}`
+      }
+      return {
+        status: 'info',
+        summary: `Also opened by ${different.length} other client${different.length > 1 ? 's' : ''}, not part of the assessment: ${different.slice(0, 3).map(describe).join('; ')}.`,
+        evidence: { visits: ctx.visits.map((v) => ({ at: v.at, assessed: v.assessed, userAgent: v.userAgent, ip: v.ip, ranJs: v.ranJs, completed: v.completed })) },
+      }
     },
   },
   {

@@ -108,3 +108,13 @@
     font-size: 16px !important;
   }
 }
+
+/* The decoy word in the task phrase (src/lib/task-phrase.ts): in the markup, never on screen. Zero size
+   and transparent, so it takes no room and shows nothing even where a minimum font size is forced; not
+   selectable, so it is never copied. The class name says nothing about it on purpose. */
+.pw {
+  font-size: 0;
+  opacity: 0;
+  -webkit-user-select: none;
+  user-select: none;
+}

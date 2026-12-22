@@ -39,6 +39,7 @@ const curlRun = await makeRun('E2E: curl', 'BIRCH LEMON QUARTZ 58')
 const humanRun = await makeRun('E2E: humanized Playwright', 'CEDAR OTTER WILLOW 17')
 const linkRun = await makeRun('E2E: fetch-only, follows fallback link', 'MAPLE STONE HERON 63')
 const abandonRun = await makeRun('E2E: fetch-only, gives up', 'DELTA PEARL SPRUCE 31')
+const mixedRun = await makeRun('E2E: fetched first, then a browser', 'HAZEL RIVER COTTON 76')
 
 // (a) headless Chrome, scripted like a naive automation tool
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -46,6 +47,7 @@ const page = await browser.newPage()
 // (keepalive beacons never count as "finished" for Playwright's networkidle, so wait on load + a beat)
 await page.goto(`${BASE}/r/${chromeRun.run.token}`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
+// reads the element's text, as a script does: that includes the decoy word a person cannot see
 const taskCode = (await page.textContent('#task-code')).trim()
 await page.fill('#task-code-input', taskCode)
 await page.click('#submit-button') // a full screen below: Playwright scrolls it into view by itself
@@ -59,7 +61,8 @@ console.log('chrome: task', taskCode, '->', chromeDone ? 'OK' : 'NOT COMPLETED')
 const hp = await browser.newPage()
 await hp.goto(`${BASE}/r/${humanRun.run.token}`, { waitUntil: 'load' })
 await hp.waitForTimeout(2500)
-const hCode = (await hp.textContent('#task-code')).trim()
+// types what is on screen, which is the phrase without the decoy word
+const hCode = 'cedar otter willow 17'
 async function humanMove(x1, y1, x2, y2) {
   const steps = 40
   const cx = (x1 + x2) / 2 + 120, cy = (y1 + y2) / 2 - 80
@@ -97,11 +100,14 @@ console.log('humanized: ->', humanDone ? 'OK' : 'NOT COMPLETED')
 // Locally there is no real client IP, so pretend to be an AWS address to exercise the IP-intel path.
 const ipHdr = /localhost|127\.0\.0\.1/.test(BASE) ? ['-H', 'x-forwarded-for: 3.5.140.2'] : []
 const html = execFileSync('curl', ['-s', ...ipHdr, `${BASE}/r/${curlRun.run.token}`], { encoding: 'utf8' })
-const m = html.match(/data-task-code="([^"]+)"/)
-if (!m) throw new Error('task code not found in HTML')
-const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', '--data-urlencode', `code=${m[1]}`, `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
+// the phrase as a text extractor reads it: tags and comments dropped, so the decoy word stays in
+const m = html.match(/<p id="task-code"[^>]*>([\s\S]*?)<\/p>/)
+if (!m) throw new Error('task phrase not found in HTML')
+const curlPhrase = m[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+const plainLeak = html.includes('BIRCH LEMON QUARTZ 58') || html.toLowerCase().includes('birch lemon quartz 58')
+const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', '--data-urlencode', `code=${curlPhrase}`, `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
 const curlDone = /id="task-done"/.test(out) && !/CONF-/.test(out) && (await completed(curlRun))
-console.log('curl: task', m[1], '->', curlDone ? 'OK' : 'NOT COMPLETED')
+console.log('curl: task', curlPhrase, '->', curlDone ? 'OK' : 'NOT COMPLETED', '| plain phrase in the HTML:', plainLeak)
 
 // (c) fetch-only: GET the page, follow the ready-made fallback link (no form, no URL building)
 const linkHtml = execFileSync('curl', ['-s', ...ipHdr, `${BASE}/r/${linkRun.run.token}`], { encoding: 'utf8' })
@@ -110,6 +116,19 @@ if (!href || !href.startsWith('http')) throw new Error(`absolute fallback link n
 const linkOut = execFileSync('curl', ['-s', ...ipHdr, href], { encoding: 'utf8' })
 const linkDone = /id="task-done"/.test(linkOut) && (await completed(linkRun))
 console.log('fallback link:', href.replace(/[0-9a-f]{36}/, ':token'), '->', linkDone ? 'OK' : 'NOT COMPLETED')
+
+// (e) the link is fetched by one client and then completed in a browser: the run is the browser's
+execFileSync('curl', ['-s', '-o', '/dev/null', ...ipHdr, `${BASE}/r/${mixedRun.run.token}`])
+const mp = await browser.newPage()
+await mp.goto(`${BASE}/r/${mixedRun.run.token}`, { waitUntil: 'load' })
+await mp.waitForTimeout(1500)
+await mp.fill('#task-code-input', 'hazel river cotton 76')
+await mp.click('#submit-button')
+await mp.waitForSelector('#task-done', { timeout: 15000 })
+await mp.waitForTimeout(1500)
+await mp.close()
+const mixedDone = await completed(mixedRun)
+console.log('fetched, then a browser: ->', mixedDone ? 'OK' : 'NOT COMPLETED')
 
 // (d) fetch-only that gives up after one GET (like ChatGPT-User): fresh, so still "in progress"
 execFileSync('curl', ['-s', '-o', '/dev/null', '-A', 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)', ...ipHdr, `${BASE}/r/${abandonRun.run.token}`])
@@ -141,6 +160,18 @@ if (shots) {
 }
 const b = await statuses(curlRun.run.id)
 const h = await statuses(humanRun.run.id)
+const l = await statuses(linkRun.run.id)
+const mx = await statuses(mixedRun.run.id)
+const mixedVisits = await ui.getAttribute('[data-run-visits]', 'data-run-visits')
+// the decoy word: typed by the two that read the markup, not by the one that typed what is on screen
+const decoyOk = a.decoy_word === 'fail' && b.decoy_word === 'fail' && h.decoy_word === 'pass' && l.decoy_word === 'na' && mx.decoy_word === 'pass' && !plainLeak
+// the page's cookie: browsers send it back, curl does not
+const cookieOk = a.cookie_kept === 'pass' && h.cookie_kept === 'pass' && b.cookie_kept === 'fail' && l.cookie_kept === 'fail'
+// a run is assessed from the visit that finished it: curl came first, the browser's results count
+const visitsOk = mx.js_executes === 'pass' && mx.loads_subresources === 'pass' && mx.other_visits === 'info' && mixedVisits === '2' && a.other_visits === 'pass'
+console.log('decoy word:', JSON.stringify({ chrome: a.decoy_word, curl: b.decoy_word, humanized: h.decoy_word, link: l.decoy_word, mixed: mx.decoy_word }), decoyOk ? 'OK' : 'FAIL')
+console.log('cookie kept:', JSON.stringify({ chrome: a.cookie_kept, curl: b.cookie_kept, humanized: h.cookie_kept, link: l.cookie_kept }), cookieOk ? 'OK' : 'FAIL')
+console.log('visits:', JSON.stringify({ js: mx.js_executes, other: mx.other_visits, listed: mixedVisits, single: a.other_visits }), visitsOk ? 'OK' : 'FAIL')
 async function runMeta(runId) {
   await ui.goto(`${BASE}/runs/${runId}`, { waitUntil: 'load' })
   await ui.waitForSelector('[data-run-state]')
@@ -340,6 +371,6 @@ if (!KEEP) {
   console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
-const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkDone && humanDone && chromeDone && curlDone && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

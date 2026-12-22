@@ -72,19 +72,46 @@ export interface SignalResult {
   evidence?: Record<string, any>
 }
 
+/** One load of the task page, as listed for the run: which client it was and how far it got. */
+export interface VisitSummary {
+  /** the id the server gave the page load; null for a run recorded before visits had ids */
+  id: string | null
+  /** when its first request arrived */
+  at: string
+  /** the visit the run is assessed from */
+  assessed: boolean
+  userAgent: string
+  ip: string | null
+  ranJs: boolean
+  completed: boolean
+  /** the earlier visit whose cookie this page request carried: the same browser coming back */
+  cookieFrom: string | null
+}
+
+/**
+ * A run is assessed from one visit: the page load that finished the task, or the one that got furthest
+ * when nobody finished. Every field below except `events` and `visits` describes that visit only, so a
+ * link that one client fetched and another completed is not read as a single blended client.
+ */
 export interface SignalContext {
   run: Run
+  /** every stored event of the run, from all visits */
   events: RunEvent[]
-  /** the first server-side request for the run page HTML */
+  /** every visit, oldest first */
+  visits: VisitSummary[]
+  /** the server-side request for the task page HTML */
   page: ServerRequestData | null
-  /** every server-observed request (page, pixels, events, submits) */
+  /** every server-observed request of the visit (page, pixels, events, submits) */
   requests: ServerRequestData[]
   pixels: { variant: string; request: ServerRequestData | null }[]
   jsBeacon: Record<string, any> | null
   fingerprint: FingerprintData | null
   behavior: BehaviorData | null
-  completion: { method: string; via?: string; at: string } | null
+  /** `decoy`: whether the phrase was typed with the hidden decoy word; absent when nothing was typed */
+  completion: { method: string; via?: string; at: string; decoy?: boolean; request: ServerRequestData | null } | null
   wrongCodes: number
+  /** what was typed in each refused attempt */
+  wrongTyped: string[]
   /** read-time run state (in progress / not completed / completed) */
   progress: RunProgress
 }

@@ -12,6 +12,12 @@ export interface ServerRequestData {
   tls: { ja4?: string; ja3?: string; [k: string]: string | undefined }
   ipIntel: IpIntel | null
   source: 'page' | 'pixel' | 'event' | 'submit' | 'complete'
+  /**
+   * The visit id in the cookie the task page set for this run, when the request carried one; null when
+   * it carried none. On a page request it is the id of an earlier visit by the same browser. Absent in
+   * requests captured before the page set a cookie.
+   */
+  visitCookie?: string | null
 }
 
 export interface IpIntel {

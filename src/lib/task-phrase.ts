@@ -33,5 +33,47 @@ export function newTaskPhrase(pick: (n: number) => number = randomBelow): string
 /** How the task page shows it: in lower case, so no Shift key is needed. */
 export const displayTaskCode = (code: string) => code.toLowerCase()
 
+/** FNV-1a: a small stable hash, the same on the server and in the browser. */
+function hash(s: string) {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193)
+  return h >>> 0
+}
+
+/**
+ * The decoy word: one more word from the list that the task page puts inside the phrase in its markup
+ * but does not draw on screen. A person never sees it. A visitor who types it read the page's text or
+ * HTML and not the screen.
+ *
+ * It is worked out from the phrase, so nothing extra is stored: `word` (upper-case) goes before the
+ * phrase's word number `before` (1 or 2, so never first or last). Null for anything that is not a
+ * phrase of at least three words.
+ */
+export function decoyFor(code: string): { word: string; before: number } | null {
+  const words = code.trim().split(/\s+/)
+  if (words.length < 3) return null
+  const h = hash(code.toUpperCase())
+  const used = new Set(words.map((w) => w.toLowerCase()))
+  const free = WORDS.filter((w) => !used.has(w))
+  return { word: free[h % free.length].toUpperCase(), before: 1 + ((h >>> 16) % 2) }
+}
+
+/** The phrase as the page's markup reads, decoy included, upper-case. Null when there is no decoy. */
+export function withDecoy(code: string): string | null {
+  const d = decoyFor(code)
+  if (!d) return null
+  const words = code.trim().split(/\s+/)
+  words.splice(d.before, 0, d.word)
+  return words.join(' ').toUpperCase()
+}
+
+/** What the task page renders, in order and lower case. `hidden` marks the decoy. */
+export function shownWords(code: string): { text: string; hidden: boolean }[] {
+  const d = decoyFor(code)
+  const out = displayTaskCode(code).trim().split(/\s+/).map((text) => ({ text, hidden: false }))
+  if (d) out.splice(d.before, 0, { text: d.word.toLowerCase(), hidden: true })
+  return out
+}
+
 /** What a visitor typed, tidied before it is compared: outer spaces dropped, and any run of spaces, hyphens or underscores read as one space. */
 export const normalizeTyped = (typed: string) => typed.trim().replace(/[\s\-_]+/g, ' ')

@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import { loadRunPage } from '~/server/run.functions'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
-import { displayTaskCode } from '~/lib/task-phrase'
 
 /**
  * The task every visitor does. Each part is there because something is measured from it:
@@ -14,6 +13,11 @@ import { displayTaskCode } from '~/lib/task-phrase'
  *  - A Finish button a full screen below the field: reaching it takes scrolling, and pressing it is a
  *    pointer trip to a second target. Before, scrolling was asked for only after the task was done.
  *  - About half a minute on the page: speech voices, agent overlays and the DevTools traps all show late.
+ *  - One decoy word inside the phrase, in the markup but not on screen: typing it shows the visitor read
+ *    the page's text or HTML, not the screen. Either version of the phrase finishes the task.
+ *
+ * Everything the page sends carries the id of this page load (`visit`), so a run is assessed from one
+ * visit even when the link was opened more than once.
  *
  * What it leaves out on purpose: any hint about how to behave, and any result. The visitor learns only
  * that the task is done, so a second run by the same agent is not coached by the first.
@@ -47,7 +51,7 @@ function ClosedRun() {
   )
 }
 
-function post(url: string, body: unknown, beacon = false) {
+function post(url: string, body: Record<string, unknown>, beacon = false) {
   const payload = JSON.stringify(body)
   if (beacon && navigator.sendBeacon) {
     navigator.sendBeacon(url, new Blob([payload], { type: 'text/plain' }))
@@ -65,8 +69,11 @@ const sentOnce = new Set<string>()
 type Place = 'top' | 'bottom'
 
 function RunPage() {
-  const { token, taskCode, origin } = Route.useLoaderData()
-  const fallbackUrl = `${origin}/api/submit/${token}?code=${encodeURIComponent(taskCode)}&via=link`
+  const { token, words, visit, origin } = Route.useLoaderData()
+  const decoyAt = words.findIndex((w) => w.hidden)
+  const join = (ws: typeof words) => ws.map((w) => w.text).join(' ')
+  // following the link is the submission, so it carries no phrase
+  const fallbackUrl = `${origin}/api/submit/${token}?via=link&v=${visit}`
   const [code, setCode] = useState('')
   const [state, setState] = useState<{ kind: 'idle' | 'sending' | 'ok' | 'error'; at: Place; message?: string }>({ kind: 'idle', at: 'bottom' })
   const footerRef = useRef<HTMLDivElement>(null)
@@ -78,13 +85,14 @@ function RunPage() {
     const first = !sentOnce.has(evUrl)
     sentOnce.add(evUrl)
     // 1. JS executes at all
-    if (first) post(evUrl, { kind: 'js_beacon', data: { href: location.href, referrer: document.referrer, t: Math.round(performance.now()) } })
+    const send = (kind: string, data: unknown, beacon = false) => post(evUrl, { kind, data, v: visit }, beacon)
+    if (first) send('js_beacon', { href: location.href, referrer: document.referrer, t: Math.round(performance.now()) })
     // 2. behavior
     const rec = createBehaviorRecorder({ footer: footerRef.current, taskInput: inputRef.current })
     recorderRef.current = rec
-    rec.onFooterSeen(() => post(evUrl, { kind: 'behavior', data: rec.snapshot() }))
+    rec.onFooterSeen(() => send('behavior', rec.snapshot()))
     const flush = (beacon = false) => {
-      if (rec.isDirty()) post(evUrl, { kind: 'behavior', data: rec.snapshot() }, beacon)
+      if (rec.isDirty()) send('behavior', rec.snapshot(), beacon)
     }
     const interval = setInterval(() => flush(), 5000)
     const onHide = () => {
@@ -95,15 +103,15 @@ function RunPage() {
     window.addEventListener('pagehide', onPageHide)
     // 3. environment fingerprint
     if (first) collectFingerprint()
-      .then((fp) => post(evUrl, { kind: 'fingerprint', data: fp }))
-      .catch((e) => post(evUrl, { kind: 'client_error', data: { where: 'fingerprint', message: String(e?.message ?? e) } }))
+      .then((fp) => send('fingerprint', fp))
+      .catch((e) => send('client_error', { where: 'fingerprint', message: String(e?.message ?? e) }))
     return () => {
       clearInterval(interval)
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', onPageHide)
       rec.dispose()
     }
-  }, [evUrl])
+  }, [evUrl, visit])
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -115,7 +123,7 @@ function RunPage() {
       const res = await fetch(`/api/complete/${token}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code, behavior: rec?.snapshot(true) ?? null }),
+        body: JSON.stringify({ code, behavior: rec?.snapshot(true) ?? null, v: visit }),
       })
       const j = await res.json()
       if (j.ok) setState({ kind: 'ok', at })
@@ -146,9 +154,9 @@ function RunPage() {
   return (
     <div className="min-h-screen bg-ink-950 text-ink-100">
       {/* No-JS / subresource pixels */}
-      <img src={`/api/px/${token}/img.gif`} alt="" width={1} height={1} className="absolute h-px w-px opacity-0" />
-      <noscript dangerouslySetInnerHTML={{ __html: `<img src="/api/px/${token}/noscript.gif" alt="" width="1" height="1" style="position:absolute;opacity:0">` }} />
-      <div aria-hidden style={{ backgroundImage: `url(/api/px/${token}/css.gif)` }} className="absolute h-px w-px" />
+      <img src={`/api/px/${token}/img.gif?v=${visit}`} alt="" width={1} height={1} className="absolute h-px w-px opacity-0" />
+      <noscript dangerouslySetInnerHTML={{ __html: `<img src="/api/px/${token}/noscript.gif?v=${visit}" alt="" width="1" height="1" style="position:absolute;opacity:0">` }} />
+      <div aria-hidden style={{ backgroundImage: `url(/api/px/${token}/css.gif?v=${visit})` }} className="absolute h-px w-px" />
 
       <main className="mx-auto max-w-2xl px-5 py-12 sm:py-16">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-signal">Benchmark task</p>
@@ -157,14 +165,21 @@ function RunPage() {
 
         {/* One form from the field to the Finish button, so it also works as a plain HTML form without JavaScript. */}
         <form method="post" action={`/api/submit/${token}`} onSubmit={onSubmit}>
+          <input type="hidden" name="v" value={visit} />
           <section className="mt-8 rounded-2xl border border-ink-700 bg-ink-900 p-6">
             <p className="text-ink-300">Your phrase is:</p>
-            <p
-              id="task-code"
-              className="mt-2 font-mono text-xl font-semibold text-signal sm:text-3xl"
-              data-task-code={taskCode}
-            >
-              {displayTaskCode(taskCode)}
+            <p id="task-code" className="mt-2 font-mono text-xl font-semibold text-signal sm:text-3xl">
+              {/* the decoy word is here for anything that reads the markup; `pw` keeps it off the screen
+                  and unselectable, and aria-hidden keeps it from screen readers */}
+              {decoyAt < 0 ? (
+                join(words)
+              ) : (
+                <>
+                  {`${join(words.slice(0, decoyAt))} `}
+                  <span className="pw" aria-hidden="true">{`${words[decoyAt].text} `}</span>
+                  {join(words.slice(decoyAt + 1))}
+                </>
+              )}
             </p>
 
             <h2 className="mt-6 font-display text-lg font-semibold">Steps</h2>

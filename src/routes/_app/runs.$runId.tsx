@@ -14,6 +14,8 @@ import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/
 import type { ServerRequestData } from '~/lib/probe-types'
 import { fullDate, timeAgo } from '~/lib/time'
 import { COMPLETION_PATH_LABEL, STALE_AFTER_MS, isLive } from '~/lib/run-progress'
+import { agentSummary } from '~/lib/agent-summary'
+import { CopyButton } from '~/components/CopyButton'
 
 export const Route = createFileRoute('/_app/runs/$runId')({
   loader: ({ params }) => getRunDetail({ data: { runId: params.runId } }),
@@ -25,11 +27,16 @@ function RunDetail() {
   const { run, events, analysis } = Route.useLoaderData()
   const router = useRouter()
   const byId = new Map(analysis.signals.map((s) => [s.id, s]))
-  const page = (events.find((e) => e.kind === 'server_request')?.data ?? null) as ServerRequestData | null
+  // the run is assessed from one visit: show that visit's page request, not the first one stored
+  const assessed = analysis.visits.find((v) => v.assessed)
+  const page = (events.find((e) => e.kind === 'server_request' && (!assessed?.id || e.data?._v === assessed.id))?.data ?? null) as ServerRequestData | null
+  const otherVisits = analysis.visits.length - 1
 
   const progress = analysis.progress
   const live = isLive(progress.state, run.created_at)
   const waiting = progress.state === 'waiting'
+  // for a run that is over and has something flagged: its findings as a note the owner can paste to their agent
+  const summary = (progress.state === 'completed' || progress.state === 'not_completed') && analysis.risk.contributions.length > 0 ? agentSummary(analysis) : null
   useEffect(() => {
     if (!live) return
     const id = setInterval(() => document.visibilityState === 'visible' && router.invalidate(), 5000)
@@ -79,6 +86,15 @@ function RunDetail() {
               <dl className="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                 <dt className="text-ink-500">Reached</dt>
                 <dd className="text-ink-200" data-run-reached>{progress.reached}</dd>
+                {otherVisits > 0 && (
+                  <>
+                    <dt className="text-ink-500">Visits</dt>
+                    <dd className="text-ink-200" data-run-visits={analysis.visits.length}>
+                      The link was opened {analysis.visits.length} times. Assessed from the visit that {assessed?.completed ? 'finished the task' : 'got furthest'};{' '}
+                      <a href="#sig-other_visits" className="underline decoration-ink-600 underline-offset-2 hover:text-ink-100">see the others</a>.
+                    </dd>
+                  </>
+                )}
                 <dt className="text-ink-500">Completion path</dt>
                 <dd className="text-ink-200" suppressHydrationWarning data-completion-path={progress.completionPath ?? 'none'}>
                   {progress.completionPath
@@ -112,6 +128,15 @@ function RunDetail() {
                         </a>
                       ))}
                     </div>
+                    {summary && (
+                      <p className="mt-3 text-xs text-ink-500" data-agent-note>
+                        <CopyButton
+                          text={summary}
+                          label="Copy these findings as a note for your agent"
+                          className="cursor-pointer underline decoration-ink-600 underline-offset-2 hover:text-ink-200"
+                        />
+                      </p>
+                    )}
                   </>
                 )}
               </div>

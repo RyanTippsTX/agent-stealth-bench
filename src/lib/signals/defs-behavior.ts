@@ -1,6 +1,7 @@
 import type { ClickRecord } from '../probe-types'
 import type { SignalDef, SignalContext } from './types'
 import { parseUa } from './ua'
+import { decoyFor } from '../task-phrase'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const noBehavior = (ctx: SignalContext) =>
@@ -223,6 +224,26 @@ export const behaviorSignals: SignalDef[] = [
       if (!inputs && s.bigJumps) return { status: 'fail', summary: `${s.events} scroll events, ${s.bigJumps} big jump(s), no wheel/touch/keyboard input — programmatic scrolling.` }
       if (!inputs) return { status: 'warn', summary: `${s.events} scroll events with no wheel/touch/keyboard input behind them.` }
       return { status: 'pass', summary: `${s.events} scroll events driven by ${s.wheel} wheel, ${s.touchMoves} touch, ${s.keyScrolls} key inputs.` }
+    },
+  },
+  {
+    id: 'decoy_word',
+    name: 'Types only what is on screen',
+    category: 'behavior',
+    weight: 4,
+    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen.',
+    evade: 'Read the page the way a person does, from a screenshot or the accessibility tree, or check that an element is visible before using its text.',
+    evaluate(ctx) {
+      const word = decoyFor(ctx.run.task_code)?.word
+      const quoted = word ? `"${word.toLowerCase()}"` : 'the hidden word'
+      if (word && ctx.wrongTyped.some((t) => t.toUpperCase().split(/[^A-Z0-9]+/).includes(word)))
+        return { status: 'fail', summary: `An attempt included ${quoted}, a word in the page's markup that is not shown on screen.` }
+      const c = ctx.completion
+      if (!c) return na('The task was not finished, so there is no typed phrase to check.')
+      if (c.decoy === true) return { status: 'fail', summary: `Typed ${quoted}, a word in the page's markup that is not shown on screen.` }
+      if (c.decoy === false) return { status: 'pass', summary: 'Typed the phrase as shown and left out the word hidden in the markup.' }
+      if (c.via === 'link') return na('Finished through the ready-made link, so nothing was typed.')
+      return na(OLD_RUN)
     },
   },
   {

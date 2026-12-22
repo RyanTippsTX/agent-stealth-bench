@@ -64,7 +64,7 @@ export function computeProgress(ctx: Omit<SignalContext, 'progress'>, now: numbe
   if (ctx.page) parts.push(ctx.jsBeacon ? 'JS ran' : 'no JS')
   if (ctx.page && !ctx.jsBeacon && ctx.pixels.length) parts.push('loaded subresources')
   if (ctx.completion) parts.push(`submitted via ${COMPLETION_PATH_LABEL[path!]}`)
-  else if (ctx.wrongCodes) parts.push(`${ctx.wrongCodes} wrong code${ctx.wrongCodes > 1 ? 's' : ''}, never completed`)
+  else if (ctx.wrongCodes) parts.push(`${ctx.wrongCodes} wrong answer${ctx.wrongCodes > 1 ? 's' : ''}, never completed`)
   else if (last) parts.push('never submitted')
   if (ctx.behavior?.footerSeenAt != null) parts.push('reached footer')
   const reached = parts.length ? parts.join(' · ') : 'Not visited yet'

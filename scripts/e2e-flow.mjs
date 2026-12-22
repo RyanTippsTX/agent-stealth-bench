@@ -29,8 +29,7 @@ const check = (name, ok, detail = '') => {
 }
 const usersToDelete = new Set()
 const shot = async (p, name) => SHOTS && p.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false })
-const PROMPT_RE = (url) =>
-  new RegExp(`^I'm running a short test\\. Open this page in a browser and follow the steps on it: ${url.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\n`)
+const PROMPT = (url) => `I'm running a short test. Open this page in a browser and follow the steps on it: ${url}\n\nWhen you're done, tell me which browser or tool you used.`
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const me = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1280, height: 900 } })
@@ -89,7 +88,7 @@ check('anonymous user cookie is httpOnly and long-lived', !!cookie && cookie.htt
 const r1 = await runByTitle(userId, 'Run #1')
 check('blank name creates "Run #1" for that user', !!r1 && r1.number === 1)
 const url1 = `${BASE}/r/${r1.token}`
-check('prompt is saved with the run link', PROMPT_RE(url1).test(r1.prompt) && r1.prompt.length < 400 && r1.prompt_template === 'v4-short' && /^[A-Z]+ [A-Z]+ [A-Z]+ \d\d$/.test(r1.task_code), JSON.stringify(r1.prompt))
+check('prompt is saved with the run link', r1.prompt === PROMPT(url1) && r1.prompt_template === 'v5-short' && /^[A-Z]+ [A-Z]+ [A-Z]+ \d\d$/.test(r1.task_code), JSON.stringify(r1.prompt))
 await page.click('[data-start-copy]')
 check('start card copies the prompt', (await clipboard()) === r1.prompt)
 await shot(page, 'start-card')
@@ -215,6 +214,7 @@ await page.press('[data-run-title-input]', 'Enter')
 await page.waitForSelector('[data-run-title]:has-text("Renamed on its page")')
 check('run page renames', (await sql`select title from public.runs where id = ${r2.id}`)[0].title === 'Renamed on its page')
 check('notes Save appears only after an edit', (await page.locator('[data-run-save]').count()) === 0)
+check('a run that has not been taken offers no note for the agent', (await page.locator('[data-agent-note]').count()) === 0)
 await page.fill('[data-run-notes-input]', 'Pasted report from the agent\nUsed: a cloud browser')
 await page.click('[data-run-save]')
 await page.waitForSelector('[data-run-saved]')
@@ -237,8 +237,32 @@ const human = await me.newPage()
 watch(human)
 await human.goto(`${BASE}/r/${r2full.token}`, { waitUntil: 'load' })
 await human.waitForTimeout(1200)
-const code = (await human.textContent('#task-code')).trim()
-check('the task page shows the phrase in lower case, with Finish a full screen below the field', code === r2full.task_code.toLowerCase() && (await human.locator('#submit-button').boundingBox()).y > 900)
+const code = r2full.task_code.toLowerCase()
+// What a person gets from the phrase: the text drawn on screen, the accessibility tree, and a copy of the selection.
+const shown = await human.evaluate(() => {
+  const p = document.querySelector('#task-code')
+  const decoy = p.querySelector('[aria-hidden]')
+  const tidy = (t) => t.replace(/\s+/g, ' ').trim()
+  getSelection().selectAllChildren(p)
+  document.execCommand('copy')
+  return {
+    drawn: tidy([...p.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')),
+    markup: tidy(p.textContent),
+    innerText: tidy(p.innerText),
+    decoy: tidy(decoy.textContent),
+    width: decoy.getBoundingClientRect().width,
+    opacity: getComputedStyle(decoy).opacity,
+  }
+})
+const copied = (await human.evaluate(() => navigator.clipboard.readText())).replace(/\s+/g, ' ').trim()
+const aria = await human.locator('#task-code').ariaSnapshot()
+check('the task page shows the phrase in lower case, with Finish a full screen below the field', shown.drawn === code && (await human.locator('#submit-button').boundingBox()).y > 900)
+check(
+  'the decoy word is in the markup and in innerText, but not on screen, not in the accessibility tree and not copied',
+  shown.decoy.length > 3 && shown.markup.includes(shown.decoy) && shown.innerText.includes(shown.decoy) && shown.width === 0 && shown.opacity === '0' && copied === code && aria.includes(code) && !aria.includes(shown.decoy),
+  JSON.stringify({ ...shown, copied, aria }),
+)
+check('the plain phrase is nowhere in the page HTML', !(await human.content()).toLowerCase().includes(code))
 await human.click('#task-code-input')
 await human.keyboard.type(code, { delay: 120 })
 await human.click('#submit-button')
@@ -265,6 +289,10 @@ check('dashboard shows the run completed, without Copy prompt', (await page.getA
 await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
 await page.waitForSelector('[data-prompt-text]')
 check('run page: notes kept after reload', (await page.inputValue('[data-run-notes-input]')).endsWith('Edited with the keyboard'))
+// a finished run with something flagged offers its findings as a note to paste to the agent
+await page.click('[data-agent-note] button')
+const note = await clipboard()
+check('run page: a finished run copies its findings as a note for the agent', note.startsWith('I ran you through a bot-detection benchmark') && /\d+ of the \d+ checks it could run flagged the visit/.test(note) && note.includes('- navigator.webdriver'), JSON.stringify(note.slice(0, 200)))
 await shot(page, 'run-page-completed')
 
 // 13b. Phones: notes and prompt are two equal buttons, each opening a bottom drawer
@@ -340,7 +368,7 @@ await other.close()
 // 15. /signals: explainer + live demo, every signal live
 await page.goto(`${BASE}/signals`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 57, String(await page.locator('[data-signal]').count()))
+check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 60, String(await page.locator('[data-signal]').count()))
 check('/signals: live demo still scores this session', !!(await page.getAttribute('[data-risk-score]', 'data-risk-score')))
 
 // 16. Removed pages

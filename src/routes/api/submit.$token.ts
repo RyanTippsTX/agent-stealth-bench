@@ -1,6 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { captureRequest, completeRun, isValidToken, readCapped } from '~/server/ingest.server'
-import { normalizeTyped } from '~/lib/task-phrase'
+import { asVisit, captureRequest, isValidToken, readCapped, submitByLink, submitTyped } from '~/server/ingest.server'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
@@ -11,10 +10,11 @@ function page(token: string, title: string, body: string, status = 200, backLink
   return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
 }
 
-async function handle(request: Request, token: string, code: string, method: 'form_post' | 'get', via?: 'link') {
+async function handle(request: Request, token: string, code: string, method: 'form_post' | 'get', visit: string | undefined, via?: 'link') {
   if (!isValidToken(token)) return page(token, 'Unknown task', '<p>This task link is not valid.</p>', 404)
-  if (!code.trim()) return page(token, 'Nothing was entered', '<p>Please provide the phrase shown on the task page.</p>', 400)
-  const res = await completeRun(token, normalizeTyped(code), { method, ...(via ? { via } : {}), request: captureRequest(request, 'submit') })
+  if (!via && !code.trim()) return page(token, 'Nothing was entered', '<p>Please provide the phrase shown on the task page.</p>', 400)
+  const data = { method, ...(via ? { via } : {}), request: captureRequest(request, 'submit', token), ...(visit ? { _v: visit } : {}) }
+  const res = via ? await submitByLink(token, data) : await submitTyped(token, code, data)
   if (res.ok) {
     return page(
       token,
@@ -31,21 +31,23 @@ async function handle(request: Request, token: string, code: string, method: 'fo
 /**
  * No-JS fallbacks:
  *  - POST (plain HTML <form>) with a `code` field
- *  - GET /api/submit/<token>?code=<phrase> for fetch-only tools that can't submit forms.
- *    The run page renders this as a ready-made link with `&via=link`, so the run records whether the
- *    agent followed that link or built the URL itself.
+ *  - GET /api/submit/<token>?via=link: the ready-made link on the run page, for fetch-only tools that
+ *    can't submit forms. Following it is the submission, so it carries no phrase.
+ *  - GET /api/submit/<token>?code=<phrase>: a URL the agent built itself from the phrase it read.
+ *
+ * `v` (a form field or query parameter) is the id of the page load the submission follows.
  */
 export const Route = createFileRoute('/api/submit/$token')({
   server: {
     handlers: {
       POST: async ({ request, params }) => {
         const body = await readCapped(request, 4000)
-        const code = body ? new URLSearchParams(body).get('code') ?? '' : ''
-        return handle(request, params.token, code, 'form_post')
+        const form = new URLSearchParams(body ?? '')
+        return handle(request, params.token, form.get('code') ?? '', 'form_post', asVisit(form.get('v')))
       },
       GET: async ({ request, params }) => {
         const q = new URL(request.url).searchParams
-        return handle(request, params.token, q.get('code') ?? '', 'get', q.get('via') === 'link' ? 'link' : undefined)
+        return handle(request, params.token, q.get('code') ?? '', 'get', asVisit(q.get('v')), q.get('via') === 'link' ? 'link' : undefined)
       },
     },
   },

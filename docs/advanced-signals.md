@@ -1,6 +1,6 @@
 # Signals beyond the first set
 
-The hackathon version had 43 signals, mostly the ones that catch a default headless browser or a fetch tool. This note covers the 14 added since and the 3 reworked, what a complete set would contain, and what each missing piece needs: nothing, our own network edge, or someone else's data.
+The hackathon version had 43 signals, mostly the ones that catch a default headless browser or a fetch tool. This note covers the 17 added since and the 3 reworked, what a complete set would contain, and what each missing piece needs: nothing, our own network edge, or someone else's data.
 
 Three labels are used throughout:
 
@@ -29,6 +29,9 @@ Three labels are used throughout:
 | `media_devices` | automation | No microphone, speaker or camera at all, as on a server | Measured, passing case only |
 | `http_version` | network | HTTP/1.1 from a client that claims to be a current browser | Measured, passing case only |
 | `fp_gpu_math` | fingerprint | Nothing by itself (weight 0): the GPU's arithmetic signature, kept for comparing runs | Measured |
+| `decoy_word` | behavior | A visitor that reads the page's text or HTML and not the screen: it types a word that is in the markup but is never drawn | Measured for scripts reading `textContent` and stripped HTML; untested against real agents |
+| `cookie_kept` | javascript | A client that does not send back the cookie the page set, or a submission from a different program than the one that loaded the page | Measured |
+| `other_visits` | consistency | Nothing by itself (weight 0): lists other clients that opened the same link, such as a fetch before the browser | Measured |
 
 All of them are evaluated from the raw events already stored, so they need no migration. Runs recorded before a check existed show it as "not observed" and their scores do not move.
 
@@ -39,6 +42,10 @@ All of them are evaluated from the raw events already stored, so they need no mi
 **Protocol input has no duration.** Playwright's `page.click()` pressed and released in 0.1 ms. `keyboard.type()` held each key for about 1.1 ms. With `delay: 60` the hold became 62 ms, which looks human, but the next key went down 0.5 ms after the last came up, every time; people overlap keys or pause. Playwright sets pointer pressure to 0.5 as a real mouse does, but a raw `Input.dispatchMouseEvent` that leaves `force` out (as Puppeteer does, by its source) reported pressure 0 with the button down.
 
 **Voices arrive late, and headless Chrome on a Mac has all of them.** Chrome listed its 180 system voices between 0.2 s and 1.9 s after the page loaded, in one step. Firefox listed nothing until a page first asked, then 53 voices 0.3 s to 0.8 s later, so the probe asks once at the start and reads the list again at every snapshot. An empty list counts only after 4 s on the page. Headless Chrome and the older `chrome-headless-shell` (157) both listed the same 180 voices as a normal window, so on a Mac this is no headless check. What it does catch was also measured: Chrome sent a Windows User-Agent and still listed Samantha, Albert and the rest. The claim that a Linux server lists none comes from documentation; there was no Linux machine to try.
+
+**A word that is in the markup and nowhere else.** The task phrase has one extra word inside it, hidden with a stylesheet class (zero font size, transparent, not selectable) and marked `aria-hidden`. In Chrome 159 and Firefox 160 it took no width on screen, was missing from a copy of the selection, and was missing from the accessibility tree, while `innerText` and `textContent` both returned it. Forcing a minimum font size of 16 px in Firefox did not bring it back. The page accepts the phrase with or without the word, so nobody is turned away, and which one was typed is the signal. In the end-to-end test the script that reads the element's text types it, and so does curl with a tag-stripping regex; the run that types what is on screen does not.
+
+**One link, several clients.** A run used to be read as one client: the first page request, the last fingerprint and the longest behavior recording, wherever they came from. For an agent that fetched the link with an HTTP tool and then opened a browser, that paired the fetch tool's request headers with the browser's JavaScript readings. Each page load now has an id that everything it sends carries, and the run is assessed from the visit that finished the task. In the end-to-end test a link fetched by curl and then completed in Chrome reads as Chrome, with curl listed under `other_visits`.
 
 The effect on the existing end-to-end test: its "humanized Playwright" run passes every behavior signal from the first set (curved mouse path, off-centre clicks, uneven typing gaps) and now fails `key_dwell` and warns on `pointer_press`.
 
@@ -121,6 +128,11 @@ Vendors also score things a benchmark with a few hundred runs cannot: request ve
 - **`agent_ui` is weight 5 and untested.** The selectors come from CHEQ's and Castle's write-ups of Claude in Chrome and Comet. They should be confirmed against the real extensions before the score depends on them.
 - **`voices_vs_os` only warns on an empty list.** A Mac or Windows browser with no system voices is what a Linux server behind a spoofed User-Agent would show, but that case was not produced here, and Firefox with `privacy.resistFingerprinting` on listed none either (measured), so an empty list also means a privacy setting. A mismatch (one system's voices under another's User-Agent) fails.
 
+- **The decoy word is hidden from the accessibility tree, on purpose.** A person using a screen reader hears what that tree says, so a word left in it would be read to them and they would type it. The cost is that an agent working from the accessibility tree is not caught, and neither is one working from screenshots. It catches readers of `innerText`, `textContent` and raw HTML.
+- **`decoy_word` is weight 4, not 5.** Typing a word nobody can see is as decisive as a signal gets, but the check is new and has not met a real agent, so it does not get to floor the score at 60 yet.
+- **`other_visits` is not scored.** Chat apps and link scanners fetch links too, so a second client on a link is not necessarily the agent's doing.
+- **A visit without a finish is chosen by how far it got.** When nobody finished, the run is read from the visit that ran the most (behavior, then JavaScript, then subresources), and the latest of equals.
+
 ## Not verified
 
 - Anything in Safari on the benchmark side (the fingerprint demo was checked there; see [`device-fingerprinting.md`](device-fingerprinting.md)).
@@ -128,6 +140,8 @@ Vendors also score things a benchmark with a few hundred runs cannot: request ve
 - The failing case of `gpu_vs_os`, `fonts_vs_os`, `tz_offset` and `media_devices`, which needs a Linux container or a spoofing tool to produce.
 - `voices_vs_os` on Windows, Linux, Android and iOS. Only macOS was measured; the "Microsoft …" voice names and the empty Linux list come from documentation.
 - `key_dwell` and `pointer_press` on a phone. Both are skipped for touch and soft keyboards.
+- `decoy_word`, `cookie_kept` and `other_visits` against any real agent. They were driven by Playwright Chrome and curl. Which agents read `innerText` or HTML, and so type the decoy, is unknown.
+- The decoy word in Safari, and with a screen reader running (only the accessibility tree was read, through Playwright).
 
 ## Sources
 

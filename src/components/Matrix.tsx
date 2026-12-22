@@ -337,7 +337,7 @@ export function Matrix({
                         onKeyDown={(e) => onHeaderKey(e, ci)}
                         className={
                           compact
-                            ? 'group/sig mx-auto grid h-6 w-full min-w-4 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal'
+                            ? 'group/sig mx-auto grid h-6 w-full min-w-[15px] cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal'
                             : `group/sig mx-auto flex w-7 cursor-pointer ${sheet ? 'min-h-40' : 'h-40'} flex-col items-center justify-end gap-1 overflow-hidden pb-2 focus-visible:text-signal focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${on ? 'text-signal' : 'text-ink-400 hover:text-ink-200'}`
                         }
                       >
@@ -433,9 +433,9 @@ export function Matrix({
                             }}
                             onFocus={() => setActive({ r: ri, c: ci })}
                             onKeyDown={(e) => onCellKey(e, ri, ci)}
-                            className={`mx-auto grid cursor-pointer touch-manipulation place-items-center select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${compact ? 'h-8 w-full min-w-4' : 'h-8 w-7'}`}
+                            className={`mx-auto grid cursor-pointer touch-manipulation place-items-center select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${compact ? 'h-8 w-full min-w-[15px]' : 'h-8 w-7'}`}
                           >
-                            <span className={`grid place-items-center font-bold ${compact ? 'h-3.5 w-3.5 rounded-[3px] text-[8px]' : 'h-6 w-6 rounded-md text-[11px]'} ${st.bg} ${st.text}`} aria-hidden>
+                            <span className={`grid place-items-center font-bold ${compact ? 'h-[13px] w-[13px] rounded-[3px] text-[8px]' : 'h-6 w-6 rounded-md text-[11px]'} ${st.bg} ${st.text}`} aria-hidden>
                               {r ? <StatusGlyph status={r.status} /> : ''}
                             </span>
                           </button>
