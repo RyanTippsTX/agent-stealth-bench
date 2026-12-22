@@ -116,7 +116,7 @@ export function Matrix({
 }) {
   const compact = view === 'compact'
   // the run cell's content width: titles wrap inside it
-  const inner = compact ? 'w-38 sm:w-52' : 'w-38 sm:w-62'
+  const inner = compact ? 'w-38 sm:w-48' : 'w-38 sm:w-62'
   const router = useRouter()
   // pinned runs first (most recently pinned on top), then the rest oldest first
   const at = (d: string | null) => (d ? new Date(d).getTime() : 0)
@@ -264,7 +264,7 @@ export function Matrix({
         >
           <thead className={`select-none [-webkit-touch-callout:none] ${sheet ? 'sticky top-0 z-30' : ''}`}>
             <tr>
-              <th data-matrix-run-col className={`w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 ${sheet ? 'sticky left-0 z-20' : ''} ${compact ? 'sm:w-60 sm:min-w-60' : 'sm:w-[280px] sm:min-w-[280px]'}`} rowSpan={2}>
+              <th data-matrix-run-col className={`w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 ${sheet ? 'sticky left-0 z-20' : ''} ${compact ? 'sm:w-56 sm:min-w-56' : 'sm:w-[280px] sm:min-w-[280px]'}`} rowSpan={2}>
                 <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Run</div>
               </th>
               <th
@@ -337,7 +337,7 @@ export function Matrix({
                         onKeyDown={(e) => onHeaderKey(e, ci)}
                         className={
                           compact
-                            ? 'group/sig mx-auto grid h-6 w-full min-w-5 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal'
+                            ? 'group/sig mx-auto grid h-6 w-full min-w-4 cursor-pointer place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal'
                             : `group/sig mx-auto flex w-7 cursor-pointer ${sheet ? 'min-h-40' : 'h-40'} flex-col items-center justify-end gap-1 overflow-hidden pb-2 focus-visible:text-signal focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${on ? 'text-signal' : 'text-ink-400 hover:text-ink-200'}`
                         }
                       >
@@ -433,9 +433,9 @@ export function Matrix({
                             }}
                             onFocus={() => setActive({ r: ri, c: ci })}
                             onKeyDown={(e) => onCellKey(e, ri, ci)}
-                            className={`mx-auto grid cursor-pointer touch-manipulation place-items-center select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${compact ? 'h-8 w-full min-w-5' : 'h-8 w-7'}`}
+                            className={`mx-auto grid cursor-pointer touch-manipulation place-items-center select-none [-webkit-touch-callout:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal ${compact ? 'h-8 w-full min-w-4' : 'h-8 w-7'}`}
                           >
-                            <span className={`grid place-items-center font-bold ${compact ? 'h-4 w-4 rounded-[4px] text-[9px]' : 'h-6 w-6 rounded-md text-[11px]'} ${st.bg} ${st.text}`} aria-hidden>
+                            <span className={`grid place-items-center font-bold ${compact ? 'h-3.5 w-3.5 rounded-[3px] text-[8px]' : 'h-6 w-6 rounded-md text-[11px]'} ${st.bg} ${st.text}`} aria-hidden>
                               {r ? <StatusGlyph status={r.status} /> : ''}
                             </span>
                           </button>
