@@ -58,6 +58,7 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
   let dirty = false
   let lastPointT = -1
   let lastKeydownT = -1e9
+  let tabAt = -1e9
   let lastScrollY = window.scrollY
   let lastPointerType: string | null = null
   const recentMoves: number[] = []
@@ -106,7 +107,10 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     countUntrusted(e)
     let dx: number | null = null, dy: number | null = null, w: number | null = null, h: number | null = null
     const target = e.target instanceof Element ? e.target.closest('button, input, a, label') ?? e.target : null
-    if (target) {
+    // Measured in Chrome and Firefox: a click made from the keyboard is trusted, has a click count of 0 and
+    // reports position (0,0). A scripted el.click() looks the same except that it is not trusted.
+    const keyboard = e.isTrusted && e.detail === 0
+    if (target && !keyboard) {
       const r = target.getBoundingClientRect()
       w = Math.round(r.width)
       h = Math.round(r.height)
@@ -122,6 +126,7 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
       dx, dy, w, h,
       movesBefore: recentMoves.filter((m) => t - m <= 1000).length,
       pointerType: lastPointerType,
+      ...(keyboard ? { keyboard: true } : {}),
     }
     if (d.clicks.length < MAX_CLICKS) d.clicks.push(rec)
     touch()
@@ -141,6 +146,7 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     }
     if (e.type === 'keydown') {
       lastKeydownT = t
+      if (e.key === 'Tab' && e.isTrusted) tabAt = t
       if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'End', 'Home', ' '].includes(e.key) && e.target === document.body) d.scroll.keyScrolls++
     }
     if (d.keys.length < MAX_KEYS)
@@ -163,6 +169,11 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
   const onScroll = () => {
     const y = window.scrollY
     d.scroll.events++
+    // Tab moves focus, and the browser scrolls the newly focused control into view: keyboard scrolling, counted once per Tab
+    if (now() - tabAt < 300) {
+      d.scroll.keyScrolls++
+      tabAt = -1e9
+    }
     if (Math.abs(y - lastScrollY) > 600) d.scroll.bigJumps++
     lastScrollY = y
     d.scroll.maxY = Math.max(d.scroll.maxY, y)

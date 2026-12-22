@@ -135,6 +135,11 @@ export interface ClickRecord {
   /** mousemove events in the 1s before the click */
   movesBefore: number
   pointerType: string | null
+  /**
+   * True when the click came from the keyboard: Enter or Space on a control, or Enter in a form field
+   * (browsers click the form's button for you). Such a click has no pointer position.
+   */
+  keyboard?: boolean
 }
 
 /** One press of a pointer button: pointerdown to the matching pointerup. */

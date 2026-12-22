@@ -1,3 +1,4 @@
+import type { ClickRecord } from '../probe-types'
 import type { SignalDef, SignalContext } from './types'
 import { parseUa } from './ua'
 
@@ -6,6 +7,12 @@ const noBehavior = (ctx: SignalContext) =>
   na(ctx.jsBeacon ? 'No behavior data was reported.' : 'No JavaScript ran, so behavior could not be observed.')
 
 const OLD_RUN = 'Not measured in this run (recorded before this check existed).'
+
+/**
+ * A click made from the keyboard (Enter or Space on a button, or Enter in a form field) and not with a pointer.
+ * Runs recorded before the recorder marked these are recognised by what such a click looks like: trusted, at (0,0).
+ */
+const fromKeyboard = (c: ClickRecord) => c.isTrusted && (c.keyboard ?? (c.x === 0 && c.y === 0))
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b)
@@ -48,8 +55,10 @@ export const behaviorSignals: SignalDef[] = [
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
-      const clicks = b.clicks.filter((c) => c.pointerType !== 'touch')
       if (!b.clicks.length) return na('No clicks recorded.')
+      const pointed = b.clicks.filter((c) => !fromKeyboard(c))
+      if (!pointed.length) return na('The page was operated from the keyboard, so there was no pointer to follow.')
+      const clicks = pointed.filter((c) => c.pointerType !== 'touch')
       if (!clicks.length) return { status: 'pass', summary: 'Touch input (no cursor expected).' }
       // Automation APIs that "move" the mouse usually emit a single mousemove at the target; a hand emits many.
       const teleports = clicks.filter((c) => c.movesBefore < 3)
@@ -93,17 +102,17 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Click lands off-center',
     category: 'behavior',
     weight: 2,
-    how: 'People click a few pixels off a button\'s exact center. Automation tools often hit the precise center, and code-triggered clicks report no position at all (0,0).',
+    how: 'People click a few pixels off a button\'s exact center. Automation tools often hit the precise center, and code-triggered clicks report no position at all (0,0). Pressing Enter or Space also clicks a button without a position, but the browser marks that click as real, so it is left out.',
     evade: 'Add a random offset inside the target when clicking.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
-      const measured = b.clicks.filter((c) => c.dx !== null && c.dy !== null)
-      if (!measured.length) return na('No clicks on measured targets.')
-      const zero = measured.filter((c) => c.x === 0 && c.y === 0)
+      const zero = b.clicks.filter((c) => !c.isTrusted && c.x === 0 && c.y === 0)
+      const measured = b.clicks.filter((c) => c.dx !== null && c.dy !== null && !fromKeyboard(c) && !zero.includes(c))
+      if (!measured.length && !zero.length) return na(b.clicks.some(fromKeyboard) ? 'Only keyboard clicks (Enter or Space), which have no position.' : 'No clicks on measured targets.')
       const centered = measured.filter((c) => Math.abs(c.dx!) <= 1 && Math.abs(c.dy!) <= 1)
       if (zero.length) return { status: 'fail', summary: `${zero.length} click(s) at (0,0) — programmatic click().` }
-      if (centered.length === measured.length) return { status: 'warn', summary: `All ${measured.length} click(s) within 1px of the element center.` }
+      if (measured.length && centered.length === measured.length) return { status: 'warn', summary: `All ${measured.length} click(s) within 1px of the element center.` }
       const avg = measured.reduce((a, c) => a + Math.hypot(c.dx!, c.dy!), 0) / measured.length
       return { status: 'pass', summary: `Average ${avg.toFixed(1)}px from center.` }
     },

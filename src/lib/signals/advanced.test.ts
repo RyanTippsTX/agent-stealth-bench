@@ -218,6 +218,24 @@ describe('input that no hand produces', () => {
     expect(status(withBehavior({ presses: [{ t: 10, pointerType: 'touch', pressure: 0, buttons: 1, holdMs: 80 }] }), 'pointer_press')).toBe('na')
     expect(status(base, 'pointer_press')).toBe('pass')
   })
+  it('does not mistake a click made from the keyboard for a scripted one', () => {
+    const mouse = { t: 5200, x: 410, y: 220, isTrusted: true, target: 'input#task-code-input', dx: -60, dy: 3, w: 400, h: 44, movesBefore: 22, pointerType: 'mouse' }
+    // measured in Chrome and Firefox: Enter in a field, or Enter or Space on a button, clicks the button at (0,0)
+    const enter = { t: 9000, x: 0, y: 0, isTrusted: true, target: 'button#submit-button', dx: null, dy: null, w: null, h: null, movesBefore: 0, pointerType: 'mouse', keyboard: true }
+    const clicks = (list: BehaviorData['clicks']): LiveObservation => ({ ...base, behavior: humanBehavior({ clicks: list }) })
+    expect(status(clicks([mouse, enter]), 'mouse_presence')).toBe('pass')
+    expect(status(clicks([mouse, enter]), 'click_precision')).toBe('pass')
+    expect(status(clicks([enter]), 'mouse_presence')).toBe('na')
+    expect(status(clicks([enter]), 'click_precision')).toBe('na')
+    // a run stored before the recorder marked keyboard clicks: recognised by its shape
+    const stored = { ...enter, dx: -880, dy: -603, w: 96, h: 44, keyboard: undefined }
+    expect(status(clicks([mouse, stored]), 'mouse_presence')).toBe('pass')
+    expect(status(clicks([mouse, stored]), 'click_precision')).toBe('pass')
+    // el.click() has the same shape but is not trusted, and still fails
+    const scripted = { ...stored, isTrusted: false }
+    expect(status(clicks([mouse, scripted]), 'click_precision')).toBe('fail')
+    expect(status(clicks([mouse, scripted]), 'mouse_presence')).toBe('warn')
+  })
   it('fails when an agent\'s own controls show up in the page', () => {
     const r = result(withBehavior({ agentUi: ['Claude in Chrome: #claude-agent-glow-border'] }), 'agent_ui')
     expect(r.status).toBe('fail')
