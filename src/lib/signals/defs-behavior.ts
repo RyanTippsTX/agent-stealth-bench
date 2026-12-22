@@ -1,8 +1,16 @@
 import type { SignalDef, SignalContext } from './types'
+import { parseUa } from './ua'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const noBehavior = (ctx: SignalContext) =>
   na(ctx.jsBeacon ? 'No behavior data was reported.' : 'No JavaScript ran, so behavior could not be observed.')
+
+const OLD_RUN = 'Not measured in this run (recorded before this check existed).'
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b)
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2
+}
 
 function stats(xs: number[]) {
   if (!xs.length) return { mean: 0, sd: 0, cv: 0 }
@@ -101,6 +109,28 @@ export const behaviorSignals: SignalDef[] = [
     },
   },
   {
+    id: 'pointer_press',
+    name: 'Mouse button press is physical',
+    category: 'behavior',
+    weight: 4,
+    how: 'A finger takes time to press and release a button, and browsers report a fixed pressure of 0.5 for a real mouse button while it is down. Clicks injected through the developer-tools connection often report a pressure of 0, and go down and up in the same instant.',
+    evade: 'Send a force of 0.5 with the injected press and wait 50–150 ms before the release (Playwright sends the pressure already; most tools release immediately).',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      if (!b) return noBehavior(ctx)
+      if (!b.presses) return na(OLD_RUN)
+      const mouse = b.presses.filter((p) => p.pointerType === 'mouse')
+      if (!mouse.length) return na(b.presses.length ? 'Only touch or pen input, which has no fixed pressure.' : 'No button presses recorded.')
+      const holds = mouse.map((p) => p.holdMs).filter((h): h is number => h !== null)
+      const evidence = { presses: mouse.length, pressure: mouse.map((p) => p.pressure), holdMs: holds }
+      const zero = mouse.filter((p) => p.buttons !== 0 && p.pressure === 0)
+      if (zero.length) return { status: 'fail', summary: `${zero.length} press(es) with the button down but a pressure of 0, which a real mouse never reports.`, evidence }
+      // warn only: 2 ms is far below any finger, but some trackpads' tap-to-click has not been measured here
+      if (holds.length && holds.every((h) => h <= 2)) return { status: 'warn', summary: `Pressed and released in the same instant (${holds.map((h) => `${h} ms`).join(', ')}).`, evidence }
+      return { status: 'pass', summary: holds.length ? `Pressure 0.5, held ${Math.round(median(holds))} ms (median).` : 'Pressure 0.5.', evidence }
+    },
+  },
+  {
     id: 'typing_rhythm',
     name: 'Typing rhythm',
     category: 'behavior',
@@ -125,6 +155,47 @@ export const behaviorSignals: SignalDef[] = [
       if (gaps.length >= 3 && s.cv < 0.25) return { status: 'warn', summary: `Very even typing: ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms.`, evidence }
       if (insertsNoKey.length) return { status: 'warn', summary: `${insertsNoKey.length} insertion(s) without a matching keydown.`, evidence }
       return { status: 'pass', summary: `${downs.length} keys, ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms between keys.`, evidence }
+    },
+  },
+  {
+    id: 'key_dwell',
+    name: 'Key hold time',
+    category: 'behavior',
+    weight: 3,
+    how: 'A person holds each key down for roughly 50–150 ms, and fast typists press the next key before letting go of the last. Automation presses and releases a key in about a millisecond, or releases one key and presses the next at exactly the same moment, even when it spaces the keys out to look human.',
+    evade: 'Hold each key for a randomised 50–150 ms and overlap neighbouring keys now and then. Few tools do: the common "delay" options only space the presses.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      if (!b) return noBehavior(ctx)
+      if (!b.keyHolds) return na(OLD_RUN)
+      const fp = ctx.fingerprint
+      // on-screen keyboards report key events after the fact, with no real timing
+      if (fp && (parseUa(fp.ua).mobile || (fp.maxTouchPoints > 0 && !fp.pointerFine))) return na('On-screen keyboards do not report real key timing.')
+      const holds = b.keyHolds
+      if (holds.length < 3) return na(holds.length ? `Too few keys to judge (${holds.length}).` : 'No keys were pressed and released in the page.')
+      // gap from one key's release to the next key's press; a press that comes before the release is an overlap
+      const gaps: number[] = []
+      let overlaps = 0
+      let lastUp: number | null = null
+      let down = 0
+      for (const k of b.keys) {
+        if (k.kind !== 'char') continue
+        if (k.type === 'down') {
+          if (down > 0) overlaps++
+          else if (lastUp !== null) gaps.push(k.t - lastUp)
+          down++
+        } else {
+          down = Math.max(0, down - 1)
+          lastUp = k.t
+        }
+      }
+      const hold = median(holds)
+      const evidence = { keys: holds.length, medianHoldMs: +hold.toFixed(1), holdsMs: holds.slice(0, 12), overlaps, releaseToNextPressMs: gaps.slice(0, 12) }
+      if (hold < 20) return { status: 'fail', summary: `Keys were held for ${hold.toFixed(1)} ms (median): no finger is that fast.`, evidence }
+      if (gaps.length >= 3 && !overlaps && gaps.every((g) => g >= 0 && g <= 3))
+        return { status: 'fail', summary: `Every key was pressed within ${Math.max(...gaps)} ms of the previous one being released: scripted, however long each was held.`, evidence }
+      if (holds.length >= 4 && stats(holds).cv < 0.05) return { status: 'warn', summary: `Every key held for almost exactly ${Math.round(hold)} ms.`, evidence }
+      return { status: 'pass', summary: `Keys held ${Math.round(hold)} ms (median)${overlaps ? `, ${overlaps} overlapping` : ''}.`, evidence }
     },
   },
   {
@@ -178,6 +249,22 @@ export const behaviorSignals: SignalDef[] = [
       if (hidden) return { status: 'warn', summary: 'Page was hidden (background tab) when it loaded.' }
       if (noFocus) return { status: 'warn', summary: 'Document never had focus.' }
       return { status: 'pass', summary: `visible at load, focus events: ${b?.focus.focus ?? 0}, blur: ${b?.focus.blur ?? 0}` }
+    },
+  },
+  {
+    id: 'agent_ui',
+    name: 'Agent controls in the page',
+    // an automation tell, though the behavior recorder is what watches for it (it appears while the agent works)
+    category: 'automation',
+    weight: 5,
+    how: 'Agents that work inside a person\'s own browser draw their own controls onto the pages they drive: a stop button, a glowing border, a cursor. Those sit in the page, where its scripts can see them. Claude in Chrome and Perplexity Comet both add recognisable ones.',
+    evade: 'Draw the agent\'s controls outside the page, or rename them every release. The names checked here are the ones shipping today, so this signal goes stale the moment a vendor changes them.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      if (!b) return noBehavior(ctx)
+      if (!b.agentUi) return na(OLD_RUN)
+      if (b.agentUi.length) return { status: 'fail', summary: `Found ${b.agentUi.slice(0, 3).join('; ')}.`, evidence: { found: b.agentUi } }
+      return { status: 'pass', summary: 'No known agent controls appeared in the page.' }
     },
   },
 ]

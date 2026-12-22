@@ -82,7 +82,9 @@ const BEHAVIOR_HINTS: Record<string, string> = {
   mouse_presence: 'Click something, like the Submit button in the playground. We check whether your pointer travelled there first.',
   mouse_path: 'Move your mouse around for a second. (Touch screens have no cursor, so this one stays empty on a phone.)',
   click_precision: 'Click the Submit button in the playground.',
+  pointer_press: 'Click anything with a mouse or trackpad.',
   typing_rhythm: 'Type the code into the playground.',
+  key_dwell: 'Type the code into the playground (a physical keyboard is needed).',
   scroll_behavior: 'Scroll the page.',
   task_timing: 'Submit the playground form.',
 }

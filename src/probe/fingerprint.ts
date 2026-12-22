@@ -1,5 +1,6 @@
 import type { FingerprintData } from '~/lib/probe-types'
 import { fnv } from './hash'
+import { gpuMathSignature } from './gpu'
 
 const NATIVE_RE = /\{\s*\[native code\]\s*\}\s*$/
 function isNative(fn: unknown): boolean {
@@ -11,7 +12,7 @@ function isNative(fn: unknown): boolean {
   }
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   return Promise.race([p, new Promise<T>((r) => setTimeout(() => r(fallback), ms))])
 }
 
@@ -43,23 +44,92 @@ function automationGlobals(): string[] {
   return Array.from(found)
 }
 
-function cdpStackTrap(): Promise<boolean> {
-  return new Promise((resolve) => {
-    let hit = false
+const settle = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/**
+ * Is a DevTools-protocol client listening to this page's console? Automation frameworks call
+ * Runtime.enable, and from then on the browser serialises everything passed to console.* so it can
+ * forward it. That serialising has side effects a page can count. With nothing attached, Chrome formats
+ * no stack trace and reads an Error's `name` once (when the error is made); with a client attached it
+ * formats the stack and reads `name` again.
+ *
+ * This replaces the well-known trap of a getter on an Error's `stack`: since Chrome 138 the console no
+ * longer runs own-property getters while previewing its arguments, so that trap went silent.
+ * Having DevTools open sets these off too, which is why the signal only warns.
+ */
+async function cdpTraps(): Promise<NonNullable<FingerprintData['cdp']>> {
+  const out = { prepareStackTrace: 0, nameReads: 0 }
+  const E = Error as unknown as { prepareStackTrace?: (err: Error, frames: unknown) => unknown }
+  const had = Object.prototype.hasOwnProperty.call(Error, 'prepareStackTrace')
+  const original = E.prepareStackTrace
+  try {
+    E.prepareStackTrace = function (err, frames) {
+      out.prepareStackTrace++
+      return typeof original === 'function' ? original.call(this, err, frames) : String(err)
+    }
+    console.debug(new Error('probe'))
+    await settle(60)
+  } catch {
+  } finally {
     try {
-      const e = new Error('probe')
-      Object.defineProperty(e, 'stack', {
-        configurable: true,
-        get() {
-          hit = true
-          return ''
-        },
-      })
-      // Only serialized (and thus the getter only runs) when CDP Runtime / DevTools is listening.
-      console.debug(e)
+      if (had) E.prepareStackTrace = original
+      else delete E.prepareStackTrace
     } catch {}
-    setTimeout(() => resolve(hit), 50)
-  })
+  }
+  try {
+    class Probe extends Error {
+      get name() {
+        out.nameReads++
+        return 'Error'
+      }
+    }
+    console.debug(new Probe('probe'))
+    await settle(60)
+  } catch {}
+  return out
+}
+
+/** Which JavaScript engine is running, from quirks a User-Agent override leaves alone. */
+function engineTells(): NonNullable<FingerprintData['engine']> {
+  const e = new Error('x')
+  return {
+    // "function eval() { [native code] }" is 33 characters in V8 and 37 (with line breaks) in SpiderMonkey and JavaScriptCore
+    evalLength: String(globalThis.eval).length,
+    // Firefox errors carry lineNumber, Safari's carry line, Chrome's neither
+    errorLineNumber: 'lineNumber' in e,
+    errorLine: 'line' in e,
+    stackTraceLimit: 'stackTraceLimit' in Error,
+  }
+}
+
+function codecSupport(): NonNullable<FingerprintData['codecs']> {
+  const v = document.createElement('video')
+  return {
+    h264: v.canPlayType('video/mp4; codecs="avc1.42E01E"'),
+    aac: v.canPlayType('audio/mp4; codecs="mp4a.40.2"'),
+  }
+}
+
+async function mediaDeviceKinds(): Promise<FingerprintData['mediaDevices']> {
+  try {
+    if (!navigator.mediaDevices?.enumerateDevices) return null
+    const list = await withTimeout<MediaDeviceInfo[] | null>(navigator.mediaDevices.enumerateDevices(), 800, null)
+    if (!list) return null
+    const out = { audioinput: 0, audiooutput: 0, videoinput: 0 }
+    for (const d of list) if (d.kind in out) out[d.kind]++
+    return out
+  } catch {
+    return null
+  }
+}
+
+function navEntry(): FingerprintData['nav'] {
+  try {
+    const n = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+    return n ? { nextHopProtocol: n.nextHopProtocol, transferSize: n.transferSize, type: n.type } : null
+  } catch {
+    return null
+  }
 }
 
 function nativeTamper(): string[] {
@@ -99,7 +169,7 @@ function webdriverDescriptor(): FingerprintData['webdriverDescriptor'] {
   }
 }
 
-function webglInfo(): { info: FingerprintData['webgl']; hash: string | null } {
+export function webglInfo(): { info: FingerprintData['webgl']; hash: string | null } {
   try {
     const canvas = document.createElement('canvas')
     const gl = (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null
@@ -127,7 +197,7 @@ function webglInfo(): { info: FingerprintData['webgl']; hash: string | null } {
   }
 }
 
-function canvasHash(): string | null {
+export function canvasHash(): string | null {
   try {
     const c = document.createElement('canvas')
     c.width = 280
@@ -155,7 +225,7 @@ function canvasHash(): string | null {
   }
 }
 
-async function audioHash(): Promise<string | null> {
+export async function audioHash(): Promise<string | null> {
   try {
     const AC = (window as any).OfflineAudioContext || (window as any).webkitOfflineAudioContext
     if (!AC) return null
@@ -183,14 +253,14 @@ async function audioHash(): Promise<string | null> {
   }
 }
 
-const FONT_CANDIDATES = [
+export const FONT_CANDIDATES = [
   'Arial', 'Helvetica Neue', 'Times New Roman', 'Courier New', 'Georgia', 'Verdana', 'Tahoma', 'Trebuchet MS',
   'Segoe UI', 'Calibri', 'Cambria', 'Consolas', 'Candara', 'Franklin Gothic Medium', 'Palatino Linotype',
   'Menlo', 'Monaco', 'SF Pro Text', 'Avenir', 'Futura', 'Gill Sans', 'Optima', 'Lucida Grande',
   'Roboto', 'Noto Sans', 'Ubuntu', 'DejaVu Sans', 'Liberation Sans', 'Cantarell', 'Droid Sans',
 ]
 
-function detectFonts(): string[] {
+export function detectFonts(candidates: readonly string[] = FONT_CANDIDATES): string[] {
   try {
     const c = document.createElement('canvas')
     const ctx = c.getContext('2d')
@@ -201,7 +271,7 @@ function detectFonts(): string[] {
       ctx.font = `72px ${b}`
       return ctx.measureText(sample).width
     })
-    return FONT_CANDIDATES.filter((f) =>
+    return candidates.filter((f) =>
       bases.some((b, i) => {
         ctx.font = `72px "${f}", ${b}`
         return ctx.measureText(sample).width !== baseW[i]
@@ -231,7 +301,7 @@ function workerProbe(): Promise<FingerprintData['worker']> {
   return withTimeout(
     new Promise<FingerprintData['worker']>((resolve) => {
       try {
-        const src = 'postMessage({ua:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency||null,languages:Array.from(navigator.languages||[]),platform:navigator.platform||""})'
+        const src = 'var tz="";try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone}catch(e){}postMessage({ua:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency||null,languages:Array.from(navigator.languages||[]),platform:navigator.platform||"",timezone:tz})'
         const url = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }))
         const w = new Worker(url)
         w.onmessage = (e) => {
@@ -253,7 +323,7 @@ export async function collectFingerprint(): Promise<FingerprintData> {
   const t0 = performance.now()
   const errors: string[] = []
   const nav = navigator as any
-  const safe = <T,>(fn: () => T, fallback: T): T => {
+  const safe = <T, F>(fn: () => T, fallback: F): T | F => {
     try {
       return fn()
     } catch (e) {
@@ -282,7 +352,7 @@ export async function collectFingerprint(): Promise<FingerprintData> {
     permissionsNotifications = st?.state ?? null
   } catch {}
 
-  const [trap, audio, worker] = await Promise.all([cdpStackTrap(), audioHash(), workerProbe()])
+  const [cdp, audio, worker, mediaDevices] = await Promise.all([cdpTraps(), audioHash(), workerProbe(), mediaDeviceKinds()])
   const gl = webglInfo()
   const mq = (q: string) => safe(() => window.matchMedia(q).matches, false)
   const chromeObj = (window as any).chrome
@@ -316,13 +386,20 @@ export async function collectFingerprint(): Promise<FingerprintData> {
     pointerCoarse: mq('(any-pointer: coarse)'),
     hover: mq('(any-hover: hover)'),
     automationGlobals: automationGlobals(),
-    cdpStackTrap: trap,
+    cdp,
     nativeTamper: nativeTamper(),
     iframe: iframeProbe(),
     worker,
+    engine: safe(engineTells, undefined),
+    codecs: safe(codecSupport, undefined),
+    mediaDevices,
+    nav: navEntry(),
+    https: location.protocol === 'https:',
+    collectedAt: Date.now(),
     canvasHash: canvasHash(),
     audioHash: audio,
     webglHash: gl.hash,
+    gpuMath: safe(() => gpuMathSignature()?.hash ?? null, null),
     fonts: detectFonts(),
     fontsProbed: FONT_CANDIDATES.length,
     cookieEnabled: navigator.cookieEnabled,

@@ -1,10 +1,21 @@
-import type { BehaviorData, ClickRecord } from '~/lib/probe-types'
+import type { BehaviorData, ClickRecord, PressRecord } from '~/lib/probe-types'
 
 const MAX_POINTS = 600
 const MAX_KEYS = 300
 const MAX_INPUTS = 200
 const MAX_CLICKS = 50
 const MAX_SCROLL_SAMPLES = 200
+const MAX_PRESSES = 50
+
+/**
+ * Elements that browser agents add to the pages they drive (a stop button, a glowing border, a cursor
+ * overlay). People's browsers never contain them. These ids are the ones the products ship today, as
+ * documented by CHEQ, Castle and Verisoul; a vendor can rename them at any time.
+ */
+const AGENT_UI: [product: string, selector: string][] = [
+  ['Claude in Chrome', '[id^="claude-agent-"]'],
+  ['Perplexity Comet', '[id^="pplx-agent-"], [class*="pplx-agent-overlay"]'],
+]
 
 function describe(el: EventTarget | null): string {
   if (!(el instanceof Element)) return 'window'
@@ -33,7 +44,16 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     firstInteractionAt: null,
     footerSeenAt: null,
     submitAt: null,
+    presses: [],
+    keyHolds: [],
+    agentUi: [],
   }
+  const presses = d.presses!
+  const keyHolds = d.keyHolds!
+  const agentUi = d.agentUi!
+  /** pointerId -> its open press and when it began; key code -> when it went down (the code itself is never stored) */
+  const openPresses = new Map<number, { rec: PressRecord; down: number }>()
+  const keysDown = new Map<string, number>()
   let dirty = false
   let lastPointT = -1
   let lastKeydownT = -1e9
@@ -67,6 +87,18 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     lastPointerType = e.pointerType || null
     d.pointerTypes[e.pointerType || 'unknown'] = (d.pointerTypes[e.pointerType || 'unknown'] ?? 0) + 1
     countUntrusted(e)
+    if (!e.isTrusted || presses.length >= MAX_PRESSES) return
+    // event.timeStamp is when the input happened, not when this handler ran, so holds are exact
+    const rec: PressRecord = { t: Math.round(e.timeStamp), pointerType: e.pointerType || 'unknown', pressure: e.pressure, buttons: e.buttons, holdMs: null }
+    presses.push(rec)
+    openPresses.set(e.pointerId, { rec, down: e.timeStamp })
+  }
+  const onPointerUp = (e: PointerEvent) => {
+    const open = openPresses.get(e.pointerId)
+    if (!open) return
+    openPresses.delete(e.pointerId)
+    open.rec.holdMs = +(e.timeStamp - open.down).toFixed(1)
+    dirty = true
   }
   const onClick = (e: MouseEvent) => {
     const t = now()
@@ -96,6 +128,16 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
   const onKey = (e: KeyboardEvent) => {
     const t = now()
     countUntrusted(e)
+    const isChar = !!e.key && e.key.length === 1
+    if (e.isTrusted && e.code) {
+      if (e.type === 'keydown') {
+        if (!e.repeat && isChar) keysDown.set(e.code, e.timeStamp)
+      } else {
+        const down = keysDown.get(e.code)
+        keysDown.delete(e.code)
+        if (down !== undefined && keyHolds.length < MAX_KEYS) keyHolds.push(+(e.timeStamp - down).toFixed(1))
+      }
+    }
     if (e.type === 'keydown') {
       lastKeydownT = t
       if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'End', 'Home', ' '].includes(e.key) && e.target === document.body) d.scroll.keyScrolls++
@@ -147,9 +189,37 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     dirty = true
   }
 
+  // Agent overlays come and go while the agent works, so watch the DOM instead of checking once.
+  const agentSelector = AGENT_UI.map(([, sel]) => sel).join(', ')
+  let agentScanAt = -1e9
+  const scanAgentUi = () => {
+    agentScanAt = performance.now()
+    try {
+      for (const el of document.querySelectorAll(agentSelector)) {
+        const product = AGENT_UI.find(([, sel]) => el.matches(sel))?.[0] ?? 'agent'
+        const label = `${product}: ${el.id ? `#${el.id}` : `<${el.tagName.toLowerCase()} class="${String(el.getAttribute('class') ?? '').slice(0, 40)}">`}`
+        if (!agentUi.includes(label) && agentUi.length < 20) {
+          agentUi.push(label)
+          dirty = true
+        }
+      }
+    } catch {}
+  }
+  let mo: MutationObserver | null = null
+  if ('MutationObserver' in window) {
+    // at most one scan per 250 ms, however busy the page is
+    mo = new MutationObserver(() => {
+      if (performance.now() - agentScanAt >= 250) scanAgentUi()
+    })
+    mo.observe(document.documentElement, { childList: true, subtree: true })
+  }
+  scanAgentUi()
+
   const opt = { capture: true, passive: true } as const
   window.addEventListener('mousemove', onMove, opt)
   window.addEventListener('pointerdown', onPointerDown, opt)
+  window.addEventListener('pointerup', onPointerUp, opt)
+  window.addEventListener('pointercancel', onPointerUp, opt)
   window.addEventListener('mousedown', countUntrusted, opt)
   window.addEventListener('mouseup', countUntrusted, opt)
   window.addEventListener('click', onClick, opt)
@@ -179,6 +249,7 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
 
   return {
     snapshot(final = false): BehaviorData {
+      scanAgentUi()
       d.elapsedMs = now()
       d.final = final
       d.scroll.docHeight = document.documentElement.scrollHeight
@@ -194,8 +265,11 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     },
     dispose() {
       io?.disconnect()
+      mo?.disconnect()
       window.removeEventListener('mousemove', onMove, opt)
       window.removeEventListener('pointerdown', onPointerDown, opt)
+      window.removeEventListener('pointerup', onPointerUp, opt)
+      window.removeEventListener('pointercancel', onPointerUp, opt)
       window.removeEventListener('mousedown', countUntrusted, opt)
       window.removeEventListener('mouseup', countUntrusted, opt)
       window.removeEventListener('click', onClick, opt)

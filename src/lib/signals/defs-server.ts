@@ -1,5 +1,6 @@
 import type { SignalDef } from './types'
 import { matchBotKeywords, parseUa, platformToOs } from './ua'
+import { readJa4, type BrowserFamily } from './ja4'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const pageHeaders = (ctx: Parameters<SignalDef['evaluate']>[0]) => ctx.page?.headers ?? null
@@ -38,6 +39,28 @@ export const serverSignals: SignalDef[] = [
       if (/headless/i.test(ua) || /headless/i.test(brands))
         return { status: 'fail', summary: '"Headless" appears in the User-Agent / client hints.', evidence: { ua, 'sec-ch-ua': brands } }
       return { status: 'pass', summary: 'No headless marker in request headers.' }
+    },
+  },
+  {
+    id: 'web_bot_auth',
+    name: 'Signed agent identity',
+    category: 'identity',
+    weight: 5,
+    how: 'Some agents now sign their own requests so a site can verify who runs them (the Web Bot Auth standard). Each request carries a signature and the address of the operator\'s public keys. ChatGPT agent does this. A person\'s browser never sends these headers, so their presence alone marks an agent.',
+    evade: 'Nothing to get around: signing is voluntary. An agent signs because it wants to be recognised and let in, and one that wants to pass for a person simply does not sign.',
+    evaluate(ctx) {
+      const h = pageHeaders(ctx)
+      if (!h) return na('No page request recorded.')
+      const agentHeader = h['signature-agent']
+      const input = h['signature-input']
+      if (!agentHeader && !input && !h['signature']) return { status: 'pass', summary: 'No agent signature. Browsers used by people never send one.' }
+      const param = (name: string) => input?.match(new RegExp(`;\\s*${name}=("?)([^";]+)\\1`))?.[2]
+      const agents = Array.from(agentHeader?.matchAll(/"(https?:\/\/[^"]+)"/g) ?? [], (m) => m[1])
+      const tag = param('tag')
+      const evidence = { 'signature-agent': agentHeader, agent: agents[0], tag, keyid: param('keyid'), created: param('created'), expires: param('expires'), verified: 'no: this benchmark reads the headers but does not fetch the key directory' }
+      if (!agents.length && tag !== 'web-bot-auth')
+        return { status: 'info', summary: 'The request is signed (HTTP Message Signatures), but not as a Web Bot Auth agent.', evidence }
+      return { status: 'fail', summary: `Declares itself a signed agent${agents[0] ? ` of ${agents[0]}` : ''} (signature not verified here).`, evidence }
     },
   },
   {
@@ -198,9 +221,38 @@ export const serverSignals: SignalDef[] = [
     evade: 'Use a real browser, or libraries that impersonate a browser\'s TLS stack (curl-impersonate, curl_cffi, tls-client, uTLS).',
     evaluate(ctx) {
       const tls = ctx.page?.tls ?? {}
-      const entries = Object.entries(tls).filter(([, v]) => v)
+      // the edge's header is also stored under its own name: show each distinct value once, short name first
+      const seen = new Set<string>()
+      const entries = Object.entries(tls)
+        .filter(([, v]) => v)
+        .sort(([a], [b]) => a.length - b.length)
+        .filter(([, v]) => !seen.has(v!) && !!seen.add(v!))
       if (!entries.length) return na('The hosting edge did not expose a TLS fingerprint for this request.')
       return { status: 'info', summary: entries.map(([k, v]) => `${k}: ${String(v).slice(0, 36)}`).join(' · '), evidence: Object.fromEntries(entries) }
+    },
+  },
+  {
+    id: 'tls_vs_ua',
+    name: 'TLS handshake matches the browser',
+    category: 'consistency',
+    weight: 4,
+    how: 'The encrypted connection is set up before any header is sent, and each browser does it in its own recognisable way. A client that calls itself Safari but connects the way Chrome does, or the way a Python script does, was caught before it asked for the page.',
+    evade: 'Use a real browser, or a library that copies a browser\'s handshake byte for byte (curl-impersonate, curl_cffi, uTLS). Those copy Chrome well enough to pass, which is why this is one signal among many.',
+    evaluate(ctx) {
+      const h = pageHeaders(ctx)
+      if (!h) return na('No page request recorded.')
+      const r = readJa4(ctx.page?.tls?.ja4)
+      if (!r) return na(ctx.page?.tls?.ja4 ? `Unrecognised fingerprint format: ${ctx.page.tls.ja4}` : 'The hosting edge did not report a TLS fingerprint for this request.')
+      const ua = parseUa(h['user-agent'])
+      const claimed: BrowserFamily | null = !ua.looksLikeBrowser ? null : ua.os === 'ios' ? 'safari' : ua.chromium ? 'chromium' : ua.family === 'firefox' ? 'firefox' : ua.family === 'safari' ? 'safari' : null
+      const evidence = { ja4: r.ja4.raw, handshake: r.label, ciphers: r.ja4.ciphers, alpn: r.ja4.alpn, tls: r.ja4.tlsVersion, claims: claimed ?? 'not a browser' }
+      if (!claimed) return { status: 'info', summary: `Connects like ${r.label}. The User-Agent does not claim to be a browser, so there is nothing to contradict.`, evidence }
+      const says = { chromium: 'a Chrome-family browser', firefox: 'Firefox', safari: 'Safari' }[claimed]
+      if (r.families.includes(claimed)) return { status: 'pass', summary: `Connects like ${r.label}, as ${says} should.`, evidence }
+      if (r.families.length || r.library) return { status: 'fail', summary: `The User-Agent says ${says}, but the connection was set up like ${r.label}.`, evidence }
+      if (!r.browserShaped)
+        return { status: 'fail', summary: `The User-Agent says ${says}, but the handshake lacks ${r.ja4.tlsVersion !== '13' ? 'TLS 1.3' : 'HTTP/2'}, which every current browser offers.`, evidence }
+      return { status: 'warn', summary: `The handshake is not one this benchmark knows for ${says} (${r.ja4.ciphers} ciphers).`, evidence }
     },
   },
 ]

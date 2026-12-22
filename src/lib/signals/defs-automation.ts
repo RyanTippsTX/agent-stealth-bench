@@ -56,12 +56,23 @@ export const automationSignals: SignalDef[] = [
     name: 'DevTools protocol attached',
     category: 'automation',
     weight: 3,
-    how: 'Automation tools drive Chrome through its developer-tools connection, which quietly changes how the browser handles certain page actions. A page can set one of these off and notice the difference.',
+    how: 'Automation tools drive Chrome through its developer-tools connection. While one is listening, the browser quietly does extra work on everything a page logs, and a page can count that work. It also happens when a person has DevTools open, so this only warns.',
     evade: 'Avoid Runtime.enable (Patchright, rebrowser-patches, nodriver do this) or use isolated worlds.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
       if (!fp) return noFp()
+      const ua = parseUa(fp.ua)
+      if (fp.cdp) {
+        if (!ua.chromium) return na('This check reads Chrome\'s console behavior; not applicable to this browser.')
+        // on its own Chrome formats no stack and reads `name` once; a listening client makes it do both again
+        if (fp.cdp.prepareStackTrace > 0 || fp.cdp.nameReads > 1)
+          return { status: 'warn', summary: 'The console is being serialised: a DevTools-protocol client (or open DevTools) is attached.', evidence: fp.cdp }
+        return { status: 'pass', summary: 'Nothing is listening to the console.', evidence: fp.cdp }
+      }
+      // runs recorded with the original trap (a getter on Error.stack)
       if (fp.cdpStackTrap) return { status: 'warn', summary: 'console serialization trap fired — CDP Runtime (or DevTools) is attached.' }
+      if (ua.chromium && (ua.majorVersion ?? 0) >= 138)
+        return na('This run used an older trap that Chrome 138 and later no longer set off, so it says nothing either way.')
       return { status: 'pass', summary: 'Console trap did not fire.' }
     },
   },
@@ -174,6 +185,9 @@ export const automationSignals: SignalDef[] = [
       if (w.outerWidth === 0 || w.outerHeight === 0) { issues.push('outer window is 0×0'); fail = true }
       if (w.innerWidth > s.width + 1 || w.innerHeight > s.height + 1) { issues.push('window larger than screen'); fail = true }
       if ((s.width === 800 && s.height === 600) || (s.width === 0 && s.height === 0)) issues.push(`screen ${s.width}×${s.height}`)
+      // Emulated screens are set to the page size, so the real window (page plus toolbars) ends up bigger than its "screen".
+      // The margin covers maximized Windows windows, which overhang by 8px a side.
+      if (w.outerWidth > s.width + 20 || w.outerHeight > s.height + 20) issues.push('window is bigger than the screen it claims to be on')
       if (w.outerWidth > 0 && w.outerHeight === w.innerHeight && !parseUa(fp.ua).mobile) issues.push('no browser chrome (outerHeight == innerHeight)')
       const summary = `screen ${s.width}×${s.height}, outer ${w.outerWidth}×${w.outerHeight}, inner ${w.innerWidth}×${w.innerHeight}, dpr ${fp.devicePixelRatio}`
       if (issues.length) return { status: fail ? 'fail' : 'warn', summary: `${issues.join('; ')} — ${summary}` }
@@ -196,6 +210,53 @@ export const automationSignals: SignalDef[] = [
     },
   },
   {
+    id: 'chrome_build',
+    name: 'Real Chrome, not bare Chromium',
+    category: 'automation',
+    weight: 3,
+    how: 'People run Google Chrome, Edge or another finished product. Automation tools usually download a bare Chromium or "Chrome for Testing" build instead. Those builds say so in their brand list, and plain Chromium cannot play the licensed video and audio formats (H.264, AAC) that every shipping browser can.',
+    evade: 'Drive the real installed browser (Playwright\'s channel: "chrome", Puppeteer\'s executablePath) instead of the bundled build.',
+    evaluate(ctx) {
+      const fp = ctx.fingerprint
+      if (!fp) return noFp()
+      const ua = parseUa(fp.ua)
+      if (!ua.chromium) return na('Not a Chrome-family User-Agent.')
+      const brands = fp.uaData?.brands?.map((b) => b.brand) ?? []
+      if (!brands.length && !fp.codecs) return na('Nothing to judge the build by in this run.')
+      const testing = brands.find((b) => /for testing/i.test(b))
+      // what is left after the engine name and the deliberately meaningless "Not A Brand" entry
+      const products = brands.filter((b) => !/^chromium$/i.test(b) && !/not[^a-z]*a[^a-z]*brand/i.test(b))
+      const bare = brands.length > 0 && !products.length
+      const noCodecs = fp.codecs ? !fp.codecs.h264 && !fp.codecs.aac : false
+      const evidence = { brands, h264: fp.codecs?.h264 || (fp.codecs ? 'no' : 'not measured'), aac: fp.codecs?.aac || (fp.codecs ? 'no' : 'not measured') }
+      if (testing) return { status: 'fail', summary: `The brand list says "${testing}": the build automation tools download.`, evidence }
+      if (bare && noCodecs) return { status: 'fail', summary: 'Plain Chromium: no product brand, and it cannot play H.264 or AAC.', evidence }
+      if (bare) return { status: 'warn', summary: 'The brand list names only Chromium, not a browser product.', evidence }
+      if (noCodecs) return { status: 'warn', summary: 'Cannot play H.264 or AAC, which every shipping Chrome can.', evidence }
+      return { status: 'pass', summary: `${products[0] ?? 'A branded build'}${fp.codecs ? ', with H.264 and AAC' : ''}.`, evidence }
+    },
+  },
+  {
+    id: 'media_devices',
+    name: 'Microphone, speakers, camera',
+    category: 'automation',
+    weight: 2,
+    how: 'A page can count the audio and video devices on a machine without asking permission to use them. Laptops, phones and desktops have at least a speaker or a microphone. Cloud servers and containers have none.',
+    evade: 'Give the browser fake devices (Chrome\'s --use-fake-device-for-media-stream, a PulseAudio null sink, v4l2loopback).',
+    evaluate(ctx) {
+      const fp = ctx.fingerprint
+      if (!fp) return noFp()
+      if (fp.mediaDevices === undefined) return na('Not measured in this run (recorded before this check existed).')
+      if (!fp.mediaDevices) return na('The browser did not answer (blocked, or the page was not loaded securely).')
+      const d = fp.mediaDevices
+      const evidence = { ...d }
+      if (d.audioinput + d.audiooutput + d.videoinput === 0)
+        return { status: 'warn', summary: 'No microphone, speaker or camera of any kind: typical of a server.', evidence }
+      const have = [d.audioinput && 'microphone', d.audiooutput && 'speakers', d.videoinput && 'camera'].filter(Boolean)
+      return { status: 'pass', summary: `Has ${have.join(', ')}.`, evidence }
+    },
+  },
+  {
     id: 'scope_consistency',
     name: 'Iframe & worker agree',
     category: 'automation',
@@ -214,6 +275,7 @@ export const automationSignals: SignalDef[] = [
         if (fp.worker.ua !== fp.ua) issues.push('worker UA differs')
         if (fp.worker.hardwareConcurrency !== fp.hardwareConcurrency) issues.push('worker CPU count differs')
         if ((fp.worker.languages ?? []).join() !== (fp.languages ?? []).join()) issues.push('worker languages differ')
+        if (fp.worker.timezone && fp.timezone && fp.worker.timezone !== fp.timezone) issues.push(`worker timezone is ${fp.worker.timezone}`)
       }
       if (!fp.iframe && !fp.worker) return na('Iframe/worker probes did not run.')
       if (issues.length) return { status: 'fail', summary: issues.join('; '), evidence: { iframe: fp.iframe, worker: fp.worker } }
@@ -263,6 +325,21 @@ export const fingerprintSignals: SignalDef[] = [
       if (!fp) return noFp()
       if (!fp.webglHash) return { status: 'warn', summary: 'WebGL fingerprint unavailable.' }
       return { status: 'info', summary: `hash ${fp.webglHash}` }
+    },
+  },
+  {
+    id: 'fp_gpu_math',
+    name: 'GPU arithmetic signature',
+    category: 'fingerprint',
+    weight: 0,
+    how: 'Instead of asking the browser which graphics chip it has, this makes the chip do arithmetic and reads back the exact bits. Each GPU family rounds sin, pow and similar functions a little differently, so the answers identify the real hardware even when its name is hidden or faked. The same GPU gives the same answers in different browsers.',
+    evade: 'Hard to fake without the hardware: the browser would have to intercept the readback and substitute another GPU\'s answers. Privacy browsers add noise to what pages read back instead.',
+    evaluate(ctx) {
+      const fp = ctx.fingerprint
+      if (!fp) return noFp()
+      if (fp.gpuMath === undefined) return na('Not measured in this run (recorded before this check existed).')
+      if (!fp.gpuMath) return { status: 'warn', summary: 'GPU arithmetic unavailable (no WebGL2).' }
+      return { status: 'info', summary: `hash ${fp.gpuMath}` }
     },
   },
   {
