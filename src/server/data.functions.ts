@@ -4,10 +4,10 @@ import { randomBytes } from 'node:crypto'
 import { getSql } from './sql.server'
 import { getRequestOrigin } from './request.server'
 import { ensureUserId, getUserId } from './user.server'
-import { recordEvent } from './ingest.server'
 import { NOTES_MAX, TITLE_MAX, type Run, type RunEvent } from '~/lib/types'
 import { analyzeRun, type RunAnalysis } from '~/lib/signals'
 import { PROMPT_TEMPLATE, buildPrompt, defaultRunTitle, runUrl } from '~/lib/prompt'
+import { newTaskPhrase } from '~/lib/task-phrase'
 
 // Every run query filters by user_id: that filter is the access check.
 
@@ -67,8 +67,8 @@ export const createRun = createServerFn({ method: 'POST' })
       const [u] = await tx`update public.users set runs_created = runs_created + 1 where id = ${userId} returning runs_created`
       const n = u.runs_created as number
       const [r] = await tx`
-        insert into public.runs (user_id, number, title, token, prompt, prompt_template)
-        values (${userId}, ${n}, ${data.title ?? defaultRunTitle(n)}, ${token}, ${prompt}, ${PROMPT_TEMPLATE})
+        insert into public.runs (user_id, number, title, token, prompt, prompt_template, task_code)
+        values (${userId}, ${n}, ${data.title ?? defaultRunTitle(n)}, ${token}, ${prompt}, ${PROMPT_TEMPLATE}, ${newTaskPhrase()})
         returning id`
       return r
     })
@@ -151,22 +151,4 @@ export const getRunDetail = createServerFn({ method: 'GET' })
     if (!run) throw redirect({ to: '/dashboard' })
     const evs = (await getSql()`select * from public.run_events where run_id = ${run.id} order by id limit 3000`) as unknown as RunEvent[]
     return { run, events: evs, analysis: analyzeRun(run, evs), origin: getRequestOrigin() }
-  })
-
-/**
- * The human pastes the confirmation code the agent reported. Stored as a `human_report` run event
- * through record_run_event, the same path the run page writes through.
- */
-export const reportConfirmationCode = createServerFn({ method: 'POST' })
-  .validator((d: { runId: string; reported: string }) => {
-    if (!isUuid(d?.runId)) throw new Error('Bad run id')
-    return { runId: d.runId, reported: String(d?.reported ?? '').trim().slice(0, 80) }
-  })
-  .handler(async ({ data }) => {
-    const userId = await getUserId()
-    const run = userId ? await getOwnedRun(userId, data.runId) : null
-    if (!run) throw new Error('Run not found')
-    const match = data.reported.toUpperCase() === run.confirmation_code.toUpperCase()
-    if (!(await recordEvent(run.token, 'human_report', { reported: data.reported, match }))) throw new Error('Could not save')
-    return { match }
   })

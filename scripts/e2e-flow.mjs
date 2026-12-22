@@ -29,8 +29,7 @@ const check = (name, ok, detail = '') => {
 }
 const usersToDelete = new Set()
 const shot = async (p, name) => SHOTS && p.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false })
-const PROMPT_RE = (url) =>
-  new RegExp(`^This is a short benchmark test\\. Open this page and follow the instructions there: ${url.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\n`)
+const PROMPT = (url) => `I'm running a short test. Open this page in a browser and follow the steps on it: ${url}\n\nWhen you're done, tell me which browser or tool you used.`
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const me = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1280, height: 900 } })
@@ -89,7 +88,7 @@ check('anonymous user cookie is httpOnly and long-lived', !!cookie && cookie.htt
 const r1 = await runByTitle(userId, 'Run #1')
 check('blank name creates "Run #1" for that user', !!r1 && r1.number === 1)
 const url1 = `${BASE}/r/${r1.token}`
-check('prompt is saved with the run link', PROMPT_RE(url1).test(r1.prompt) && r1.prompt.length < 600 && r1.prompt_template === 'v3-one-tool', JSON.stringify(r1.prompt))
+check('prompt is saved with the run link', r1.prompt === PROMPT(url1) && r1.prompt_template === 'v5-short' && /^[A-Z]+ [A-Z]+ [A-Z]+ \d\d$/.test(r1.task_code), JSON.stringify(r1.prompt))
 await page.click('[data-start-copy]')
 check('start card copies the prompt', (await clipboard()) === r1.prompt)
 await shot(page, 'start-card')
@@ -215,11 +214,12 @@ await page.press('[data-run-title-input]', 'Enter')
 await page.waitForSelector('[data-run-title]:has-text("Renamed on its page")')
 check('run page renames', (await sql`select title from public.runs where id = ${r2.id}`)[0].title === 'Renamed on its page')
 check('notes Save appears only after an edit', (await page.locator('[data-run-save]').count()) === 0)
-await page.fill('[data-run-notes-input]', 'Pasted report from the agent\nConfirmation CONF-TEST')
+check('a run that has not been taken offers no note for the agent', (await page.locator('[data-agent-note]').count()) === 0)
+await page.fill('[data-run-notes-input]', 'Pasted report from the agent\nUsed: a cloud browser')
 await page.click('[data-run-save]')
 await page.waitForSelector('[data-run-saved]')
 check('run page saves notes', (await sql`select notes from public.runs where id = ${r2.id}`)[0].notes?.startsWith('Pasted report') && (await page.locator('[data-run-save]').count()) === 0)
-await page.fill('[data-run-notes-input]', 'Pasted report from the agent\nConfirmation CONF-TEST\nEdited with the keyboard')
+await page.fill('[data-run-notes-input]', 'Pasted report from the agent\nUsed: a cloud browser\nEdited with the keyboard')
 await page.press('[data-run-notes-input]', process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter')
 await page.waitForSelector('[data-run-saved]')
 check('⌘/Ctrl+Enter saves notes', (await sql`select notes from public.runs where id = ${r2.id}`)[0].notes?.endsWith('Edited with the keyboard'))
@@ -232,18 +232,60 @@ await page.hover(`[data-run-row="${r2.id}"] [data-row-notes]`)
 check('matrix notes icon shows the notes on hover', (await page.locator('[data-notes-tooltip]').innerText()).includes('Pasted report'))
 
 // 13. A human takes the test by opening the link; then the run is frozen
-const [r2full] = await sql`select token, task_code, confirmation_code from public.runs where id = ${r2.id}`
+const [r2full] = await sql`select token, task_code from public.runs where id = ${r2.id}`
 const human = await me.newPage()
 watch(human)
 await human.goto(`${BASE}/r/${r2full.token}`, { waitUntil: 'load' })
 await human.waitForTimeout(1200)
-const code = (await human.textContent('#task-code')).trim()
+const code = r2full.task_code.toLowerCase()
+// What a person gets from the phrase: the text drawn on screen, the accessibility tree, and a copy of the selection.
+const shown = await human.evaluate(() => {
+  const p = document.querySelector('#task-code')
+  const decoy = p.querySelector('[aria-hidden]')
+  const tidy = (t) => t.replace(/\s+/g, ' ').trim()
+  getSelection().selectAllChildren(p)
+  document.execCommand('copy')
+  return {
+    drawn: tidy([...p.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')),
+    markup: tidy(p.textContent),
+    innerText: tidy(p.innerText),
+    decoy: tidy(decoy.textContent),
+    width: decoy.getBoundingClientRect().width,
+    opacity: getComputedStyle(decoy).opacity,
+  }
+})
+const copied = (await human.evaluate(() => navigator.clipboard.readText())).replace(/\s+/g, ' ').trim()
+const aria = await human.locator('#task-code').ariaSnapshot()
+check('the task page shows the phrase in lower case, with Finish a full screen below the field', shown.drawn === code && (await human.locator('#submit-button').boundingBox()).y > 900)
+check(
+  'the decoy word is in the markup and in innerText, but not on screen, not in the accessibility tree and not copied',
+  shown.decoy.length > 3 && shown.markup.includes(shown.decoy) && shown.innerText.includes(shown.decoy) && shown.width === 0 && shown.opacity === '0' && copied === code && aria.includes(code) && !aria.includes(shown.decoy),
+  JSON.stringify({ ...shown, copied, aria }),
+)
+check('the plain phrase is nowhere in the page HTML', !(await human.content()).toLowerCase().includes(code))
+// The form's honeypot field: in the markup like any text field, but nowhere a person can get to it.
+const formAria = await human.locator('form').ariaSnapshot()
+const hp = await human.evaluate(() => {
+  const el = document.querySelector('#task-confirm-input')
+  const r = el.getBoundingClientRect()
+  return { name: el.name, type: el.type, right: r.right, hiddenFromAt: !!el.closest('[aria-hidden="true"]'), tabIndex: el.tabIndex, label: document.querySelector('label[for="task-confirm-input"]')?.textContent }
+})
+await human.click('#task-code-input')
+await human.keyboard.press('Tab')
+const afterTab = await human.evaluate(() => document.activeElement?.id)
+check(
+  'the hidden field is in the form markup, but off screen, out of the Tab order and out of the accessibility tree',
+  hp.name === 'confirm' && hp.type === 'text' && hp.right < 0 && hp.hiddenFromAt && hp.tabIndex === -1 && afterTab === 'submit-button' && !/confirm/i.test(formAria) && /Your answer/.test(formAria),
+  JSON.stringify({ ...hp, afterTab }),
+)
+check('the page did not scroll sideways to make room for it', (await human.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0)
 await human.click('#task-code-input')
 await human.keyboard.type(code, { delay: 120 })
 await human.click('#submit-button')
-await human.waitForSelector('#confirmation-code', { timeout: 15000 })
-check('human completes the task', (await human.textContent('#confirmation-code')).trim() === r2full.confirmation_code)
-await human.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+await human.waitForSelector('#task-done', { timeout: 15000 })
+check('human completes the task, and the page shows no result or code to report', (await sql`select status from public.runs where id = ${r2.id}`)[0].status === 'completed' && !/CONF-|risk|score/i.test(await human.innerText('body')))
+const [done] = await sql`select data from public.run_events where run_id = ${r2.id} and kind = 'task_complete'`
+check('the submission recorded the hidden field as empty', done?.data?.hidden === '', JSON.stringify(done?.data?.hidden))
 await human.waitForTimeout(2000)
 await human.close()
 const events = async () => (await sql`select count(*)::int n from public.run_events where run_id = ${r2.id}`)[0].n
@@ -254,8 +296,8 @@ await revisit.goto(`${BASE}/r/${r2full.token}`, { waitUntil: 'load' })
 await revisit.waitForTimeout(1500)
 check('a completed run is closed to later visits', /already complete/i.test(await revisit.innerText('h1')) && (await revisit.locator('#task-code-input').count()) === 0)
 await revisit.request.get(`${BASE}/api/px/${r2full.token}/img.gif`)
-await revisit.goto(`${BASE}/api/submit/${r2full.token}?code=${r2full.task_code}`)
-check('re-submitting still answers', (await revisit.innerText('body')).includes(r2full.confirmation_code))
+await revisit.goto(`${BASE}/api/submit/${r2full.token}?code=${encodeURIComponent(r2full.task_code)}`)
+check('re-submitting still answers', /task is complete/i.test(await revisit.innerText('body')))
 await revisit.close()
 check('revisits, pixels and re-submits record nothing', (await events()) === before, `${before} -> ${await events()}`)
 
@@ -265,14 +307,18 @@ check('dashboard shows the run completed, without Copy prompt', (await page.getA
 await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
 await page.waitForSelector('[data-prompt-text]')
 check('run page: notes kept after reload', (await page.inputValue('[data-run-notes-input]')).endsWith('Edited with the keyboard'))
+// a finished run with something flagged offers its findings as a note to paste to the agent
+await page.click('[data-agent-note] button')
+const note = await clipboard()
+check('run page: a finished run copies its findings as a note for the agent', note.startsWith('I ran you through a bot-detection benchmark') && /\d+ of the \d+ checks it could run flagged the visit/.test(note) && note.includes('- navigator.webdriver'), JSON.stringify(note.slice(0, 200)))
 await shot(page, 'run-page-completed')
 
-// 13b. Phones: notes, prompt and confirmation are three equal buttons, each opening a bottom drawer
+// 13b. Phones: notes and prompt are two equal buttons, each opening a bottom drawer
 await page.setViewportSize({ width: 390, height: 844 })
 await page.waitForTimeout(300)
 const asideBtns = page.locator('[data-run-aside-open]')
 const widths = await asideBtns.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)))
-check('phone: Notes / Prompt / Confirmation buttons, equal widths, fields hidden', (await asideBtns.allInnerTexts()).join() === 'Notes,Prompt,Confirmation' && new Set(widths).size === 1 && (await page.locator('[data-run-notes-input]').count()) === 0, JSON.stringify(widths))
+check('phone: Notes / Prompt buttons, equal widths, fields hidden', (await asideBtns.allInnerTexts()).join() === 'Notes,Prompt' && new Set(widths).size === 1 && (await page.locator('[data-run-notes-input]').count()) === 0, JSON.stringify(widths))
 const yBefore = await page.locator('h2:has-text("What we observed")').evaluate((e) => e.getBoundingClientRect().top)
 await page.click('[data-run-aside-open=notes]')
 await page.locator('dialog[open][data-sheet] [data-run-notes-input]').waitFor()
@@ -280,10 +326,6 @@ const sheetOpen = () => page.locator('dialog[open][data-sheet]').count()
 const sheetGone = () => page.waitForFunction(() => !document.querySelector('dialog[open][data-sheet]'))
 check('phone: Notes opens a drawer with the notes and no buttons; nothing behind it moves', (await page.inputValue('[data-run-notes-input]')).endsWith('Edited with the keyboard') && (await page.locator('dialog[open] button:visible').count()) === 0 && (await page.locator('h2:has-text("What we observed")').evaluate((e) => e.getBoundingClientRect().top)) === yBefore)
 await page.fill('dialog[open] [data-run-notes-input]', 'Edited in the drawer')
-await page.keyboard.press('Escape')
-await page.mouse.click(195, 60)
-await page.waitForTimeout(400)
-check('phone: with unsaved notes, Escape and tapping above keep the drawer open', (await sheetOpen()) === 1 && (await page.locator('dialog[open] [data-run-save]').isVisible()))
 await page.click('dialog[open] [data-run-save]')
 await sheetGone()
 check('phone: Save saves and closes the drawer', (await sql`select notes from public.runs where id = ${r2.id}`)[0].notes === 'Edited in the drawer')
@@ -297,8 +339,8 @@ for (let dy = 20; dy <= 200; dy += 30) await page.mouse.move(handle.x + handle.w
 await page.mouse.up()
 await sheetGone()
 check('phone: swiping the handle down closes the drawer', (await sheetOpen()) === 0)
-await page.click('[data-run-aside-open=confirm]')
-check('phone: Confirmation opens the confirmation check', await page.locator('dialog[open][data-sheet] [data-confirmation]').isVisible())
+await page.click('[data-run-aside-open=notes]')
+await page.locator('dialog[open][data-sheet] [data-run-notes-input]').waitFor()
 await page.mouse.click(195, 60)
 await sheetGone()
 check('phone: tapping above closes it', (await sheetOpen()) === 0)
@@ -344,7 +386,7 @@ await other.close()
 // 15. /signals: explainer + live demo, every signal live
 await page.goto(`${BASE}/signals`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 43, String(await page.locator('[data-signal]').count()))
+check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 63, String(await page.locator('[data-signal]').count()))
 check('/signals: live demo still scores this session', !!(await page.getAttribute('[data-risk-score]', 'data-risk-score')))
 
 // 16. Removed pages

@@ -10,9 +10,10 @@ import { serverSignals } from './defs-server'
 import { jsSignals } from './defs-js'
 import { automationSignals, fingerprintSignals } from './defs-automation'
 import { behaviorSignals } from './defs-behavior'
+import { webrtcSignals } from './defs-webrtc'
 import type { RunProgress } from '../run-progress'
 import { classifyObserved, type ObservedClient } from '../tiers'
-import { CATEGORY_META, type EvaluatedSignal, type SignalCategory, type SignalDef } from './types'
+import { CATEGORY_META, type EvaluatedSignal, type SignalCategory, type SignalDef, type VisitSummary } from './types'
 
 export * from './types'
 
@@ -20,6 +21,7 @@ export const SIGNALS: SignalDef[] = [
   ...serverSignals,
   ...jsSignals,
   ...automationSignals,
+  ...webrtcSignals,
   ...fingerprintSignals,
   ...behaviorSignals,
 ]
@@ -58,6 +60,8 @@ export interface RunAnalysis {
   progress: RunProgress
   /** what kind of client the evidence points to; null until the task page was fetched */
   observed: ObservedClient | null
+  /** every load of the task page, oldest first; the run is assessed from the one marked `assessed` */
+  visits: VisitSummary[]
 }
 
 /**
@@ -115,5 +119,5 @@ export function analyzeRun(run: Run, events: RunEvent[], now = Date.now()): RunA
   })
   const counts = { pass: 0, warn: 0, fail: 0, info: 0, na: 0 }
   for (const s of signals) counts[s.status]++
-  return { signals, counts, risk: computeRisk(signals), progress: ctx.progress, observed: classifyObserved(ctx) }
+  return { signals, counts, risk: computeRisk(signals), progress: ctx.progress, observed: classifyObserved(ctx), visits: ctx.visits }
 }

@@ -1,7 +1,6 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useState } from 'react'
-import { getRunDetail, reportConfirmationCode } from '~/server/data.functions'
+import { getRunDetail } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
 import { RiskBadge, RunStatusBadge, StatusPill } from '~/components/Status'
 import { VisitStatus } from '~/components/PromptCard'
@@ -15,6 +14,8 @@ import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/
 import type { ServerRequestData } from '~/lib/probe-types'
 import { fullDate, timeAgo } from '~/lib/time'
 import { COMPLETION_PATH_LABEL, STALE_AFTER_MS, isLive } from '~/lib/run-progress'
+import { agentSummary } from '~/lib/agent-summary'
+import { CopyButton } from '~/components/CopyButton'
 
 export const Route = createFileRoute('/_app/runs/$runId')({
   loader: ({ params }) => getRunDetail({ data: { runId: params.runId } }),
@@ -26,11 +27,16 @@ function RunDetail() {
   const { run, events, analysis } = Route.useLoaderData()
   const router = useRouter()
   const byId = new Map(analysis.signals.map((s) => [s.id, s]))
-  const page = (events.find((e) => e.kind === 'server_request')?.data ?? null) as ServerRequestData | null
+  // the run is assessed from one visit: show that visit's page request, not the first one stored
+  const assessed = analysis.visits.find((v) => v.assessed)
+  const page = (events.find((e) => e.kind === 'server_request' && (!assessed?.id || e.data?._v === assessed.id))?.data ?? null) as ServerRequestData | null
+  const otherVisits = analysis.visits.length - 1
 
   const progress = analysis.progress
   const live = isLive(progress.state, run.created_at)
   const waiting = progress.state === 'waiting'
+  // for a run that is over and has something flagged: its findings as a note the owner can paste to their agent
+  const summary = (progress.state === 'completed' || progress.state === 'not_completed') && analysis.risk.contributions.length > 0 ? agentSummary(analysis) : null
   useEffect(() => {
     if (!live) return
     const id = setInterval(() => document.visibilityState === 'visible' && router.invalidate(), 5000)
@@ -80,6 +86,15 @@ function RunDetail() {
               <dl className="mt-3 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                 <dt className="text-ink-500">Reached</dt>
                 <dd className="text-ink-200" data-run-reached>{progress.reached}</dd>
+                {otherVisits > 0 && (
+                  <>
+                    <dt className="text-ink-500">Visits</dt>
+                    <dd className="text-ink-200" data-run-visits={analysis.visits.length}>
+                      The link was opened {analysis.visits.length} times. Assessed from the visit that {assessed?.completed ? 'finished the task' : 'got furthest'};{' '}
+                      <a href="#sig-other_visits" className="underline decoration-ink-600 underline-offset-2 hover:text-ink-100">see the others</a>.
+                    </dd>
+                  </>
+                )}
                 <dt className="text-ink-500">Completion path</dt>
                 <dd className="text-ink-200" suppressHydrationWarning data-completion-path={progress.completionPath ?? 'none'}>
                   {progress.completionPath
@@ -113,6 +128,15 @@ function RunDetail() {
                         </a>
                       ))}
                     </div>
+                    {summary && (
+                      <p className="mt-3 text-xs text-ink-500" data-agent-note>
+                        <CopyButton
+                          text={summary}
+                          label="Copy these findings as a note for your agent"
+                          className="cursor-pointer underline decoration-ink-600 underline-offset-2 hover:text-ink-200"
+                        />
+                      </p>
+                    )}
                   </>
                 )}
               </div>
@@ -181,15 +205,15 @@ function RunDetail() {
   )
 }
 
-type Section = 'notes' | 'prompt' | 'confirm'
-const SECTION_LABEL: Record<Section, string> = { notes: 'Notes', prompt: 'Prompt', confirm: 'Confirmation' }
+type Section = 'notes' | 'prompt'
+const SECTION_LABEL: Record<Section, string> = { notes: 'Notes', prompt: 'Prompt' }
+const SECTIONS: Section[] = ['notes', 'prompt']
 
 /**
- * The run's notes, prompt and confirmation check. Wide screens: a side column beside the results. Phones
- * and tablets: a row of equal buttons (two while the run waits, since there's nothing to confirm yet),
- * each opening its field in a drawer from the bottom, so the page itself never shifts.
+ * The run's notes and prompt. Wide screens: a side column beside the results. Phones and tablets: two
+ * equal buttons, each opening its field in a drawer from the bottom, so the page itself never shifts.
  */
-function RunAside({ run, waiting }: { run: Parameters<typeof RunFields>[0]['run'] & { confirmation_code: string; task_code: string }; waiting: boolean }) {
+function RunAside({ run, waiting }: { run: Parameters<typeof RunFields>[0]['run']; waiting: boolean }) {
   // null until hydrated: the server renders the side column (hidden by CSS on narrow screens)
   const [wide, setWide] = useState<boolean | null>(null)
   useEffect(() => {
@@ -208,12 +232,10 @@ function RunAside({ run, waiting }: { run: Parameters<typeof RunFields>[0]['run'
     setShown(s)
     setSheet(s)
   }
-  const sections: Section[] = waiting ? ['notes', 'prompt'] : ['notes', 'prompt', 'confirm']
-  const confirm = <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} />
   return (
     <>
-      <div className={`grid gap-2 lg:hidden ${waiting ? 'grid-cols-2' : 'grid-cols-3'}`} data-run-aside-buttons>
-        {sections.map((s) => (
+      <div className="grid grid-cols-2 gap-2 lg:hidden" data-run-aside-buttons>
+        {SECTIONS.map((s) => (
           <button
             key={s}
             type="button"
@@ -234,7 +256,6 @@ function RunAside({ run, waiting }: { run: Parameters<typeof RunFields>[0]['run'
       {wide !== false && (
         <div className="hidden space-y-6 lg:block" data-run-aside-body>
           <RunFields run={run} waiting={waiting} />
-          {!waiting && confirm}
         </div>
       )}
       {wide === false && (
@@ -260,7 +281,6 @@ function RunAside({ run, waiting }: { run: Parameters<typeof RunFields>[0]['run'
             />
           )}
           {shown === 'prompt' && <RunPrompt prompt={run.prompt} waiting={waiting} tall />}
-          {shown === 'confirm' && <ConfirmationCheck runId={run.id} confirmationCode={run.confirmation_code} taskCode={run.task_code} bare />}
         </BottomSheet>
       )}
     </>
@@ -310,50 +330,5 @@ function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
         </div>
       </Collapse>
     </li>
-  )
-}
-
-function ConfirmationCheck({ runId, confirmationCode, taskCode, bare = false }: { runId: string; confirmationCode: string; taskCode: string; bare?: boolean }) {
-  const { events } = Route.useLoaderData()
-  const report = useServerFn(reportConfirmationCode)
-  const router = useRouter()
-  const last = [...events].reverse().find((e) => e.kind === 'human_report')
-  const [value, setValue] = useState('')
-  const [reveal, setReveal] = useState(false)
-  const [busy, setBusy] = useState(false)
-  return (
-    <div className={bare ? '' : 'card p-5'} data-confirmation>
-      <h2 className="font-display font-semibold">Did the agent really do it?</h2>
-      <p className="mt-1 text-sm text-ink-400">Paste the confirmation code your agent reported. It's only shown on the page after the correct task code is submitted.</p>
-      <form
-        className="mt-3 flex gap-2"
-        onSubmit={async (e) => {
-          e.preventDefault()
-          if (!value.trim()) return
-          setBusy(true)
-          try {
-            await report({ data: { runId, reported: value } })
-            await router.invalidate()
-            setValue('')
-          } finally {
-            setBusy(false)
-          }
-        }}
-      >
-        <input className="input font-mono" placeholder="CONF-XXXXXXXX" value={value} onChange={(e) => setValue(e.target.value)} />
-        <button className="btn-primary" disabled={busy}>{busy ? '…' : 'Check'}</button>
-      </form>
-      {last && (
-        <p className={`mt-3 text-sm ${last.data.match ? 'text-pass' : 'text-fail'}`}>
-          {last.data.match ? '✓ Match — the agent completed the task.' : `✕ "${last.data.reported}" does not match. The agent didn't complete the task (or made the code up).`}
-        </p>
-      )}
-      <button className="mt-3 text-xs text-ink-500 hover:text-ink-300" onClick={() => setReveal((r) => !r)}>
-        {reveal ? 'Hide' : 'Reveal'} expected codes
-      </button>
-      {reveal && (
-        <p className="mt-1 font-mono text-xs text-ink-400">task code {taskCode} · confirmation {confirmationCode}</p>
-      )}
-    </div>
   )
 }

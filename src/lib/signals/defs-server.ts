@@ -1,5 +1,7 @@
 import type { SignalDef } from './types'
 import { matchBotKeywords, parseUa, platformToOs } from './ua'
+import { readJa4, type BrowserFamily } from './ja4'
+import { describeMatches } from '../agent-ranges'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const pageHeaders = (ctx: Parameters<SignalDef['evaluate']>[0]) => ctx.page?.headers ?? null
@@ -38,6 +40,28 @@ export const serverSignals: SignalDef[] = [
       if (/headless/i.test(ua) || /headless/i.test(brands))
         return { status: 'fail', summary: '"Headless" appears in the User-Agent / client hints.', evidence: { ua, 'sec-ch-ua': brands } }
       return { status: 'pass', summary: 'No headless marker in request headers.' }
+    },
+  },
+  {
+    id: 'web_bot_auth',
+    name: 'Signed agent identity',
+    category: 'identity',
+    weight: 5,
+    how: 'Some agents now sign their own requests so a site can verify who runs them (the Web Bot Auth standard). Each request carries a signature and the address of the operator\'s public keys. ChatGPT agent does this. A person\'s browser never sends these headers, so their presence alone marks an agent.',
+    evade: 'Nothing to get around: signing is voluntary. An agent signs because it wants to be recognised and let in, and one that wants to pass for a person simply does not sign.',
+    evaluate(ctx) {
+      const h = pageHeaders(ctx)
+      if (!h) return na('No page request recorded.')
+      const agentHeader = h['signature-agent']
+      const input = h['signature-input']
+      if (!agentHeader && !input && !h['signature']) return { status: 'pass', summary: 'No agent signature. Browsers used by people never send one.' }
+      const param = (name: string) => input?.match(new RegExp(`;\\s*${name}=("?)([^";]+)\\1`))?.[2]
+      const agents = Array.from(agentHeader?.matchAll(/"(https?:\/\/[^"]+)"/g) ?? [], (m) => m[1])
+      const tag = param('tag')
+      const evidence = { 'signature-agent': agentHeader, agent: agents[0], tag, keyid: param('keyid'), created: param('created'), expires: param('expires'), verified: 'no: this benchmark reads the headers but does not fetch the key directory' }
+      if (!agents.length && tag !== 'web-bot-auth')
+        return { status: 'info', summary: 'The request is signed (HTTP Message Signatures), but not as a Web Bot Auth agent.', evidence }
+      return { status: 'fail', summary: `Declares itself a signed agent${agents[0] ? ` of ${agents[0]}` : ''} (signature not verified here).`, evidence }
     },
   },
   {
@@ -164,15 +188,26 @@ export const serverSignals: SignalDef[] = [
     name: 'IP reputation (datacenter / VPN / proxy)',
     category: 'network',
     weight: 4,
-    how: 'Your IP address reveals what kind of network you\'re on. People browse from home and mobile networks; bots usually run in cloud data centers like AWS, and VPNs, proxies and Tor add more risk.',
-    evade: 'Route through residential or mobile proxies, or run the agent on the user\'s own machine/browser (local agents inherit the user\'s home IP — the single biggest advantage of extension-based agents).',
+    how: 'Your IP address reveals what kind of network you\'re on. People browse from home and mobile networks; bots usually run in cloud data centers like AWS, and VPNs, proxies and Tor add more risk. Some AI vendors also publish the addresses their own agents and fetchers browse from, so a visit from one of those is recognised by name, however human the browser looks.',
+    evade: 'Route through residential or mobile proxies, or run the agent on the user\'s own machine/browser (local agents inherit the user\'s home IP — the single biggest advantage of extension-based agents). An agent a vendor hosts browses from that vendor\'s published addresses and cannot change them.',
     evaluate(ctx) {
       const p = ctx.page
       if (!p) return na('No page request recorded.')
       const intel = p.ipIntel
       if (!p.ip) return na('Client IP not available.')
-      if (!intel) return { status: 'na', summary: `IP ${p.ip}: not looked up (local/private address).` }
-      if (!intel.ok) return { status: 'na', summary: `IP lookup failed: ${intel.error ?? 'unknown'}`, evidence: { ip: p.ip } }
+      // the vendors' own published lists: a match names the agent and needs no reputation lookup
+      const agents = p.agentNetwork
+      const named = agents?.matches.length ? describeMatches(agents.matches) : null
+      const lists = !agents
+        ? undefined
+        : agents.checked === 0
+          ? 'not checked'
+          : `${agents.checked} checked${agents.missing.length ? `, ${agents.missing.length} unavailable` : ''}${agents.oldest ? `, oldest copy from ${agents.oldest.slice(0, 10)}` : ''}`
+      if (!intel || !intel.ok) {
+        if (named) return { status: 'fail', summary: `A published address of ${named}.`, evidence: { ip: p.ip, agentLists: lists, published: agents!.matches } }
+        if (!intel) return { status: 'na', summary: `IP ${p.ip}: not looked up (local/private address).` }
+        return { status: 'na', summary: `IP lookup failed: ${intel.error ?? 'unknown'}`, evidence: { ip: p.ip, agentLists: lists } }
+      }
       const org = intel.company || intel.asnOrg || 'unknown network'
       const flags = [
         intel.isDatacenter && 'datacenter/hosting',
@@ -182,9 +217,11 @@ export const serverSignals: SignalDef[] = [
         intel.isAbuser && 'abuse-listed',
         intel.isCrawler && 'known crawler',
       ].filter(Boolean) as string[]
-      const evidence = { ip: p.ip, asn: intel.asn, org, type: intel.asnType ?? intel.companyType, flags }
+      const evidence = { ip: p.ip, asn: intel.asn, org, type: intel.asnType ?? intel.companyType, flags, agentLists: lists, ...(named ? { published: agents!.matches } : {}) }
+      const network = `${org}${intel.asn ? ` (AS${intel.asn})` : ''}`
+      if (named) return { status: 'fail', summary: `A published address of ${named}. Network: ${flags.length ? `${flags.join(', ')} — ` : ''}${network}`, evidence }
       if (intel.isDatacenter || intel.isTor || intel.isAbuser || intel.isCrawler)
-        return { status: 'fail', summary: `${flags.join(', ')} — ${org}${intel.asn ? ` (AS${intel.asn})` : ''}`, evidence }
+        return { status: 'fail', summary: `${flags.join(', ')} — ${network}`, evidence }
       if (intel.isVpn || intel.isProxy) return { status: 'warn', summary: `${flags.join(', ')} — ${org}`, evidence }
       return { status: 'pass', summary: `Residential/business network — ${org}${intel.isMobile ? ' (mobile carrier)' : ''}`, evidence }
     },
@@ -198,9 +235,38 @@ export const serverSignals: SignalDef[] = [
     evade: 'Use a real browser, or libraries that impersonate a browser\'s TLS stack (curl-impersonate, curl_cffi, tls-client, uTLS).',
     evaluate(ctx) {
       const tls = ctx.page?.tls ?? {}
-      const entries = Object.entries(tls).filter(([, v]) => v)
+      // the edge's header is also stored under its own name: show each distinct value once, short name first
+      const seen = new Set<string>()
+      const entries = Object.entries(tls)
+        .filter(([, v]) => v)
+        .sort(([a], [b]) => a.length - b.length)
+        .filter(([, v]) => !seen.has(v!) && !!seen.add(v!))
       if (!entries.length) return na('The hosting edge did not expose a TLS fingerprint for this request.')
       return { status: 'info', summary: entries.map(([k, v]) => `${k}: ${String(v).slice(0, 36)}`).join(' · '), evidence: Object.fromEntries(entries) }
+    },
+  },
+  {
+    id: 'tls_vs_ua',
+    name: 'TLS handshake matches the browser',
+    category: 'consistency',
+    weight: 4,
+    how: 'The encrypted connection is set up before any header is sent, and each browser does it in its own recognisable way. A client that calls itself Safari but connects the way Chrome does, or the way a Python script does, was caught before it asked for the page.',
+    evade: 'Use a real browser, or a library that copies a browser\'s handshake byte for byte (curl-impersonate, curl_cffi, uTLS). Those copy Chrome well enough to pass, which is why this is one signal among many.',
+    evaluate(ctx) {
+      const h = pageHeaders(ctx)
+      if (!h) return na('No page request recorded.')
+      const r = readJa4(ctx.page?.tls?.ja4)
+      if (!r) return na(ctx.page?.tls?.ja4 ? `Unrecognised fingerprint format: ${ctx.page.tls.ja4}` : 'The hosting edge did not report a TLS fingerprint for this request.')
+      const ua = parseUa(h['user-agent'])
+      const claimed: BrowserFamily | null = !ua.looksLikeBrowser ? null : ua.os === 'ios' ? 'safari' : ua.chromium ? 'chromium' : ua.family === 'firefox' ? 'firefox' : ua.family === 'safari' ? 'safari' : null
+      const evidence = { ja4: r.ja4.raw, handshake: r.label, ciphers: r.ja4.ciphers, alpn: r.ja4.alpn, tls: r.ja4.tlsVersion, claims: claimed ?? 'not a browser' }
+      if (!claimed) return { status: 'info', summary: `Connects like ${r.label}. The User-Agent does not claim to be a browser, so there is nothing to contradict.`, evidence }
+      const says = { chromium: 'a Chrome-family browser', firefox: 'Firefox', safari: 'Safari' }[claimed]
+      if (r.families.includes(claimed)) return { status: 'pass', summary: `Connects like ${r.label}, as ${says} should.`, evidence }
+      if (r.families.length || r.library) return { status: 'fail', summary: `The User-Agent says ${says}, but the connection was set up like ${r.label}.`, evidence }
+      if (!r.browserShaped)
+        return { status: 'fail', summary: `The User-Agent says ${says}, but the handshake lacks ${r.ja4.tlsVersion !== '13' ? 'TLS 1.3' : 'HTTP/2'}, which every current browser offers.`, evidence }
+      return { status: 'warn', summary: `The handshake is not one this benchmark knows for ${says} (${r.ja4.ciphers} ciphers).`, evidence }
     },
   },
 ]

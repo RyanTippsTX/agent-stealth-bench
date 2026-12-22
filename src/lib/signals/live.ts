@@ -5,7 +5,7 @@
  * builder and risk score, and nothing is ever written to the database.
  */
 import type { Run, RunEvent } from '../types'
-import type { BehaviorData, FingerprintData, ServerRequestData } from '../probe-types'
+import type { BehaviorData, FingerprintData, ServerRequestData, WebRtcData } from '../probe-types'
 import { analyzeRun, type RunAnalysis } from './index'
 
 export interface LiveObservation {
@@ -19,6 +19,8 @@ export interface LiveObservation {
   pixels: string[]
   fingerprint: FingerprintData | null
   behavior: BehaviorData | null
+  /** the page's WebRTC reading, once the probe has finished */
+  webrtc?: WebRtcData | null
 }
 
 /** Build the run_events a real run would have stored for this observation. */
@@ -32,6 +34,8 @@ export function liveEvents(obs: LiveObservation, now = Date.now()): RunEvent[] {
   if (obs.jsRan) push('js_beacon', obs.beacon ? { _req: obs.beacon } : {})
   if (obs.fingerprint) push('fingerprint', obs.fingerprint)
   if (obs.behavior) push('behavior', obs.behavior)
+  // nothing is looked up for the live page, so a differing address is reported without its network's name
+  if (obs.webrtc) push('webrtc', obs.webrtc)
   return events
 }
 
@@ -47,7 +51,6 @@ export function analyzeLive(obs: LiveObservation, startedAt: number, now = Date.
     prompt_template: '',
     token: '',
     task_code: '',
-    confirmation_code: '',
     status: 'started',
     created_at: new Date(startedAt).toISOString(),
     started_at: new Date(startedAt).toISOString(),

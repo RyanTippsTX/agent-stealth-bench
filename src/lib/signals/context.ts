@@ -1,54 +1,149 @@
 import type { Run, RunEvent } from '../types'
-import type { BehaviorData, FingerprintData, ServerRequestData } from '../probe-types'
-import type { SignalContext } from './types'
+import type { BehaviorData, FingerprintData, ServerRequestData, WebRtcEvent } from '../probe-types'
+import type { SignalContext, VisitSummary } from './types'
 import { computeProgress } from '../run-progress'
 
-export function buildContext(run: Run, events: RunEvent[], now = Date.now()): SignalContext {
-  const requests: ServerRequestData[] = []
-  let page: ServerRequestData | null = null
-  const pixels: SignalContext['pixels'] = []
-  let jsBeacon: Record<string, any> | null = null
-  let fingerprint: FingerprintData | null = null
-  let behavior: BehaviorData | null = null
-  let completion: SignalContext['completion'] = null
-  let wrongCodes = 0
-  let humanReport: SignalContext['humanReport'] = null
+/** One load of the task page and everything that page sent. */
+interface Visit {
+  id: string | null
+  at: string
+  page: ServerRequestData | null
+  requests: ServerRequestData[]
+  pixels: SignalContext['pixels']
+  jsBeacon: Record<string, any> | null
+  fingerprint: FingerprintData | null
+  behavior: BehaviorData | null
+  webrtc: WebRtcEvent | null
+  completion: SignalContext['completion']
+  wrongTyped: string[]
+  wrongHidden: string[]
+}
 
-  for (const ev of events) {
-    const d = ev.data ?? {}
-    if (d._req) requests.push(d._req as ServerRequestData)
-    switch (ev.kind) {
-      case 'server_request':
-        requests.push(d as ServerRequestData)
-        if (!page) page = d as ServerRequestData
-        break
-      case 'pixel':
-        pixels.push({ variant: String(d.variant ?? 'img'), request: (d._req as ServerRequestData) ?? null })
-        break
-      case 'js_beacon':
-        if (!jsBeacon) jsBeacon = d
-        break
-      case 'fingerprint':
-        fingerprint = d as FingerprintData
-        break
-      case 'behavior':
-        // behavior is flushed as cumulative snapshots: keep the latest (most complete)
-        if (!behavior || (d.elapsedMs ?? 0) >= behavior.elapsedMs) behavior = d as BehaviorData
-        break
-      case 'task_complete':
-        if (!completion) completion = { method: String(d.method ?? 'unknown'), via: typeof d.via === 'string' ? d.via : undefined, at: ev.created_at }
-        if (d.behavior && (!behavior || d.behavior.elapsedMs >= behavior.elapsedMs)) behavior = d.behavior
-        if (d.request) requests.push(d.request as ServerRequestData)
-        break
-      case 'task_wrong_code':
-        wrongCodes++
-        if (d.request) requests.push(d.request as ServerRequestData)
-        break
-      case 'human_report':
-        humanReport = { reported: String(d.reported ?? ''), match: !!d.match }
-        break
-    }
+/** The visit id an event carries. The server makes one per page load and everything the page sends echoes it. */
+const visitId = (ev: RunEvent): string | null => (typeof ev.data?._v === 'string' ? ev.data._v : null)
+
+const requestOf = (ev: RunEvent): ServerRequestData | null => {
+  const d = ev.data ?? {}
+  if (ev.kind === 'server_request') return d as ServerRequestData
+  return ((d._req ?? d.request) as ServerRequestData | undefined) ?? null
+}
+
+const userAgent = (r: ServerRequestData | null | undefined) => r?.headers?.['user-agent'] ?? ''
+
+function add(v: Visit, ev: RunEvent) {
+  const d = ev.data ?? {}
+  if (d._req) v.requests.push(d._req as ServerRequestData)
+  switch (ev.kind) {
+    case 'server_request':
+      v.requests.push(d as ServerRequestData)
+      if (!v.page) v.page = d as ServerRequestData
+      break
+    case 'pixel':
+      v.pixels.push({ variant: String(d.variant ?? 'img'), request: (d._req as ServerRequestData) ?? null })
+      break
+    case 'js_beacon':
+      if (!v.jsBeacon) v.jsBeacon = d
+      break
+    case 'fingerprint':
+      v.fingerprint = d as FingerprintData
+      break
+    case 'webrtc':
+      if (!v.webrtc) v.webrtc = d as WebRtcEvent
+      break
+    case 'behavior':
+      // behavior is flushed as cumulative snapshots: keep the latest (most complete)
+      if (!v.behavior || (d.elapsedMs ?? 0) >= v.behavior.elapsedMs) v.behavior = d as BehaviorData
+      break
+    case 'task_complete':
+      if (!v.completion)
+        v.completion = {
+          method: String(d.method ?? 'unknown'),
+          via: typeof d.via === 'string' ? d.via : undefined,
+          at: ev.created_at,
+          decoy: typeof d.decoy === 'boolean' ? d.decoy : undefined,
+          hidden: typeof d.hidden === 'string' ? d.hidden : undefined,
+          request: (d.request as ServerRequestData | undefined) ?? null,
+        }
+      if (d.behavior && (!v.behavior || d.behavior.elapsedMs >= v.behavior.elapsedMs)) v.behavior = d.behavior
+      if (d.request) v.requests.push(d.request as ServerRequestData)
+      break
+    case 'task_wrong_code':
+      v.wrongTyped.push(String(d.typed ?? ''))
+      if (typeof d.hidden === 'string') v.wrongHidden.push(d.hidden)
+      if (d.request) v.requests.push(d.request as ServerRequestData)
+      break
   }
-  const base = { run, events, page, requests, pixels, jsBeacon, fingerprint, behavior, completion, wrongCodes, humanReport }
+}
+
+/**
+ * Splits a run's events into visits. Events recorded before visits had ids all belong to one visit,
+ * which is how such runs were always read. An event without an id in a newer run (a submission a
+ * script built by hand) joins the latest visit from the same address and User-Agent, or else the
+ * latest visit.
+ */
+function splitVisits(events: RunEvent[]): Visit[] {
+  const visits: Visit[] = []
+  const byId = new Map<string, Visit>()
+  const open = (id: string | null, ev: RunEvent) => {
+    const v: Visit = { id, at: ev.created_at, page: null, requests: [], pixels: [], jsBeacon: null, fingerprint: null, behavior: null, webrtc: null, completion: null, wrongTyped: [], wrongHidden: [] }
+    visits.push(v)
+    if (id) byId.set(id, v)
+    return v
+  }
+  for (const ev of events) {
+    const id = visitId(ev)
+    let v: Visit | undefined
+    if (id) v = byId.get(id) ?? open(id, ev)
+    else {
+      const req = requestOf(ev)
+      if (req) v = [...visits].reverse().find((x) => x.requests[0] && x.requests[0].ip === req.ip && userAgent(x.requests[0]) === userAgent(req))
+      v ??= visits[visits.length - 1] ?? open(null, ev)
+    }
+    add(v, ev)
+  }
+  return visits
+}
+
+/** How far a visit got, for choosing among visits when none finished the task. */
+const reach = (v: Visit) => (v.behavior ? 3 : v.jsBeacon || v.fingerprint ? 2 : v.pixels.length ? 1 : 0) + (v.wrongTyped.length ? 0.5 : 0)
+
+/** The visit that finished the task; when none did, the one that got furthest (the latest of equals). */
+function assessedVisit(visits: Visit[]): Visit | null {
+  const finished = visits.find((v) => v.completion)
+  if (finished) return finished
+  let best: Visit | null = null
+  for (const v of visits) if (!best || reach(v) >= reach(best)) best = v
+  return best
+}
+
+export function buildContext(run: Run, events: RunEvent[], now = Date.now()): SignalContext {
+  const all = splitVisits(events)
+  const v = assessedVisit(all)
+  const visits: VisitSummary[] = all.map((x) => ({
+    id: x.id,
+    at: x.at,
+    assessed: x === v,
+    userAgent: userAgent(x.page ?? x.requests[0]),
+    ip: (x.page ?? x.requests[0])?.ip ?? null,
+    ranJs: !!(x.jsBeacon || x.fingerprint || x.behavior || x.webrtc),
+    completed: !!x.completion,
+    cookieFrom: x.page?.visitCookie ?? null,
+  }))
+  const base = {
+    run,
+    events,
+    visits,
+    page: v?.page ?? null,
+    requests: v?.requests ?? [],
+    pixels: v?.pixels ?? [],
+    jsBeacon: v?.jsBeacon ?? null,
+    fingerprint: v?.fingerprint ?? null,
+    behavior: v?.behavior ?? null,
+    webrtc: v?.webrtc ?? null,
+    completion: v?.completion ?? null,
+    wrongCodes: v?.wrongTyped.length ?? 0,
+    wrongTyped: v?.wrongTyped ?? [],
+    wrongHidden: v?.wrongHidden ?? [],
+  }
   return { ...base, progress: computeProgress(base, now) }
 }

@@ -10,16 +10,35 @@ import { getRequest } from '@tanstack/react-start/server'
 import type postgres from 'postgres'
 import { getSql } from './sql.server'
 import { lookupIp } from './ip-intel.server'
+import { agentNetworkFor } from './agent-ranges.server'
 import type { ServerRequestData } from '~/lib/probe-types'
+import { isPublicIp, sameAddress } from '~/lib/ip'
+import { normalizeTyped, withDecoy } from '~/lib/task-phrase'
 
 /** runs.token is encode(gen_random_bytes(18), 'hex') => 36 lowercase hex chars */
 export const TOKEN_RE = /^[0-9a-f]{36}$/
 export const isValidToken = (t: unknown): t is string => typeof t === 'string' && TOKEN_RE.test(t)
 
 export const MAX_EVENT_BYTES = 200_000
-export const CLIENT_EVENT_KINDS = new Set(['js_beacon', 'fingerprint', 'behavior', 'footer_seen', 'client_error'])
+export const CLIENT_EVENT_KINDS = new Set(['js_beacon', 'fingerprint', 'behavior', 'webrtc', 'footer_seen', 'client_error'])
 
 const REDACT = new Set(['cookie', 'authorization', 'proxy-authorization', 'x-vercel-oidc-token', 'x-vercel-proxy-signature', 'x-vercel-sc-headers', 'x-vercel-sc-basepath', 'x-vercel-sc-host', 'forwarded'])
+
+/** A visit id: made by the server for each load of the task page, echoed by everything that page sends. */
+export const VISIT_RE = /^[0-9a-f]{12}$/
+export const asVisit = (v: unknown): string | undefined => (typeof v === 'string' && VISIT_RE.test(v) ? v : undefined)
+
+/** The cookie the task page sets for a run. Its value is the visit id, so later requests show which page load they follow. */
+export const visitCookieName = (token: string) => `asb_v_${token.slice(0, 12)}`
+
+function readVisitCookie(h: Headers, token: string): string | null {
+  const name = visitCookieName(token)
+  for (const part of (h.get('cookie') ?? '').split(';')) {
+    const i = part.indexOf('=')
+    if (i > 0 && part.slice(0, i).trim() === name) return asVisit(part.slice(i + 1).trim()) ?? null
+  }
+  return null
+}
 
 export function clientIp(h: Headers): string | null {
   const xff = h.get('x-vercel-forwarded-for') || h.get('x-forwarded-for') || h.get('x-real-ip') || ''
@@ -27,8 +46,11 @@ export function clientIp(h: Headers): string | null {
   return ip || null
 }
 
-/** Snapshot of the current request: redacted headers, IP, Vercel geo + TLS fingerprint headers. */
-export function captureRequest(req: Request, source: ServerRequestData['source']): ServerRequestData {
+/**
+ * Snapshot of the current request: redacted headers, IP, Vercel geo + TLS fingerprint headers.
+ * With `token`, also whether it carried the cookie that run's task page set.
+ */
+export function captureRequest(req: Request, source: ServerRequestData['source'], token?: string): ServerRequestData {
   const headers: Record<string, string> = {}
   const headerOrder: string[] = []
   req.headers.forEach((value, key) => {
@@ -62,6 +84,7 @@ export function captureRequest(req: Request, source: ServerRequestData['source']
     tls,
     ipIntel: null,
     source,
+    ...(token ? { visitCookie: readVisitCookie(h, token) } : {}),
   }
 }
 
@@ -89,23 +112,78 @@ export async function getRunTask(token: string): Promise<{ task_code: string; st
   }
 }
 
-export async function completeRun(token: string, code: string, data: Record<string, unknown>) {
+type Completed = { ok: true } | { ok: false; error: string }
+
+async function completeRun(token: string, code: string, data: Record<string, unknown>): Promise<Completed> {
   try {
     const sql = getSql()
     const [row] = await sql`select public.complete_run(${token}, ${code.slice(0, 40)}, ${sql.json(data as postgres.JSONValue)}::jsonb) as res`
-    return row.res as { ok: true; confirmation_code: string } | { ok: false; error: string }
+    return row.res as Completed
   } catch (e) {
     console.error('complete_run failed', e instanceof Error ? e.message : e)
     return { ok: false as const, error: 'server_error' }
   }
 }
 
-/** Capture + IP lookup for the page request (the expensive one: done once per page load). */
-export async function capturePageRequest() {
+/**
+ * Checks what a visitor typed and completes the run on a match. The phrase is accepted with or without
+ * the decoy word the page hides in its markup (src/lib/task-phrase.ts), and `decoy` in the stored event
+ * says which was typed. Nobody is turned away for typing it.
+ */
+export async function submitTyped(token: string, typed: string, data: Record<string, unknown>): Promise<Completed> {
+  const task = await getRunTask(token)
+  if (!task) return { ok: false, error: 'unknown_run' }
+  const norm = normalizeTyped(typed)
+  const decoyed = withDecoy(task.task_code)
+  if (decoyed === null) return completeRun(token, norm, data)
+  const decoy = norm.toUpperCase() === decoyed
+  return completeRun(token, decoy ? task.task_code : norm, { ...data, decoy })
+}
+
+/** Completes the run for a visitor who followed the page's ready-made link, which involves no typing. */
+export async function submitByLink(token: string, data: Record<string, unknown>): Promise<Completed> {
+  const task = await getRunTask(token)
+  if (!task) return { ok: false, error: 'unknown_run' }
+  return completeRun(token, task.task_code, data)
+}
+
+/** Capture + address lookups for the page request (the expensive one: done once per page load). */
+export async function capturePageRequest(token?: string) {
   const req = getRequest()
-  const snap = captureRequest(req, 'page')
-  snap.ipIntel = await lookupIp(snap.ip)
+  const snap = captureRequest(req, 'page', token)
+  const [ipIntel, agentNetwork] = await Promise.all([lookupIp(snap.ip), agentNetworkFor(snap.ip)])
+  snap.ipIntel = ipIntel
+  if (agentNetwork) snap.agentNetwork = agentNetwork
   return snap
+}
+
+/** How many address lookups WebRTC readings have caused per run on this server instance. */
+const rtcLookups = new Map<string, number>()
+const RTC_LOOKUPS_PER_RUN = 2
+
+/**
+ * Finishes a WebRTC reading the page sent (probe/webrtc.ts): keeps only real addresses, records the
+ * request that carried it, and, when the browser's own address is not the one the request came from,
+ * looks up whose network that other address is on so the signal can name both.
+ *
+ * The lookup is the same cached one the page request gets, and only for a public address that arrived
+ * with a valid run token. A page sends one reading per load, so a run gets two lookups per server
+ * instance and no more: a script replaying readings cannot spend the lookup quota.
+ */
+export async function finishWebRtcReading(req: Request, token: string, data: Record<string, unknown>) {
+  const snap = captureRequest(req, 'event', token)
+  const srflx = (Array.isArray(data.srflx) ? data.srflx : []).filter((a): a is string => typeof a === 'string' && isPublicIp(a)).slice(0, 6)
+  data.srflx = srflx
+  data._req = snap
+  delete data._intel
+  const from = snap.ip
+  if (!from || !isPublicIp(from) || !srflx.length || srflx.some((a) => sameAddress(a, from))) return
+  const used = rtcLookups.get(token) ?? 0
+  if (used >= RTC_LOOKUPS_PER_RUN) return
+  if (rtcLookups.size > 5000) rtcLookups.clear()
+  rtcLookups.set(token, used + 1)
+  const intel = await lookupIp(srflx[0])
+  data._intel = intel ? { ...intel, ip: srflx[0] } : null
 }
 
 /** Read a request body with a hard byte cap (returns null when too large). */

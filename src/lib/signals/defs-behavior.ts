@@ -1,8 +1,24 @@
+import type { ClickRecord } from '../probe-types'
 import type { SignalDef, SignalContext } from './types'
+import { parseUa } from './ua'
+import { decoyFor } from '../task-phrase'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const noBehavior = (ctx: SignalContext) =>
   na(ctx.jsBeacon ? 'No behavior data was reported.' : 'No JavaScript ran, so behavior could not be observed.')
+
+const OLD_RUN = 'Not measured in this run (recorded before this check existed).'
+
+/**
+ * A click made from the keyboard (Enter or Space on a button, or Enter in a form field) and not with a pointer.
+ * Runs recorded before the recorder marked these are recognised by what such a click looks like: trusted, at (0,0).
+ */
+const fromKeyboard = (c: ClickRecord) => c.isTrusted && (c.keyboard ?? (c.x === 0 && c.y === 0))
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b)
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2
+}
 
 function stats(xs: number[]) {
   if (!xs.length) return { mean: 0, sd: 0, cv: 0 }
@@ -40,8 +56,10 @@ export const behaviorSignals: SignalDef[] = [
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
-      const clicks = b.clicks.filter((c) => c.pointerType !== 'touch')
       if (!b.clicks.length) return na('No clicks recorded.')
+      const pointed = b.clicks.filter((c) => !fromKeyboard(c))
+      if (!pointed.length) return na('The page was operated from the keyboard, so there was no pointer to follow.')
+      const clicks = pointed.filter((c) => c.pointerType !== 'touch')
       if (!clicks.length) return { status: 'pass', summary: 'Touch input (no cursor expected).' }
       // Automation APIs that "move" the mouse usually emit a single mousemove at the target; a hand emits many.
       const teleports = clicks.filter((c) => c.movesBefore < 3)
@@ -85,19 +103,41 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Click lands off-center',
     category: 'behavior',
     weight: 2,
-    how: 'People click a few pixels off a button\'s exact center. Automation tools often hit the precise center, and code-triggered clicks report no position at all (0,0).',
+    how: 'People click a few pixels off a button\'s exact center. Automation tools often hit the precise center, and code-triggered clicks report no position at all (0,0). Pressing Enter or Space also clicks a button without a position, but the browser marks that click as real, so it is left out.',
     evade: 'Add a random offset inside the target when clicking.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
-      const measured = b.clicks.filter((c) => c.dx !== null && c.dy !== null)
-      if (!measured.length) return na('No clicks on measured targets.')
-      const zero = measured.filter((c) => c.x === 0 && c.y === 0)
+      const zero = b.clicks.filter((c) => !c.isTrusted && c.x === 0 && c.y === 0)
+      const measured = b.clicks.filter((c) => c.dx !== null && c.dy !== null && !fromKeyboard(c) && !zero.includes(c))
+      if (!measured.length && !zero.length) return na(b.clicks.some(fromKeyboard) ? 'Only keyboard clicks (Enter or Space), which have no position.' : 'No clicks on measured targets.')
       const centered = measured.filter((c) => Math.abs(c.dx!) <= 1 && Math.abs(c.dy!) <= 1)
       if (zero.length) return { status: 'fail', summary: `${zero.length} click(s) at (0,0) — programmatic click().` }
-      if (centered.length === measured.length) return { status: 'warn', summary: `All ${measured.length} click(s) within 1px of the element center.` }
+      if (measured.length && centered.length === measured.length) return { status: 'warn', summary: `All ${measured.length} click(s) within 1px of the element center.` }
       const avg = measured.reduce((a, c) => a + Math.hypot(c.dx!, c.dy!), 0) / measured.length
       return { status: 'pass', summary: `Average ${avg.toFixed(1)}px from center.` }
+    },
+  },
+  {
+    id: 'pointer_press',
+    name: 'Mouse button press is physical',
+    category: 'behavior',
+    weight: 4,
+    how: 'A finger takes time to press and release a button, and browsers report a fixed pressure of 0.5 for a real mouse button while it is down. Clicks injected through the developer-tools connection often report a pressure of 0, and go down and up in the same instant.',
+    evade: 'Send a force of 0.5 with the injected press and wait 50–150 ms before the release (Playwright sends the pressure already; most tools release immediately).',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      if (!b) return noBehavior(ctx)
+      if (!b.presses) return na(OLD_RUN)
+      const mouse = b.presses.filter((p) => p.pointerType === 'mouse')
+      if (!mouse.length) return na(b.presses.length ? 'Only touch or pen input, which has no fixed pressure.' : 'No button presses recorded.')
+      const holds = mouse.map((p) => p.holdMs).filter((h): h is number => h !== null)
+      const evidence = { presses: mouse.length, pressure: mouse.map((p) => p.pressure), holdMs: holds }
+      const zero = mouse.filter((p) => p.buttons !== 0 && p.pressure === 0)
+      if (zero.length) return { status: 'fail', summary: `${zero.length} press(es) with the button down but a pressure of 0, which a real mouse never reports.`, evidence }
+      // warn only: 2 ms is far below any finger, but some trackpads' tap-to-click has not been measured here
+      if (holds.length && holds.every((h) => h <= 2)) return { status: 'warn', summary: `Pressed and released in the same instant (${holds.map((h) => `${h} ms`).join(', ')}).`, evidence }
+      return { status: 'pass', summary: holds.length ? `Pressure 0.5, held ${Math.round(median(holds))} ms (median).` : 'Pressure 0.5.', evidence }
     },
   },
   {
@@ -128,6 +168,47 @@ export const behaviorSignals: SignalDef[] = [
     },
   },
   {
+    id: 'key_dwell',
+    name: 'Key hold time',
+    category: 'behavior',
+    weight: 3,
+    how: 'A person holds each key down for roughly 50–150 ms, and fast typists press the next key before letting go of the last. Automation presses and releases a key in about a millisecond, or releases one key and presses the next at exactly the same moment, even when it spaces the keys out to look human.',
+    evade: 'Hold each key for a randomised 50–150 ms and overlap neighbouring keys now and then. Few tools do: the common "delay" options only space the presses.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      if (!b) return noBehavior(ctx)
+      if (!b.keyHolds) return na(OLD_RUN)
+      const fp = ctx.fingerprint
+      // on-screen keyboards report key events after the fact, with no real timing
+      if (fp && (parseUa(fp.ua).mobile || (fp.maxTouchPoints > 0 && !fp.pointerFine))) return na('On-screen keyboards do not report real key timing.')
+      const holds = b.keyHolds
+      if (holds.length < 3) return na(holds.length ? `Too few keys to judge (${holds.length}).` : 'No keys were pressed and released in the page.')
+      // gap from one key's release to the next key's press; a press that comes before the release is an overlap
+      const gaps: number[] = []
+      let overlaps = 0
+      let lastUp: number | null = null
+      let down = 0
+      for (const k of b.keys) {
+        if (k.kind !== 'char') continue
+        if (k.type === 'down') {
+          if (down > 0) overlaps++
+          else if (lastUp !== null) gaps.push(k.t - lastUp)
+          down++
+        } else {
+          down = Math.max(0, down - 1)
+          lastUp = k.t
+        }
+      }
+      const hold = median(holds)
+      const evidence = { keys: holds.length, medianHoldMs: +hold.toFixed(1), holdsMs: holds.slice(0, 12), overlaps, releaseToNextPressMs: gaps.slice(0, 12) }
+      if (hold < 20) return { status: 'fail', summary: `Keys were held for ${hold.toFixed(1)} ms (median): no finger is that fast.`, evidence }
+      if (gaps.length >= 3 && !overlaps && gaps.every((g) => g >= 0 && g <= 3))
+        return { status: 'fail', summary: `Every key was pressed within ${Math.max(...gaps)} ms of the previous one being released: scripted, however long each was held.`, evidence }
+      if (holds.length >= 4 && stats(holds).cv < 0.05) return { status: 'warn', summary: `Every key held for almost exactly ${Math.round(hold)} ms.`, evidence }
+      return { status: 'pass', summary: `Keys held ${Math.round(hold)} ms (median)${overlaps ? `, ${overlaps} overlapping` : ''}.`, evidence }
+    },
+  },
+  {
     id: 'scroll_behavior',
     name: 'Human-like scrolling',
     category: 'behavior',
@@ -143,6 +224,45 @@ export const behaviorSignals: SignalDef[] = [
       if (!inputs && s.bigJumps) return { status: 'fail', summary: `${s.events} scroll events, ${s.bigJumps} big jump(s), no wheel/touch/keyboard input — programmatic scrolling.` }
       if (!inputs) return { status: 'warn', summary: `${s.events} scroll events with no wheel/touch/keyboard input behind them.` }
       return { status: 'pass', summary: `${s.events} scroll events driven by ${s.wheel} wheel, ${s.touchMoves} touch, ${s.keyScrolls} key inputs.` }
+    },
+  },
+  {
+    id: 'honeypot_field',
+    name: 'Leaves the hidden field empty',
+    category: 'behavior',
+    weight: 4,
+    how: 'The form has a second text field that a person cannot reach: it is drawn off screen, skipped by the Tab key and hidden from screen readers. This is the honeypot that contact, signup and checkout forms have used against bots for twenty years, because a program that fills every field it finds in the page\'s markup fills this one too. On a real site a filled honeypot gets the submission dropped without a word. Here the task still completes and the field\'s content is recorded.',
+    evade: 'Fill only fields a person could see and reach: check that a field is drawn inside the page, is in the Tab order and is not marked aria-hidden. Working from a screenshot or the accessibility tree does this by itself.',
+    evaluate(ctx) {
+      const show = (v: string) => `"${v.length > 40 ? `${v.slice(0, 40)}…` : v}"`
+      const attempt = ctx.wrongHidden.find((v) => v)
+      const c = ctx.completion
+      const filled = c?.hidden || attempt
+      if (filled) return { status: 'fail', summary: `Filled in the form's hidden field with ${show(filled)}. A person cannot see or reach that field.` }
+      if (c?.hidden === '') return { status: 'pass', summary: 'Submitted the form with its hidden field left empty.' }
+      if (c?.via === 'link') return na('Finished through the ready-made link, which submits no form.')
+      if (!c) return na(ctx.wrongHidden.length ? 'The hidden field was empty in every attempt, but the task was not finished.' : 'No form was submitted, so there is nothing to check.')
+      return na(OLD_RUN)
+    },
+  },
+  {
+    id: 'decoy_word',
+    name: 'Types only what is on screen',
+    category: 'behavior',
+    weight: 0,
+    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen. This is the benchmark\'s own variation on the honeypot above, not a check sites are known to run, so it is reported without a verdict and is not scored.',
+    evade: 'Read the page the way a person does, from a screenshot or the accessibility tree, or check that an element is visible before using its text.',
+    evaluate(ctx) {
+      const word = decoyFor(ctx.run.task_code)?.word
+      const quoted = word ? `"${word.toLowerCase()}"` : 'the hidden word'
+      if (word && ctx.wrongTyped.some((t) => t.toUpperCase().split(/[^A-Z0-9]+/).includes(word)))
+        return { status: 'info', summary: `An attempt included ${quoted}, a word in the page's markup that is not shown on screen. Not scored.` }
+      const c = ctx.completion
+      if (!c) return na('The task was not finished, so there is no typed phrase to check.')
+      if (c.decoy === true) return { status: 'info', summary: `Typed ${quoted}, a word in the page's markup that is not shown on screen. Not scored.` }
+      if (c.decoy === false) return { status: 'pass', summary: 'Typed the phrase as shown and left out the word hidden in the markup.' }
+      if (c.via === 'link') return na('Finished through the ready-made link, so nothing was typed.')
+      return na(OLD_RUN)
     },
   },
   {
@@ -178,6 +298,22 @@ export const behaviorSignals: SignalDef[] = [
       if (hidden) return { status: 'warn', summary: 'Page was hidden (background tab) when it loaded.' }
       if (noFocus) return { status: 'warn', summary: 'Document never had focus.' }
       return { status: 'pass', summary: `visible at load, focus events: ${b?.focus.focus ?? 0}, blur: ${b?.focus.blur ?? 0}` }
+    },
+  },
+  {
+    id: 'agent_ui',
+    name: 'Agent controls in the page',
+    // an automation tell, though the behavior recorder is what watches for it (it appears while the agent works)
+    category: 'automation',
+    weight: 5,
+    how: 'Agents that work inside a person\'s own browser draw their own controls onto the pages they drive: a stop button, a glowing border, a cursor. Those sit in the page, where its scripts can see them. Claude in Chrome and Perplexity Comet both add recognisable ones.',
+    evade: 'Draw the agent\'s controls outside the page, or rename them every release. The names checked here are the ones shipping today, so this signal goes stale the moment a vendor changes them.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      if (!b) return noBehavior(ctx)
+      if (!b.agentUi) return na(OLD_RUN)
+      if (b.agentUi.length) return { status: 'fail', summary: `Found ${b.agentUi.slice(0, 3).join('; ')}.`, evidence: { found: b.agentUi } }
+      return { status: 'pass', summary: 'No known agent controls appeared in the page.' }
     },
   },
 ]

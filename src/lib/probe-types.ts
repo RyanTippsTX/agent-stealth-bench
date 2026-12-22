@@ -1,4 +1,5 @@
 /** Shapes of the jsonb payloads stored in run_events (shared by the probe, the server and the analysis). */
+import type { AgentNetwork } from './agent-ranges'
 
 export interface ServerRequestData {
   path: string
@@ -11,7 +12,18 @@ export interface ServerRequestData {
   geo: { country?: string; region?: string; city?: string; timezone?: string; latitude?: string; longitude?: string }
   tls: { ja4?: string; ja3?: string; [k: string]: string | undefined }
   ipIntel: IpIntel | null
+  /**
+   * The address checked against the lists AI vendors publish for their own agents. Page requests only;
+   * absent for a private address and in requests captured before this existed.
+   */
+  agentNetwork?: AgentNetwork | null
   source: 'page' | 'pixel' | 'event' | 'submit' | 'complete'
+  /**
+   * The visit id in the cookie the task page set for this run, when the request carried one; null when
+   * it carried none. On a page request it is the id of an earlier visit by the same browser. Absent in
+   * requests captured before the page set a cookie.
+   */
+  visitCookie?: string | null
 }
 
 export interface IpIntel {
@@ -78,13 +90,37 @@ export interface FingerprintData {
   pointerCoarse: boolean
   hover: boolean
   automationGlobals: string[]
-  cdpStackTrap: boolean
+  /**
+   * The original console trap (a getter on an Error's `stack`). Chrome 138 stopped running getters while
+   * previewing console arguments, so it can no longer fire there; only runs recorded before `cdp` have it.
+   */
+  cdpStackTrap?: boolean
+  /**
+   * Side effects of the console serialising an Error, which only happens while a DevTools-protocol client
+   * has Runtime enabled: how often Error.prepareStackTrace ran, and how often an Error subclass's `name`
+   * getter was read (once on its own in Chrome, more when something is listening).
+   */
+  cdp?: { prepareStackTrace: number; nameReads: number }
   nativeTamper: string[]
   iframe: { webdriver: boolean | null; ua: string; hasWindowChrome: boolean; error?: string } | null
-  worker: { ua: string; hardwareConcurrency: number | null; languages: string[]; platform: string; error?: string } | null
+  worker: { ua: string; hardwareConcurrency: number | null; languages: string[]; platform: string; timezone?: string; error?: string } | null
+  /** which JavaScript engine this really is, from things a User-Agent override doesn't change */
+  engine?: { evalLength: number; errorLineNumber: boolean; errorLine: boolean; stackTraceLimit: boolean }
+  /** canPlayType() answers for the patent-encumbered codecs that Google Chrome ships and plain Chromium builds don't */
+  codecs?: { h264: string; aac: string }
+  /** media devices by kind (labels need a permission, counts don't); null when the API is missing or blocked */
+  mediaDevices?: { audioinput: number; audiooutput: number; videoinput: number } | null
+  /** how the document itself arrived, from the browser's navigation timing entry */
+  nav?: { nextHopProtocol: string; transferSize: number; type: string } | null
+  /** the page was served over https (protocol checks mean nothing on plain-http localhost) */
+  https?: boolean
+  /** the browser's clock when the probe ran (ms since epoch) */
+  collectedAt?: number
   canvasHash: string | null
   audioHash: string | null
   webglHash: string | null
+  /** hash of float results computed on the GPU itself (see probe/gpu.ts); null when WebGL2 is unavailable */
+  gpuMath?: string | null
   fonts: string[]
   fontsProbed: number
   cookieEnabled: boolean
@@ -111,6 +147,40 @@ export interface ClickRecord {
   /** mousemove events in the 1s before the click */
   movesBefore: number
   pointerType: string | null
+  /**
+   * True when the click came from the keyboard: Enter or Space on a control, or Enter in a form field
+   * (browsers click the form's button for you). Such a click has no pointer position.
+   */
+  keyboard?: boolean
+}
+
+/** One press of a pointer button: pointerdown to the matching pointerup. */
+export interface PressRecord {
+  t: number
+  pointerType: string
+  /** PointerEvent.pressure at pointerdown; a real mouse button always reports 0.5 */
+  pressure: number
+  buttons: number
+  /** ms from pointerdown to pointerup; null if the release was never seen */
+  holdMs: number | null
+}
+
+/** An empty voice list means something only once the browser has had this long to fill it. */
+export const VOICES_SETTLE_MS = 4000
+
+/**
+ * The browser's text-to-speech voices, read whenever a snapshot is taken. They are part of the environment,
+ * not of behavior, but browsers list them late (Chrome: about 1.5 s after load), so they travel with the
+ * snapshots instead of the load-time fingerprint.
+ */
+export interface VoiceReading {
+  total: number
+  /** voices the operating system provides (localService), as opposed to a browser's cloud voices */
+  local: number
+  /** the first 40 system voice names */
+  names: string[]
+  /** ms after page start when the list last changed; null if it never did */
+  changedAt: number | null
 }
 
 export interface BehaviorData {
@@ -137,6 +207,45 @@ export interface BehaviorData {
   firstInteractionAt: number | null
   footerSeenAt: number | null
   submitAt: number | null
+  /** pointer button presses with their pressure and hold time (absent in runs recorded before this existed) */
+  presses?: PressRecord[]
+  /** ms each character key was held, keydown to keyup. Which key is never recorded. */
+  keyHolds?: number[]
+  /** agent UI the page saw injected into its DOM while it was open, e.g. "Claude in Chrome: #claude-agent-glow-border" */
+  agentUi?: string[]
+  /** null when the browser has no speech synthesis (absent in runs recorded before this existed) */
+  voices?: VoiceReading | null
+}
+
+/**
+ * What public STUN servers told the browser about its own address (probe/webrtc.ts): the address its
+ * UDP traffic leaves from, which a web proxy usually does not carry.
+ */
+export interface WebRtcData {
+  /** the browser has RTCPeerConnection at all */
+  supported: boolean
+  /** the public addresses the STUN servers reported for this browser (server-reflexive candidates) */
+  srflx: string[]
+  /** ICE candidates gathered, by type. Local (host) addresses are counted, never stored. */
+  candidates: { host: number; srflx: number; relay: number; other: number }
+  /**
+   * Why the probe stopped: a STUN answer came ('answered'), gathering finished ('complete'), nothing
+   * came in time ('timeout'), the browser threw ('error'), or there is no WebRTC ('unsupported').
+   */
+  ended: 'answered' | 'complete' | 'timeout' | 'error' | 'unsupported'
+  error?: string
+  ms: number
+}
+
+/** A WebRTC reading as stored: the page's report plus what the server adds when it arrives. */
+export interface WebRtcEvent extends WebRtcData {
+  /** the request that delivered the reading */
+  _req?: ServerRequestData
+  /**
+   * Whose network the STUN-reported address is on. Looked up only when that address differs from the
+   * one the request came from, so the two networks can be named and compared.
+   */
+  _intel?: (IpIntel & { ip: string }) | null
 }
 
 export interface CompletionData {

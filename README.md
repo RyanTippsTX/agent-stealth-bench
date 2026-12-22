@@ -2,11 +2,15 @@
 
 **Which AI agent + browser tool combos get detected as bots, and how can a site tell?**
 
-Click **Test my agent**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a tiny task: read a code, type it in, submit. Meanwhile the page records the same signals a bot-detection system would use.
+Click **Test my agent**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a tiny task: type a short phrase, scroll down, press Finish. Meanwhile the page records the same signals a bot-detection system would use.
 
-**Dashboard** (`/dashboard`) is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and a bot risk score. **Signals** (`/signals`) explains every signal and runs the live ones on your own session.
+**Dashboard** (`/dashboard`) is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and a bot risk score. A finished run with something flagged also offers its findings as a short note to paste to your agent; the task page itself never shows a result, so an agent learns how it did only if you pass it on. **Signals** (`/signals`) explains every signal and runs the live ones on your own session. **Fingerprint** (`/fingerprint`) is a demo of recognising one device across different browsers.
 
-Built for a Supabase hackathon. The detection reference is in [`docs/bot-detection-research.md`](docs/bot-detection-research.md).
+Built for a Supabase hackathon. The docs:
+
+- [`docs/bot-detection-research.md`](docs/bot-detection-research.md): the detection reference the first signals came from.
+- [`docs/advanced-signals.md`](docs/advanced-signals.md): the signals added since, what a complete set would need, and what was measured.
+- [`docs/device-fingerprinting.md`](docs/device-fingerprinting.md): what survives a change of browser, and how the demo uses it.
 
 ## Stack
 
@@ -24,7 +28,7 @@ pnpm test         # unit tests (vitest)
 pnpm build
 ```
 
-Browsers never talk to the database. The app server does all reads and writes on `DATABASE_URL` (role `agent_stealth_bench_backend`) and checks ownership in its queries. A missing env var throws a clear error on first use. The schema lives in `supabase/migrations/`: the full run-first schema, plus a small patch (pin / archive, frozen completed runs) for databases created before it.
+Browsers never talk to the database. The app server does all reads and writes on `DATABASE_URL` (role `agent_stealth_bench_backend`) and checks ownership in its queries. A missing env var throws a clear error on first use. The schema lives in `supabase/migrations/`: the full run-first schema, plus three small patches for databases created before them (pin / archive and frozen completed runs; the task phrase, without a confirmation code; the table that keeps vendors' published agent addresses).
 
 ### Local database and e2e
 
@@ -45,14 +49,19 @@ ip_reputation_cache
 ```
 
 - **Anonymous users.** A user is a random secret in an httpOnly cookie (`asb_user`), refreshed on every visit so it lasts indefinitely; the database stores only its sha256 (`src/server/user.server.ts`). The first run creates the user. Every run query filters by `user_id`, so nobody can see or edit someone else's runs.
-- **Runs.** `createRun` numbers the run per user (`users.runs_created`), titles it "Run #N", and stores the exact prompt and its template version (`src/lib/prompt.ts`). Title and notes are editable; an empty title goes back to "Run #N". Runs aren't deleted.
+- **Runs.** `createRun` numbers the run per user (`users.runs_created`), titles it "Run #N", and stores the exact prompt and its template version (`src/lib/prompt.ts`). The prompt is two sentences: open the page in a browser and follow its steps, then say which browser or tool it was. Title and notes are editable; an empty title goes back to "Run #N". Runs aren't deleted.
 - `src/lib/tiers.ts` classifies what actually visited.
-- **Run page** `src/routes/r.$token.tsx` (public, no auth). Its server loader (`src/server/run.functions.ts`) validates the token, captures the request (headers with cookies and authorization redacted, IP, Vercel geo, any JA3/JA4 headers, and ipapi.is IP reputation cached per instance), and stores a `server_request` event. The task code and instructions are plain server-rendered HTML.
+- **Run page** `src/routes/r.$token.tsx` (public, no auth). Its server loader (`src/server/run.functions.ts`) validates the token, captures the request (headers with cookies and authorization redacted, IP, Vercel geo, any JA3/JA4 headers, IP reputation, and whether the address is on a list an AI vendor publishes for its own agents), and stores a `server_request` event. The phrase and the steps are plain server-rendered HTML.
+- **Visits.** Each load of the run page is a visit with its own id. Everything the page sends afterwards carries the id, and the page sets it in a cookie. A run is assessed from one visit: the one that finished the task, or the one that got furthest (`src/lib/signals/context.ts`). So an agent that fetches the link and then opens it in a browser is reported as two clients, not scored as one blended client, and requests that come back without the cookie show a client that keeps no state.
+- **The task** is shaped by what it lets the page measure. The phrase (`src/lib/task-phrase.ts`, about twenty keystrokes) is long enough to judge typing rhythm and key hold times. The Finish button sits a full screen below the field, so reaching it takes scrolling and a second pointer trip. The half minute it all takes gives late readings (speech voices, agent overlays) time to arrive. The form has a honeypot, as many real forms do: a second text field that is off screen, out of the Tab order and hidden from screen readers, so only something filling every field in the markup fills it. One decoy word also sits inside the phrase in the markup but is not drawn on screen; the phrase is accepted with or without it, and typing it is reported but not scored. Neither stops the task from finishing. The page tells the visitor only that the task is done, never a result, so a second run by the same agent is not coached by the first.
+- **Agent addresses.** `src/server/agent-ranges.server.ts` downloads the address lists AI vendors publish for their own agents, fetchers and crawlers (the sources are in `src/lib/agent-ranges.ts`), keeps each for a month in the `agent_ip_lists` table, and checks the page request's address against them. A match is named in the IP reputation signal. A list that cannot be downloaded is used from its last copy, or reported as not checked.
 - **No-JS detection:** an `<img>` pixel, a CSS background pixel and a `<noscript>` pixel (`/api/px/<token>/*.gif` → `pixel` events). The client sends a `js_beacon` on hydration.
 - **Client probes:**
-  - `src/probe/fingerprint.ts`: webdriver, automation globals, the CDP console trap, native-function tampering, plugins, `window.chrome`, the permissions quirk, WebGL renderer, screen/window geometry, iframe and worker consistency, canvas/audio/WebGL hashes, and fonts.
-  - `src/probe/behavior.ts`: mouse path, clicks and centre offset, `isTrusted`, keystroke timing, paste, scroll source, focus/visibility, and time-to-submit.
-  - Both post to `/api/ev/<token>`.
+  - `src/probe/fingerprint.ts`: webdriver, automation globals, the DevTools-protocol console traps, native-function tampering, plugins, `window.chrome`, the permissions quirk, WebGL renderer, screen/window geometry, iframe and worker consistency, JS engine quirks, codecs, media devices, canvas/audio/WebGL hashes, and fonts.
+  - `src/probe/gpu.ts`: the GPU's arithmetic signature (float results computed in a shader and read back bit for bit).
+  - `src/probe/behavior.ts`: mouse path, clicks and centre offset, press and key hold times, pointer pressure, `isTrusted`, keystroke timing, paste, scroll source, focus/visibility, agent controls injected into the page, and time-to-submit. It also reads the speech voices, which browsers list too late for the load-time fingerprint.
+  - `src/probe/webrtc.ts`: the address two public STUN servers see the browser at. A proxy carries the page request but usually not this packet, so the server compares the two. The visitor's browser contacts Google's and Cloudflare's STUN servers for it.
+  - All post to `/api/ev/<token>`.
 - **Three ways to finish the task:**
   - the JS form (`/api/complete/<token>`, which includes the behavior snapshot)
   - the plain HTML `<form method=post>` (`/api/submit/<token>`)
@@ -60,7 +69,7 @@ ip_reputation_cache
 - **Writes from the test page** go only through the token-validated `SECURITY DEFINER` functions (`record_run_event`, `get_run_task`, `complete_run`), called by the server on its own connection. Abuse guard: tokens must match `^[0-9a-f]{36}$` before any DB call, bodies are capped at 200 KB, client event kinds are allow-listed, and the DB caps each run at 3000 events.
 - **Analysis** runs in app code (`src/lib/signals`), so new signals never need a migration.
 - **Signals** `src/routes/signals.tsx` (public, `noindex`). Explains every signal and runs the live ones on the visitor's own session: the loader returns the server's capture of the page request, the page runs the same fingerprint and behavior probes, and `analyzeLive()` (`src/lib/signals/live.ts`) feeds them through `analyzeRun()` as in-memory events. Nothing is written to the database.
-- **"Did the agent really do it?"** On the run page, the human pastes the code the agent reported. It is compared with the run's `confirmation_code` and stored as a `human_report` event.
+- **Fingerprint** `src/routes/fingerprint.tsx` (public, `noindex`). `src/probe/device.ts` measures the machine under the browser, and `src/lib/device-id.ts` turns that into a Device ID (hashed from what every browser reports alike), a Browser ID (the classic fingerprint), and a weighted comparison of two browsers. The other browser's measurements arrive in the link's fragment, so nothing is stored or sent.
 
 ## Adding a signal
 

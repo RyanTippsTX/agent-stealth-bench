@@ -43,17 +43,25 @@ async function as(role, q) {
 }
 const denied = async (role, q) => as(role, q).then(() => false, (e) => /permission denied/.test(e.message))
 for (const role of ['anon', 'authenticated']) {
-  for (const t of ['users', 'runs', 'run_events', 'ip_reputation_cache']) {
+  for (const t of ['users', 'runs', 'run_events', 'ip_reputation_cache', 'agent_ip_lists']) {
     if (!(await denied(role, `select 1 from public.${t}`))) throw new Error(`${role} can read ${t}`)
   }
   if (!(await denied(role, `select public.get_run_task('x')`))) throw new Error(`${role} can call get_run_task`)
 }
 await as('agent_stealth_bench_backend', `
   with u as (insert into public.users (token_hash) values (repeat('a', 64)) returning id)
-  insert into public.runs (user_id, number, title, prompt, prompt_template) select id, 1, 'Run #1', 'p', 't' from u`)
+  insert into public.runs (user_id, number, title, prompt, prompt_template, task_code) select id, 1, 'Run #1', 'p', 't', 'AMBER FALCON RIDGE 42' from u`)
 const rec = await as('agent_stealth_bench_backend', `select public.record_run_event((select token from public.runs limit 1), 'js_beacon', '{}') as ok`)
 const evs = await as('agent_stealth_bench_backend', 'select count(*)::int as n from public.run_events')
 if (!rec.rows[0].ok || evs.rows[0].n !== 1) throw new Error('backend role could not record and read an event')
+// the backend role keeps the vendors' address lists: insert, update in place, read back
+await as('agent_stealth_bench_backend', `insert into public.agent_ip_lists (source, attempted_at) values ('check', now())`)
+await as('agent_stealth_bench_backend', `
+  insert into public.agent_ip_lists (source, body, fetched_at, attempted_at) values ('check', '{}', now(), now())
+  on conflict (source) do update set body = excluded.body, fetched_at = excluded.fetched_at, attempted_at = excluded.attempted_at`)
+const lists = await as('agent_stealth_bench_backend', `select body from public.agent_ip_lists where source = 'check'`)
+if (lists.rows[0]?.body !== '{}') throw new Error('backend role could not store and read an address list')
+await as('agent_stealth_bench_backend', `delete from public.agent_ip_lists`)
 await as('agent_stealth_bench_backend', 'delete from public.runs')
 const left = await as('agent_stealth_bench_backend', 'select count(*)::int as n from public.run_events')
 if (left.rows[0].n !== 0) throw new Error('deleting a run did not delete its events')

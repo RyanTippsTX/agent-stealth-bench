@@ -47,6 +47,9 @@ export function SiteHeader() {
           <a href="/signals" className={onSignals ? `${navLink} text-ink-100` : navLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
+          <Link to="/fingerprint" className={navLink} activeProps={{ className: 'text-ink-100' }}>
+            Fingerprint
+          </Link>
           <Link to="/dashboard" className={navLink} activeProps={{ className: 'text-ink-100' }}>
             Dashboard
           </Link>
@@ -77,6 +80,9 @@ export function SiteHeader() {
           <a href="/signals" className={onSignals ? `${menuLink} text-ink-100 bg-ink-800` : menuLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
+          <Link to="/fingerprint" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
+            Fingerprint
+          </Link>
           <Link to="/dashboard" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
             Dashboard
           </Link>

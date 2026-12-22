@@ -108,3 +108,25 @@
     font-size: 16px !important;
   }
 }
+
+/* The decoy word in the task phrase (src/lib/task-phrase.ts): in the markup, never on screen. Zero size
+   and transparent, so it takes no room and shows nothing even where a minimum font size is forced; not
+   selectable, so it is never copied. The class name says nothing about it on purpose. */
+.pw {
+  font-size: 0;
+  opacity: 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The task form's honeypot field (src/routes/r.$token.tsx): in the markup, never on screen. It is moved
+   far off the left edge inside a 1px box, the way form honeypots usually are, and not `display: none`,
+   so it still looks fillable to anything that does not check where an element is drawn. */
+.hp {
+  position: absolute;
+  left: -9999px;
+  top: auto;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}

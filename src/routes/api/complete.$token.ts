@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { captureRequest, completeRun, isValidToken, readCapped } from '~/server/ingest.server'
+import { asVisit, captureRequest, isValidToken, readCapped, submitTyped } from '~/server/ingest.server'
+import { HIDDEN_FIELD, hiddenValue } from '~/lib/task-phrase'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -7,7 +8,7 @@ const json = (body: unknown, status = 200) =>
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   })
 
-/** JS-enhanced task submission: verifies the code and returns the confirmation code. */
+/** JS-enhanced task submission: checks what was typed and completes the run. The answer says only whether it matched. */
 export const Route = createFileRoute('/api/complete/$token')({
   server: {
     handlers: {
@@ -15,18 +16,22 @@ export const Route = createFileRoute('/api/complete/$token')({
         if (!isValidToken(params.token)) return json({ ok: false, error: 'unknown_run' }, 404)
         const body = await readCapped(request)
         if (body === null) return json({ ok: false, error: 'too_large' }, 413)
-        let parsed: { code?: unknown; behavior?: unknown }
+        let parsed: { code?: unknown; behavior?: unknown; v?: unknown; [HIDDEN_FIELD]?: unknown }
         try {
           parsed = JSON.parse(body)
         } catch {
           return json({ ok: false, error: 'bad_json' }, 400)
         }
-        const res = await completeRun(params.token, String(parsed.code ?? ''), {
+        const visit = asVisit(parsed.v)
+        const res = await submitTyped(params.token, String(parsed.code ?? ''), {
           method: 'js',
+          // what the form's honeypot field held; a person leaves it empty
+          hidden: hiddenValue(parsed[HIDDEN_FIELD]),
           behavior: parsed.behavior ?? null,
-          request: captureRequest(request, 'complete'),
+          request: captureRequest(request, 'complete', params.token),
+          ...(visit ? { _v: visit } : {}),
         })
-        return json(res)
+        return json(res.ok ? { ok: true } : res)
       },
     },
   },
