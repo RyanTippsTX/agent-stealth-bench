@@ -91,6 +91,14 @@ The gap between such a product and this demo is roughly:
 3. Store fingerprints from benchmark runs and group them. Agent fleets run from shared images, so their Device IDs should repeat across unrelated users: a detection signal that needs no new probe.
 4. Add a TCP fingerprint once the run page is served through our own edge (see [`advanced-signals.md`](advanced-signals.md)).
 
+## Fast follows
+
+Three items came up while the benchmark's signals were being extended. Each is useful only for recognising devices, so none was built with the signals; they are the next change to this page.
+
+1. **A same-network check between two open browsers.** Two browsers whose STUN-reported addresses match are behind the same router. A direct WebRTC connection between them that settles with near-zero delay says more: the same network, or the same machine. It needs both browsers open at once and a signalling channel between them, so it cannot be compared against a stored visit, and pairing every visitor with every other is impractical. Its place is a "both open now" confirmation on the comparison view, for two snapshots the page already suspects are one device. The benchmark's WebRTC probe (`src/probe/webrtc.ts`) already gathers the candidates this would start from. No vendor write-up of this was found, so treat it as an experiment.
+2. **Group stored fingerprints across runs** (step 3 below). With the benchmark's volume it would only ever fire for a few popular hosted agents, so on a run it belongs as unscored information: "this fingerprint also arrived from other addresses". One person re-running an agent must not count, which is why the match has to be across addresses.
+3. **The STUN-reported address as an input.** The benchmark now stores it per run. On this page it would join the address the request came from as a second, harder to hide network hint.
+
 ## Sources
 
 - Cao, Li, Wijmans: "(Cross-)Browser Fingerprinting via OS and Hardware Level Features", NDSS 2017. The original cross-browser result.

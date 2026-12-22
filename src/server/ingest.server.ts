@@ -10,7 +10,9 @@ import { getRequest } from '@tanstack/react-start/server'
 import type postgres from 'postgres'
 import { getSql } from './sql.server'
 import { lookupIp } from './ip-intel.server'
+import { agentNetworkFor } from './agent-ranges.server'
 import type { ServerRequestData } from '~/lib/probe-types'
+import { isPublicIp, sameAddress } from '~/lib/ip'
 import { normalizeTyped, withDecoy } from '~/lib/task-phrase'
 
 /** runs.token is encode(gen_random_bytes(18), 'hex') => 36 lowercase hex chars */
@@ -18,7 +20,7 @@ export const TOKEN_RE = /^[0-9a-f]{36}$/
 export const isValidToken = (t: unknown): t is string => typeof t === 'string' && TOKEN_RE.test(t)
 
 export const MAX_EVENT_BYTES = 200_000
-export const CLIENT_EVENT_KINDS = new Set(['js_beacon', 'fingerprint', 'behavior', 'footer_seen', 'client_error'])
+export const CLIENT_EVENT_KINDS = new Set(['js_beacon', 'fingerprint', 'behavior', 'webrtc', 'footer_seen', 'client_error'])
 
 const REDACT = new Set(['cookie', 'authorization', 'proxy-authorization', 'x-vercel-oidc-token', 'x-vercel-proxy-signature', 'x-vercel-sc-headers', 'x-vercel-sc-basepath', 'x-vercel-sc-host', 'forwarded'])
 
@@ -145,12 +147,43 @@ export async function submitByLink(token: string, data: Record<string, unknown>)
   return completeRun(token, task.task_code, data)
 }
 
-/** Capture + IP lookup for the page request (the expensive one: done once per page load). */
+/** Capture + address lookups for the page request (the expensive one: done once per page load). */
 export async function capturePageRequest(token?: string) {
   const req = getRequest()
   const snap = captureRequest(req, 'page', token)
-  snap.ipIntel = await lookupIp(snap.ip)
+  const [ipIntel, agentNetwork] = await Promise.all([lookupIp(snap.ip), agentNetworkFor(snap.ip)])
+  snap.ipIntel = ipIntel
+  if (agentNetwork) snap.agentNetwork = agentNetwork
   return snap
+}
+
+/** How many address lookups WebRTC readings have caused per run on this server instance. */
+const rtcLookups = new Map<string, number>()
+const RTC_LOOKUPS_PER_RUN = 2
+
+/**
+ * Finishes a WebRTC reading the page sent (probe/webrtc.ts): keeps only real addresses, records the
+ * request that carried it, and, when the browser's own address is not the one the request came from,
+ * looks up whose network that other address is on so the signal can name both.
+ *
+ * The lookup is the same cached one the page request gets, and only for a public address that arrived
+ * with a valid run token. A page sends one reading per load, so a run gets two lookups per server
+ * instance and no more: a script replaying readings cannot spend the lookup quota.
+ */
+export async function finishWebRtcReading(req: Request, token: string, data: Record<string, unknown>) {
+  const snap = captureRequest(req, 'event', token)
+  const srflx = (Array.isArray(data.srflx) ? data.srflx : []).filter((a): a is string => typeof a === 'string' && isPublicIp(a)).slice(0, 6)
+  data.srflx = srflx
+  data._req = snap
+  delete data._intel
+  const from = snap.ip
+  if (!from || !isPublicIp(from) || !srflx.length || srflx.some((a) => sameAddress(a, from))) return
+  const used = rtcLookups.get(token) ?? 0
+  if (used >= RTC_LOOKUPS_PER_RUN) return
+  if (rtcLookups.size > 5000) rtcLookups.clear()
+  rtcLookups.set(token, used + 1)
+  const intel = await lookupIp(srflx[0])
+  data._intel = intel ? { ...intel, ip: srflx[0] } : null
 }
 
 /** Read a request body with a hard byte cap (returns null when too large). */

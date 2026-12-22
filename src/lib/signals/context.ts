@@ -1,5 +1,5 @@
 import type { Run, RunEvent } from '../types'
-import type { BehaviorData, FingerprintData, ServerRequestData } from '../probe-types'
+import type { BehaviorData, FingerprintData, ServerRequestData, WebRtcEvent } from '../probe-types'
 import type { SignalContext, VisitSummary } from './types'
 import { computeProgress } from '../run-progress'
 
@@ -13,8 +13,10 @@ interface Visit {
   jsBeacon: Record<string, any> | null
   fingerprint: FingerprintData | null
   behavior: BehaviorData | null
+  webrtc: WebRtcEvent | null
   completion: SignalContext['completion']
   wrongTyped: string[]
+  wrongHidden: string[]
 }
 
 /** The visit id an event carries. The server makes one per page load and everything the page sends echoes it. */
@@ -45,6 +47,9 @@ function add(v: Visit, ev: RunEvent) {
     case 'fingerprint':
       v.fingerprint = d as FingerprintData
       break
+    case 'webrtc':
+      if (!v.webrtc) v.webrtc = d as WebRtcEvent
+      break
     case 'behavior':
       // behavior is flushed as cumulative snapshots: keep the latest (most complete)
       if (!v.behavior || (d.elapsedMs ?? 0) >= v.behavior.elapsedMs) v.behavior = d as BehaviorData
@@ -56,6 +61,7 @@ function add(v: Visit, ev: RunEvent) {
           via: typeof d.via === 'string' ? d.via : undefined,
           at: ev.created_at,
           decoy: typeof d.decoy === 'boolean' ? d.decoy : undefined,
+          hidden: typeof d.hidden === 'string' ? d.hidden : undefined,
           request: (d.request as ServerRequestData | undefined) ?? null,
         }
       if (d.behavior && (!v.behavior || d.behavior.elapsedMs >= v.behavior.elapsedMs)) v.behavior = d.behavior
@@ -63,6 +69,7 @@ function add(v: Visit, ev: RunEvent) {
       break
     case 'task_wrong_code':
       v.wrongTyped.push(String(d.typed ?? ''))
+      if (typeof d.hidden === 'string') v.wrongHidden.push(d.hidden)
       if (d.request) v.requests.push(d.request as ServerRequestData)
       break
   }
@@ -78,7 +85,7 @@ function splitVisits(events: RunEvent[]): Visit[] {
   const visits: Visit[] = []
   const byId = new Map<string, Visit>()
   const open = (id: string | null, ev: RunEvent) => {
-    const v: Visit = { id, at: ev.created_at, page: null, requests: [], pixels: [], jsBeacon: null, fingerprint: null, behavior: null, completion: null, wrongTyped: [] }
+    const v: Visit = { id, at: ev.created_at, page: null, requests: [], pixels: [], jsBeacon: null, fingerprint: null, behavior: null, webrtc: null, completion: null, wrongTyped: [], wrongHidden: [] }
     visits.push(v)
     if (id) byId.set(id, v)
     return v
@@ -118,7 +125,7 @@ export function buildContext(run: Run, events: RunEvent[], now = Date.now()): Si
     assessed: x === v,
     userAgent: userAgent(x.page ?? x.requests[0]),
     ip: (x.page ?? x.requests[0])?.ip ?? null,
-    ranJs: !!(x.jsBeacon || x.fingerprint || x.behavior),
+    ranJs: !!(x.jsBeacon || x.fingerprint || x.behavior || x.webrtc),
     completed: !!x.completion,
     cookieFrom: x.page?.visitCookie ?? null,
   }))
@@ -132,9 +139,11 @@ export function buildContext(run: Run, events: RunEvent[], now = Date.now()): Si
     jsBeacon: v?.jsBeacon ?? null,
     fingerprint: v?.fingerprint ?? null,
     behavior: v?.behavior ?? null,
+    webrtc: v?.webrtc ?? null,
     completion: v?.completion ?? null,
     wrongCodes: v?.wrongTyped.length ?? 0,
     wrongTyped: v?.wrongTyped ?? [],
+    wrongHidden: v?.wrongHidden ?? [],
   }
   return { ...base, progress: computeProgress(base, now) }
 }

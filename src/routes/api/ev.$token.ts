@@ -3,6 +3,7 @@ import {
   CLIENT_EVENT_KINDS,
   asVisit,
   captureRequest,
+  finishWebRtcReading,
   isValidToken,
   readCapped,
   recordEvent,
@@ -36,6 +37,7 @@ export const Route = createFileRoute('/api/ev/$token')({
         if (visit) data._v = visit
         else delete data._v
         if (kind === 'js_beacon') data._req = captureRequest(request, 'event', params.token)
+        if (kind === 'webrtc') await finishWebRtcReading(request, params.token, data)
         const ok = await recordEvent(params.token, kind, data)
         return json({ ok }, ok ? 200 : 404)
       },

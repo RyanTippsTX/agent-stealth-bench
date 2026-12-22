@@ -77,3 +77,12 @@ export function shownWords(code: string): { text: string; hidden: boolean }[] {
 
 /** What a visitor typed, tidied before it is compared: outer spaces dropped, and any run of spaces, hyphens or underscores read as one space. */
 export const normalizeTyped = (typed: string) => typed.trim().replace(/[\s\-_]+/g, ' ')
+
+/**
+ * The name of the task form's honeypot field: a text input in the markup that is kept off the screen,
+ * out of the Tab order and away from screen readers. Whatever a submission puts in it is recorded.
+ */
+export const HIDDEN_FIELD = 'confirm'
+
+/** What a submission put in the honeypot field, trimmed for storage; '' when it sent nothing. */
+export const hiddenValue = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 80) : '')

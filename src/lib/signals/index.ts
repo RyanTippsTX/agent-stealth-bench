@@ -10,6 +10,7 @@ import { serverSignals } from './defs-server'
 import { jsSignals } from './defs-js'
 import { automationSignals, fingerprintSignals } from './defs-automation'
 import { behaviorSignals } from './defs-behavior'
+import { webrtcSignals } from './defs-webrtc'
 import type { RunProgress } from '../run-progress'
 import { classifyObserved, type ObservedClient } from '../tiers'
 import { CATEGORY_META, type EvaluatedSignal, type SignalCategory, type SignalDef, type VisitSummary } from './types'
@@ -20,6 +21,7 @@ export const SIGNALS: SignalDef[] = [
   ...serverSignals,
   ...jsSignals,
   ...automationSignals,
+  ...webrtcSignals,
   ...fingerprintSignals,
   ...behaviorSignals,
 ]

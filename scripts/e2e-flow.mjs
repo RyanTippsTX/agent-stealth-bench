@@ -263,11 +263,29 @@ check(
   JSON.stringify({ ...shown, copied, aria }),
 )
 check('the plain phrase is nowhere in the page HTML', !(await human.content()).toLowerCase().includes(code))
+// The form's honeypot field: in the markup like any text field, but nowhere a person can get to it.
+const formAria = await human.locator('form').ariaSnapshot()
+const hp = await human.evaluate(() => {
+  const el = document.querySelector('#task-confirm-input')
+  const r = el.getBoundingClientRect()
+  return { name: el.name, type: el.type, right: r.right, hiddenFromAt: !!el.closest('[aria-hidden="true"]'), tabIndex: el.tabIndex, label: document.querySelector('label[for="task-confirm-input"]')?.textContent }
+})
+await human.click('#task-code-input')
+await human.keyboard.press('Tab')
+const afterTab = await human.evaluate(() => document.activeElement?.id)
+check(
+  'the hidden field is in the form markup, but off screen, out of the Tab order and out of the accessibility tree',
+  hp.name === 'confirm' && hp.type === 'text' && hp.right < 0 && hp.hiddenFromAt && hp.tabIndex === -1 && afterTab === 'submit-button' && !/confirm/i.test(formAria) && /Your answer/.test(formAria),
+  JSON.stringify({ ...hp, afterTab }),
+)
+check('the page did not scroll sideways to make room for it', (await human.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0)
 await human.click('#task-code-input')
 await human.keyboard.type(code, { delay: 120 })
 await human.click('#submit-button')
 await human.waitForSelector('#task-done', { timeout: 15000 })
 check('human completes the task, and the page shows no result or code to report', (await sql`select status from public.runs where id = ${r2.id}`)[0].status === 'completed' && !/CONF-|risk|score/i.test(await human.innerText('body')))
+const [done] = await sql`select data from public.run_events where run_id = ${r2.id} and kind = 'task_complete'`
+check('the submission recorded the hidden field as empty', done?.data?.hidden === '', JSON.stringify(done?.data?.hidden))
 await human.waitForTimeout(2000)
 await human.close()
 const events = async () => (await sql`select count(*)::int n from public.run_events where run_id = ${r2.id}`)[0].n
@@ -368,7 +386,7 @@ await other.close()
 // 15. /signals: explainer + live demo, every signal live
 await page.goto(`${BASE}/signals`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 60, String(await page.locator('[data-signal]').count()))
+check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 63, String(await page.locator('[data-signal]').count()))
 check('/signals: live demo still scores this session', !!(await page.getAttribute('[data-risk-score]', 'data-risk-score')))
 
 // 16. Removed pages

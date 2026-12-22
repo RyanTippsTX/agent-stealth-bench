@@ -4,6 +4,7 @@ import type {
   BehaviorData,
   FingerprintData,
   ServerRequestData,
+  WebRtcEvent,
 } from '../probe-types'
 
 /**
@@ -107,8 +108,16 @@ export interface SignalContext {
   jsBeacon: Record<string, any> | null
   fingerprint: FingerprintData | null
   behavior: BehaviorData | null
-  /** `decoy`: whether the phrase was typed with the hidden decoy word; absent when nothing was typed */
-  completion: { method: string; via?: string; at: string; decoy?: boolean; request: ServerRequestData | null } | null
+  /** what STUN servers reported as the browser's own address; null when the page sent no reading */
+  webrtc: WebRtcEvent | null
+  /**
+   * `decoy`: whether the phrase was typed with the hidden decoy word; absent when nothing was typed.
+   * `hidden`: what the submission put in the form's hidden field ('' for nothing); absent when no form
+   * was submitted or the run predates the field.
+   */
+  completion: { method: string; via?: string; at: string; decoy?: boolean; hidden?: string; request: ServerRequestData | null } | null
+  /** what each refused attempt put in the form's hidden field, for the attempts that recorded it */
+  wrongHidden: string[]
   wrongCodes: number
   /** what was typed in each refused attempt */
   wrongTyped: string[]

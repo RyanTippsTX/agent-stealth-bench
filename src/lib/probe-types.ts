@@ -1,4 +1,5 @@
 /** Shapes of the jsonb payloads stored in run_events (shared by the probe, the server and the analysis). */
+import type { AgentNetwork } from './agent-ranges'
 
 export interface ServerRequestData {
   path: string
@@ -11,6 +12,11 @@ export interface ServerRequestData {
   geo: { country?: string; region?: string; city?: string; timezone?: string; latitude?: string; longitude?: string }
   tls: { ja4?: string; ja3?: string; [k: string]: string | undefined }
   ipIntel: IpIntel | null
+  /**
+   * The address checked against the lists AI vendors publish for their own agents. Page requests only;
+   * absent for a private address and in requests captured before this existed.
+   */
+  agentNetwork?: AgentNetwork | null
   source: 'page' | 'pixel' | 'event' | 'submit' | 'complete'
   /**
    * The visit id in the cookie the task page set for this run, when the request carried one; null when
@@ -209,6 +215,37 @@ export interface BehaviorData {
   agentUi?: string[]
   /** null when the browser has no speech synthesis (absent in runs recorded before this existed) */
   voices?: VoiceReading | null
+}
+
+/**
+ * What public STUN servers told the browser about its own address (probe/webrtc.ts): the address its
+ * UDP traffic leaves from, which a web proxy usually does not carry.
+ */
+export interface WebRtcData {
+  /** the browser has RTCPeerConnection at all */
+  supported: boolean
+  /** the public addresses the STUN servers reported for this browser (server-reflexive candidates) */
+  srflx: string[]
+  /** ICE candidates gathered, by type. Local (host) addresses are counted, never stored. */
+  candidates: { host: number; srflx: number; relay: number; other: number }
+  /**
+   * Why the probe stopped: a STUN answer came ('answered'), gathering finished ('complete'), nothing
+   * came in time ('timeout'), the browser threw ('error'), or there is no WebRTC ('unsupported').
+   */
+  ended: 'answered' | 'complete' | 'timeout' | 'error' | 'unsupported'
+  error?: string
+  ms: number
+}
+
+/** A WebRTC reading as stored: the page's report plus what the server adds when it arrives. */
+export interface WebRtcEvent extends WebRtcData {
+  /** the request that delivered the reading */
+  _req?: ServerRequestData
+  /**
+   * Whose network the STUN-reported address is on. Looked up only when that address differs from the
+   * one the request came from, so the two networks can be named and compared.
+   */
+  _intel?: (IpIntel & { ip: string }) | null
 }
 
 export interface CompletionData {

@@ -7,6 +7,7 @@ import { onSummaryClick } from '~/lib/expand'
 import { STATUS_STYLE, StatusPill } from '~/components/Status'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
+import { probeWebRtc } from '~/probe/webrtc'
 import { demoBeacon, loadDemoPage } from '~/server/demo.functions'
 import {
   SIGNALS,
@@ -18,7 +19,7 @@ import {
   type SignalCategory,
 } from '~/lib/signals'
 import { analyzeLive } from '~/lib/signals/live'
-import type { BehaviorData, FingerprintData, ServerRequestData } from '~/lib/probe-types'
+import type { BehaviorData, FingerprintData, ServerRequestData, WebRtcData } from '~/lib/probe-types'
 
 /**
  * /signals: a public, noindex page that runs the benchmark's signal registry on the visitor's own
@@ -76,6 +77,9 @@ const STAGE_OF = new Map<string, StageKey>(
   STAGES.flatMap((st) => SIGNALS.filter((s) => st.categories.includes(s.category)).map((s) => [s.id, st.key] as const)),
 )
 
+/** Signals of the browser stage that wait on a network answer and can arrive up to three seconds late. */
+const LATE_SIGNALS = new Set(['webrtc_address', 'webrtc_available'])
+
 /** What the visitor can do to make a behavior signal observable (shown while it's still "not observed"). */
 const BEHAVIOR_HINTS: Record<string, string> = {
   event_trust: 'Move, click or type anything. Every event is checked for isTrusted.',
@@ -104,6 +108,8 @@ function DemoPage() {
   const [beaconDone, setBeaconDone] = useState(false)
   const [fingerprint, setFingerprint] = useState<FingerprintData | null>(null)
   const [fpDone, setFpDone] = useState(false)
+  const [webrtc, setWebrtc] = useState<WebRtcData | null>(null)
+  const [rtcDone, setRtcDone] = useState(false)
   const [pixels, setPixels] = useState<string[]>([])
   const [behavior, setBehavior] = useState<BehaviorData | null>(null)
   const [feed, setFeed] = useState<FeedItem[]>([])
@@ -130,6 +136,10 @@ function DemoPage() {
       .then((fp) => live && setFingerprint(fp))
       .catch(() => undefined)
       .finally(() => live && setFpDone(true))
+    probeWebRtc()
+      .then((w) => live && setWebrtc(w))
+      .catch(() => undefined)
+      .finally(() => live && setRtcDone(true))
     let po: PerformanceObserver | null = null
     try {
       po = new PerformanceObserver((list) => {
@@ -178,8 +188,8 @@ function DemoPage() {
   }, [])
 
   const analysis = useMemo(
-    () => analyzeLive({ page, jsRan: hydrated, beacon, pixels, fingerprint, behavior }, servedAt),
-    [page, hydrated, beacon, pixels, fingerprint, behavior, servedAt],
+    () => analyzeLive({ page, jsRan: hydrated, beacon, pixels, fingerprint, behavior, webrtc }, servedAt),
+    [page, hydrated, beacon, pixels, fingerprint, behavior, webrtc, servedAt],
   )
 
   const browserPhase: Phase = !hydrated ? 'ssr' : beaconDone && fpDone ? 'ready' : 'checking'
@@ -189,12 +199,14 @@ function DemoPage() {
     const pendingText = (ph: Phase) => (ph === 'ssr' ? 'Waiting for JavaScript…' : 'Checking…')
     return analysis.signals.map((s): DisplaySignal => {
       const stage = STAGE_OF.get(s.id)
-      const ph = stage === 'browser' ? browserPhase : stage === 'behavior' ? behaviorPhase : 'ready'
+      let ph = stage === 'browser' ? browserPhase : stage === 'behavior' ? behaviorPhase : 'ready'
+      // the WebRTC probe waits on a network answer, so its two signals can settle after the rest
+      if (ph === 'ready' && LATE_SIGNALS.has(s.id) && !rtcDone) ph = 'checking'
       if (ph !== 'ready') return { id: s.id, status: 'na', summary: pendingText(ph), phase: 'pending' }
       if (stage === 'behavior' && s.status === 'na' && BEHAVIOR_HINTS[s.id]) return { ...s, phase: 'waiting' }
       return { ...s, phase: 'observed' }
     })
-  }, [analysis, browserPhase, behaviorPhase])
+  }, [analysis, browserPhase, behaviorPhase, rtcDone])
 
   const risk = useMemo(() => computeRisk(display), [display])
   const counts = { pass: 0, warn: 0, fail: 0, info: 0, na: 0 }

@@ -1,6 +1,7 @@
 import type { SignalDef } from './types'
 import { matchBotKeywords, parseUa, platformToOs } from './ua'
 import { readJa4, type BrowserFamily } from './ja4'
+import { describeMatches } from '../agent-ranges'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const pageHeaders = (ctx: Parameters<SignalDef['evaluate']>[0]) => ctx.page?.headers ?? null
@@ -187,15 +188,26 @@ export const serverSignals: SignalDef[] = [
     name: 'IP reputation (datacenter / VPN / proxy)',
     category: 'network',
     weight: 4,
-    how: 'Your IP address reveals what kind of network you\'re on. People browse from home and mobile networks; bots usually run in cloud data centers like AWS, and VPNs, proxies and Tor add more risk.',
-    evade: 'Route through residential or mobile proxies, or run the agent on the user\'s own machine/browser (local agents inherit the user\'s home IP — the single biggest advantage of extension-based agents).',
+    how: 'Your IP address reveals what kind of network you\'re on. People browse from home and mobile networks; bots usually run in cloud data centers like AWS, and VPNs, proxies and Tor add more risk. Some AI vendors also publish the addresses their own agents and fetchers browse from, so a visit from one of those is recognised by name, however human the browser looks.',
+    evade: 'Route through residential or mobile proxies, or run the agent on the user\'s own machine/browser (local agents inherit the user\'s home IP — the single biggest advantage of extension-based agents). An agent a vendor hosts browses from that vendor\'s published addresses and cannot change them.',
     evaluate(ctx) {
       const p = ctx.page
       if (!p) return na('No page request recorded.')
       const intel = p.ipIntel
       if (!p.ip) return na('Client IP not available.')
-      if (!intel) return { status: 'na', summary: `IP ${p.ip}: not looked up (local/private address).` }
-      if (!intel.ok) return { status: 'na', summary: `IP lookup failed: ${intel.error ?? 'unknown'}`, evidence: { ip: p.ip } }
+      // the vendors' own published lists: a match names the agent and needs no reputation lookup
+      const agents = p.agentNetwork
+      const named = agents?.matches.length ? describeMatches(agents.matches) : null
+      const lists = !agents
+        ? undefined
+        : agents.checked === 0
+          ? 'not checked'
+          : `${agents.checked} checked${agents.missing.length ? `, ${agents.missing.length} unavailable` : ''}${agents.oldest ? `, oldest copy from ${agents.oldest.slice(0, 10)}` : ''}`
+      if (!intel || !intel.ok) {
+        if (named) return { status: 'fail', summary: `A published address of ${named}.`, evidence: { ip: p.ip, agentLists: lists, published: agents!.matches } }
+        if (!intel) return { status: 'na', summary: `IP ${p.ip}: not looked up (local/private address).` }
+        return { status: 'na', summary: `IP lookup failed: ${intel.error ?? 'unknown'}`, evidence: { ip: p.ip, agentLists: lists } }
+      }
       const org = intel.company || intel.asnOrg || 'unknown network'
       const flags = [
         intel.isDatacenter && 'datacenter/hosting',
@@ -205,9 +217,11 @@ export const serverSignals: SignalDef[] = [
         intel.isAbuser && 'abuse-listed',
         intel.isCrawler && 'known crawler',
       ].filter(Boolean) as string[]
-      const evidence = { ip: p.ip, asn: intel.asn, org, type: intel.asnType ?? intel.companyType, flags }
+      const evidence = { ip: p.ip, asn: intel.asn, org, type: intel.asnType ?? intel.companyType, flags, agentLists: lists, ...(named ? { published: agents!.matches } : {}) }
+      const network = `${org}${intel.asn ? ` (AS${intel.asn})` : ''}`
+      if (named) return { status: 'fail', summary: `A published address of ${named}. Network: ${flags.length ? `${flags.join(', ')} — ` : ''}${network}`, evidence }
       if (intel.isDatacenter || intel.isTor || intel.isAbuser || intel.isCrawler)
-        return { status: 'fail', summary: `${flags.join(', ')} — ${org}${intel.asn ? ` (AS${intel.asn})` : ''}`, evidence }
+        return { status: 'fail', summary: `${flags.join(', ')} — ${network}`, evidence }
       if (intel.isVpn || intel.isProxy) return { status: 'warn', summary: `${flags.join(', ')} — ${org}`, evidence }
       return { status: 'pass', summary: `Residential/business network — ${org}${intel.isMobile ? ' (mobile carrier)' : ''}`, evidence }
     },

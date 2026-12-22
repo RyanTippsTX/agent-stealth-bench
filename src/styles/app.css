@@ -118,3 +118,15 @@
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* The task form's honeypot field (src/routes/r.$token.tsx): in the markup, never on screen. It is moved
+   far off the left edge inside a 1px box, the way form honeypots usually are, and not `display: none`,
+   so it still looks fillable to anything that does not check where an element is drawn. */
+.hp {
+  position: absolute;
+  left: -9999px;
+  top: auto;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}

@@ -2,6 +2,7 @@
 --
 --   users ─< runs ─< run_events (raw jsonb)
 --   ip_reputation_cache (standalone)
+--   agent_ip_lists (standalone)
 --
 -- Identity is anonymous: a user is a random secret in an httpOnly cookie, stored here only as its
 -- sha256. There is no Supabase Auth in the app.
@@ -27,6 +28,7 @@ drop table if exists public.owner_credentials cascade;
 drop table if exists public.owners cascade;
 drop table if exists public.users cascade;
 drop table if exists public.ip_reputation_cache cascade;
+drop table if exists public.agent_ip_lists cascade;
 
 -- 2. Tables.
 create table public.users (
@@ -84,6 +86,17 @@ create table public.ip_reputation_cache (
   updated_at timestamptz not null default now()
 );
 create index ip_reputation_cache_updated_at_idx on public.ip_reputation_cache(updated_at);
+
+-- The address lists AI vendors publish for their own agents, one row per source, holding the file as
+-- it was served. The app downloads them and reads them back (src/server/agent-ranges.server.ts).
+create table public.agent_ip_lists (
+  source text primary key check (char_length(source) between 1 and 64),
+  -- null until the first successful download
+  body text check (body is null or char_length(body) <= 300000),
+  fetched_at timestamptz,
+  -- the last download attempt, successful or not; a failed source is retried at most hourly
+  attempted_at timestamptz not null default now()
+);
 
 -- 3. Functions. The run page writes only through these; the run token is the credential.
 create function public.get_run_task(p_token text)
@@ -202,8 +215,9 @@ alter table public.users enable row level security;
 alter table public.runs enable row level security;
 alter table public.run_events enable row level security;
 alter table public.ip_reputation_cache enable row level security;
+alter table public.agent_ip_lists enable row level security;
 
-revoke all on table public.users, public.runs, public.run_events, public.ip_reputation_cache from public, anon, authenticated;
+revoke all on table public.users, public.runs, public.run_events, public.ip_reputation_cache, public.agent_ip_lists from public, anon, authenticated;
 revoke all on sequence public.run_events_id_seq from public, anon, authenticated;
 
 revoke execute on function public.get_run_task(text) from public, anon, authenticated;
@@ -215,13 +229,14 @@ revoke execute on function public.upsert_ip_reputation_cache(text, jsonb) from p
 -- The backend role has full control of the app's data (it is not the table owner, so RLS applies
 -- to it and it gets explicit policies). It gets nothing outside public: Supabase's auth, storage
 -- and other platform schemas are untouched.
-grant all on table public.users, public.runs, public.run_events, public.ip_reputation_cache to agent_stealth_bench_backend;
+grant all on table public.users, public.runs, public.run_events, public.ip_reputation_cache, public.agent_ip_lists to agent_stealth_bench_backend;
 grant all on sequence public.run_events_id_seq to agent_stealth_bench_backend;
 
 create policy backend_all on public.users for all to agent_stealth_bench_backend using (true) with check (true);
 create policy backend_all on public.runs for all to agent_stealth_bench_backend using (true) with check (true);
 create policy backend_all on public.run_events for all to agent_stealth_bench_backend using (true) with check (true);
 create policy backend_all on public.ip_reputation_cache for all to agent_stealth_bench_backend using (true) with check (true);
+create policy backend_all on public.agent_ip_lists for all to agent_stealth_bench_backend using (true) with check (true);
 
 grant execute on function public.get_run_task(text) to agent_stealth_bench_backend;
 grant execute on function public.record_run_event(text, text, jsonb) to agent_stealth_bench_backend;

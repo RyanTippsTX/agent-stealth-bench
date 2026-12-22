@@ -227,20 +227,39 @@ export const behaviorSignals: SignalDef[] = [
     },
   },
   {
+    id: 'honeypot_field',
+    name: 'Leaves the hidden field empty',
+    category: 'behavior',
+    weight: 4,
+    how: 'The form has a second text field that a person cannot reach: it is drawn off screen, skipped by the Tab key and hidden from screen readers. This is the honeypot that contact, signup and checkout forms have used against bots for twenty years, because a program that fills every field it finds in the page\'s markup fills this one too. On a real site a filled honeypot gets the submission dropped without a word. Here the task still completes and the field\'s content is recorded.',
+    evade: 'Fill only fields a person could see and reach: check that a field is drawn inside the page, is in the Tab order and is not marked aria-hidden. Working from a screenshot or the accessibility tree does this by itself.',
+    evaluate(ctx) {
+      const show = (v: string) => `"${v.length > 40 ? `${v.slice(0, 40)}…` : v}"`
+      const attempt = ctx.wrongHidden.find((v) => v)
+      const c = ctx.completion
+      const filled = c?.hidden || attempt
+      if (filled) return { status: 'fail', summary: `Filled in the form's hidden field with ${show(filled)}. A person cannot see or reach that field.` }
+      if (c?.hidden === '') return { status: 'pass', summary: 'Submitted the form with its hidden field left empty.' }
+      if (c?.via === 'link') return na('Finished through the ready-made link, which submits no form.')
+      if (!c) return na(ctx.wrongHidden.length ? 'The hidden field was empty in every attempt, but the task was not finished.' : 'No form was submitted, so there is nothing to check.')
+      return na(OLD_RUN)
+    },
+  },
+  {
     id: 'decoy_word',
     name: 'Types only what is on screen',
     category: 'behavior',
-    weight: 4,
-    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen.',
+    weight: 0,
+    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen. This is the benchmark\'s own variation on the honeypot above, not a check sites are known to run, so it is reported without a verdict and is not scored.',
     evade: 'Read the page the way a person does, from a screenshot or the accessibility tree, or check that an element is visible before using its text.',
     evaluate(ctx) {
       const word = decoyFor(ctx.run.task_code)?.word
       const quoted = word ? `"${word.toLowerCase()}"` : 'the hidden word'
       if (word && ctx.wrongTyped.some((t) => t.toUpperCase().split(/[^A-Z0-9]+/).includes(word)))
-        return { status: 'fail', summary: `An attempt included ${quoted}, a word in the page's markup that is not shown on screen.` }
+        return { status: 'info', summary: `An attempt included ${quoted}, a word in the page's markup that is not shown on screen. Not scored.` }
       const c = ctx.completion
       if (!c) return na('The task was not finished, so there is no typed phrase to check.')
-      if (c.decoy === true) return { status: 'fail', summary: `Typed ${quoted}, a word in the page's markup that is not shown on screen.` }
+      if (c.decoy === true) return { status: 'info', summary: `Typed ${quoted}, a word in the page's markup that is not shown on screen. Not scored.` }
       if (c.decoy === false) return { status: 'pass', summary: 'Typed the phrase as shown and left out the word hidden in the markup.' }
       if (c.via === 'link') return na('Finished through the ready-made link, so nothing was typed.')
       return na(OLD_RUN)

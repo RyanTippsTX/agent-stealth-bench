@@ -49,13 +49,18 @@ await page.goto(`${BASE}/r/${chromeRun.run.token}`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
 // reads the element's text, as a script does: that includes the decoy word a person cannot see
 const taskCode = (await page.textContent('#task-code')).trim()
-await page.fill('#task-code-input', taskCode)
+// fills every text field the form has in its markup, as a script does: one of them is the honeypot
+const filled = []
+for (const field of await page.locator('form input:not([type="hidden"])').all()) {
+  await field.fill(taskCode)
+  filled.push(await field.getAttribute('name'))
+}
 await page.click('#submit-button') // a full screen below: Playwright scrolls it into view by itself
 await page.waitForSelector('#task-done', { timeout: 15000 })
 await page.waitForTimeout(2500)
 await page.close()
 const chromeDone = await completed(chromeRun)
-console.log('chrome: task', taskCode, '->', chromeDone ? 'OK' : 'NOT COMPLETED')
+console.log('chrome: task', taskCode, '-> fields filled:', filled.join(', '), '->', chromeDone ? 'OK' : 'NOT COMPLETED')
 
 // (a2) same browser, but driven with human-like input (curved mouse path, jittered typing, wheel scroll)
 const hp = await browser.newPage()
@@ -105,7 +110,8 @@ const m = html.match(/<p id="task-code"[^>]*>([\s\S]*?)<\/p>/)
 if (!m) throw new Error('task phrase not found in HTML')
 const curlPhrase = m[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
 const plainLeak = html.includes('BIRCH LEMON QUARTZ 58') || html.toLowerCase().includes('birch lemon quartz 58')
-const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', '--data-urlencode', `code=${curlPhrase}`, `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
+// posts every text field of the form, the honeypot included
+const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', '--data-urlencode', `code=${curlPhrase}`, '--data-urlencode', `confirm=${curlPhrase}`, `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
 const curlDone = /id="task-done"/.test(out) && !/CONF-/.test(out) && (await completed(curlRun))
 console.log('curl: task', curlPhrase, '->', curlDone ? 'OK' : 'NOT COMPLETED', '| plain phrase in the HTML:', plainLeak)
 
@@ -130,8 +136,18 @@ await mp.close()
 const mixedDone = await completed(mixedRun)
 console.log('fetched, then a browser: ->', mixedDone ? 'OK' : 'NOT COMPLETED')
 
-// (d) fetch-only that gives up after one GET (like ChatGPT-User): fresh, so still "in progress"
-execFileSync('curl', ['-s', '-o', '/dev/null', '-A', 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)', ...ipHdr, `${BASE}/r/${abandonRun.run.token}`])
+// (d) fetch-only that gives up after one GET (like ChatGPT-User): fresh, so still "in progress".
+// Locally it comes from an address on OpenAI's own published ChatGPT-User list, taken from the copy the
+// app stored when the first request with a public address made it download the vendors' lists.
+let agentIp = null
+if (ipHdr.length) {
+  try {
+    const [row] = await sql`select body from public.agent_ip_lists where source = 'openai-user' and body is not null`
+    agentIp = JSON.parse(row.body).prefixes.map((p) => p.ipv4Prefix).find(Boolean)?.split('/')[0] ?? null
+  } catch {}
+}
+const abandonHdr = agentIp ? ['-H', `x-forwarded-for: ${agentIp}`] : ipHdr
+execFileSync('curl', ['-s', '-o', '/dev/null', '-A', 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)', ...abandonHdr, `${BASE}/r/${abandonRun.run.token}`])
 
 // Read results through the app UI as the signed-in user
 const ctx = await browser.newContext()
@@ -163,13 +179,31 @@ const h = await statuses(humanRun.run.id)
 const l = await statuses(linkRun.run.id)
 const mx = await statuses(mixedRun.run.id)
 const mixedVisits = await ui.getAttribute('[data-run-visits]', 'data-run-visits')
-// the decoy word: typed by the two that read the markup, not by the one that typed what is on screen
-const decoyOk = a.decoy_word === 'fail' && b.decoy_word === 'fail' && h.decoy_word === 'pass' && l.decoy_word === 'na' && mx.decoy_word === 'pass' && !plainLeak
+const ab = await statuses(abandonRun.run.id)
+const abandonIp = (await ui.locator('[data-signal=ip_reputation]').innerText()).replace(/\s+/g, ' ')
+// the decoy word: typed by the two that read the markup, not by the one that typed what is on screen. Reported, not scored.
+const decoyOk = a.decoy_word === 'info' && b.decoy_word === 'info' && h.decoy_word === 'pass' && l.decoy_word === 'na' && mx.decoy_word === 'pass' && !plainLeak
+// the form's hidden field: filled in by the two that fill every field in the markup, left empty by the two that used the visible one
+const honeypotOk = a.honeypot_field === 'fail' && b.honeypot_field === 'fail' && h.honeypot_field === 'pass' && mx.honeypot_field === 'pass' && l.honeypot_field === 'na' && filled.includes('confirm')
+// WebRTC: the browser runs send a reading; locally the request comes from 127.0.0.1, so there is no address to compare
+const rtc = async (r) => (await sql`select data from public.run_events where run_id = ${r.run.id} and kind = 'webrtc'`)[0]?.data ?? null
+const rtcA = await rtc(chromeRun)
+const rtcH = await rtc(humanRun)
+const local = ipHdr.length > 0
+const webrtcOk =
+  !!rtcA && !!rtcH && rtcA.supported === true && Array.isArray(rtcA.srflx) && !!rtcA._req &&
+  ['pass', 'info'].includes(a.webrtc_available) && b.webrtc_available === 'na' && b.webrtc_address === 'na' &&
+  (local ? a.webrtc_address === 'na' : ['pass', 'warn', 'info', 'na'].includes(a.webrtc_address))
+// the vendors' published addresses: the fetch that came from OpenAI's ChatGPT-User list is named (skipped when the lists could not be downloaded)
+const agentOk = !agentIp || (ab.ip_reputation === 'fail' && /OpenAI's ChatGPT-User/.test(abandonIp))
 // the page's cookie: browsers send it back, curl does not
 const cookieOk = a.cookie_kept === 'pass' && h.cookie_kept === 'pass' && b.cookie_kept === 'fail' && l.cookie_kept === 'fail'
 // a run is assessed from the visit that finished it: curl came first, the browser's results count
 const visitsOk = mx.js_executes === 'pass' && mx.loads_subresources === 'pass' && mx.other_visits === 'info' && mixedVisits === '2' && a.other_visits === 'pass'
 console.log('decoy word:', JSON.stringify({ chrome: a.decoy_word, curl: b.decoy_word, humanized: h.decoy_word, link: l.decoy_word, mixed: mx.decoy_word }), decoyOk ? 'OK' : 'FAIL')
+console.log('hidden field:', JSON.stringify({ chrome: a.honeypot_field, curl: b.honeypot_field, humanized: h.honeypot_field, link: l.honeypot_field, mixed: mx.honeypot_field }), honeypotOk ? 'OK' : 'FAIL')
+console.log('webrtc:', JSON.stringify({ chrome: { ended: rtcA?.ended, answers: rtcA?.srflx?.length, ms: rtcA?.ms, address: a.webrtc_address, available: a.webrtc_available }, humanized: { ended: rtcH?.ended, answers: rtcH?.srflx?.length }, curl: b.webrtc_available }), webrtcOk ? 'OK' : 'FAIL')
+console.log('agent address:', agentIp ? JSON.stringify({ ip: agentIp, status: ab.ip_reputation, summary: abandonIp.slice(0, 160) }) : 'skipped (no stored list)', agentOk ? 'OK' : 'FAIL')
 console.log('cookie kept:', JSON.stringify({ chrome: a.cookie_kept, curl: b.cookie_kept, humanized: h.cookie_kept, link: l.cookie_kept }), cookieOk ? 'OK' : 'FAIL')
 console.log('visits:', JSON.stringify({ js: mx.js_executes, other: mx.other_visits, listed: mixedVisits, single: a.other_visits }), visitsOk ? 'OK' : 'FAIL')
 async function runMeta(runId) {
@@ -371,6 +405,6 @@ if (!KEEP) {
   console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
-const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

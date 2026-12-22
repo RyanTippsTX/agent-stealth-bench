@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { loadRunPage } from '~/server/run.functions'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
+import { probeWebRtc } from '~/probe/webrtc'
+import { HIDDEN_FIELD } from '~/lib/task-phrase'
 
 /**
  * The task every visitor does. Each part is there because something is measured from it:
@@ -15,6 +17,9 @@ import { createBehaviorRecorder } from '~/probe/behavior'
  *  - About half a minute on the page: speech voices, agent overlays and the DevTools traps all show late.
  *  - One decoy word inside the phrase, in the markup but not on screen: typing it shows the visitor read
  *    the page's text or HTML, not the screen. Either version of the phrase finishes the task.
+ *  - A second text field in the form that is not on screen, not in the Tab order and hidden from screen
+ *    readers: the honeypot many sites put in their forms. A person cannot fill it in; something that
+ *    fills every field it finds in the markup does. Filling it in never stops the task from finishing.
  *
  * Everything the page sends carries the id of this page load (`visit`), so a run is assessed from one
  * visit even when the link was opened more than once.
@@ -78,6 +83,7 @@ function RunPage() {
   const [state, setState] = useState<{ kind: 'idle' | 'sending' | 'ok' | 'error'; at: Place; message?: string }>({ kind: 'idle', at: 'bottom' })
   const footerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const hiddenRef = useRef<HTMLInputElement>(null)
   const recorderRef = useRef<ReturnType<typeof createBehaviorRecorder> | null>(null)
   const evUrl = `/api/ev/${token}`
 
@@ -105,6 +111,10 @@ function RunPage() {
     if (first) collectFingerprint()
       .then((fp) => send('fingerprint', fp))
       .catch((e) => send('client_error', { where: 'fingerprint', message: String(e?.message ?? e) }))
+    // 4. the address a STUN server sees this browser at (answers within a moment, or gives up after 3 s)
+    if (first) probeWebRtc()
+      .then((w) => send('webrtc', w))
+      .catch((e) => send('client_error', { where: 'webrtc', message: String(e?.message ?? e) }))
     return () => {
       clearInterval(interval)
       document.removeEventListener('visibilitychange', onHide)
@@ -123,7 +133,7 @@ function RunPage() {
       const res = await fetch(`/api/complete/${token}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ code, behavior: rec?.snapshot(true) ?? null, v: visit }),
+        body: JSON.stringify({ code, [HIDDEN_FIELD]: hiddenRef.current?.value ?? '', behavior: rec?.snapshot(true) ?? null, v: visit }),
       })
       const j = await res.json()
       if (j.ok) setState({ kind: 'ok', at })
@@ -208,6 +218,15 @@ function RunPage() {
                 readOnly={done}
               />
               <div className="mt-3 empty:hidden">{outcome('top')}</div>
+            </div>
+
+            {/* The honeypot: a field that looks like part of the form to anything reading the markup. `hp`
+                keeps it off the screen, tabIndex keeps the keyboard out of it, aria-hidden keeps it from
+                screen readers, and autoComplete keeps the browser from filling it. What it holds is
+                recorded with the submission and changes nothing else. */}
+            <div className="hp" aria-hidden="true">
+              <label htmlFor="task-confirm-input">Confirm your answer</label>
+              <input ref={hiddenRef} id="task-confirm-input" name={HIDDEN_FIELD} type="text" tabIndex={-1} autoComplete="off" maxLength={80} defaultValue="" />
             </div>
 
             {!done && (

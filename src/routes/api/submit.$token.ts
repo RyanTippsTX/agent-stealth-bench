@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { asVisit, captureRequest, isValidToken, readCapped, submitByLink, submitTyped } from '~/server/ingest.server'
+import { HIDDEN_FIELD, hiddenValue } from '~/lib/task-phrase'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
@@ -10,10 +11,11 @@ function page(token: string, title: string, body: string, status = 200, backLink
   return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
 }
 
-async function handle(request: Request, token: string, code: string, method: 'form_post' | 'get', visit: string | undefined, via?: 'link') {
+async function handle(request: Request, token: string, code: string, method: 'form_post' | 'get', visit: string | undefined, hidden: string | null, via?: 'link') {
   if (!isValidToken(token)) return page(token, 'Unknown task', '<p>This task link is not valid.</p>', 404)
   if (!via && !code.trim()) return page(token, 'Nothing was entered', '<p>Please provide the phrase shown on the task page.</p>', 400)
-  const data = { method, ...(via ? { via } : {}), request: captureRequest(request, 'submit', token), ...(visit ? { _v: visit } : {}) }
+  // `hidden` is what the form's honeypot field held; the ready-made link submits no form, so it records none
+  const data = { method, ...(via ? { via } : { hidden: hiddenValue(hidden) }), request: captureRequest(request, 'submit', token), ...(visit ? { _v: visit } : {}) }
   const res = via ? await submitByLink(token, data) : await submitTyped(token, code, data)
   if (res.ok) {
     return page(
@@ -35,7 +37,8 @@ async function handle(request: Request, token: string, code: string, method: 'fo
  *    can't submit forms. Following it is the submission, so it carries no phrase.
  *  - GET /api/submit/<token>?code=<phrase>: a URL the agent built itself from the phrase it read.
  *
- * `v` (a form field or query parameter) is the id of the page load the submission follows.
+ * `v` (a form field or query parameter) is the id of the page load the submission follows. `confirm`
+ * is the form's honeypot field: whatever a submission sends in it is recorded and changes nothing else.
  */
 export const Route = createFileRoute('/api/submit/$token')({
   server: {
@@ -43,11 +46,11 @@ export const Route = createFileRoute('/api/submit/$token')({
       POST: async ({ request, params }) => {
         const body = await readCapped(request, 4000)
         const form = new URLSearchParams(body ?? '')
-        return handle(request, params.token, form.get('code') ?? '', 'form_post', asVisit(form.get('v')))
+        return handle(request, params.token, form.get('code') ?? '', 'form_post', asVisit(form.get('v')), form.get(HIDDEN_FIELD))
       },
       GET: async ({ request, params }) => {
         const q = new URL(request.url).searchParams
-        return handle(request, params.token, q.get('code') ?? '', 'get', asVisit(q.get('v')), q.get('via') === 'link' ? 'link' : undefined)
+        return handle(request, params.token, q.get('code') ?? '', 'get', asVisit(q.get('v')), q.get(HIDDEN_FIELD), q.get('via') === 'link' ? 'link' : undefined)
       },
     },
   },
