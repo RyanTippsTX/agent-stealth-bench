@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as FingerprintRouteImport } from './routes/fingerprint'
 import { Route as SignalsRouteImport } from './routes/signals'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as RTokenRouteImport } from './routes/r.$token'
@@ -29,6 +30,11 @@ const IndexRoute = IndexRouteImport.update({
 } as any)
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FingerprintRoute = FingerprintRouteImport.update({
+  id: '/fingerprint',
+  path: '/fingerprint',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignalsRoute = SignalsRouteImport.update({
@@ -84,6 +90,7 @@ const ApiPxTokenFileRoute = ApiPxTokenFileRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/fingerprint': typeof FingerprintRoute
   '/signals': typeof SignalsRoute
   '/dashboard': typeof AppDashboardRoute
   '/r/$token': typeof RTokenRoute
@@ -97,6 +104,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/fingerprint': typeof FingerprintRoute
   '/signals': typeof SignalsRoute
   '/dashboard': typeof AppDashboardRoute
   '/r/$token': typeof RTokenRoute
@@ -112,6 +120,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
+  '/fingerprint': typeof FingerprintRoute
   '/signals': typeof SignalsRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/r/$token': typeof RTokenRoute
@@ -127,6 +136,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/fingerprint'
     | '/signals'
     | '/dashboard'
     | '/r/$token'
@@ -140,6 +150,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/fingerprint'
     | '/signals'
     | '/dashboard'
     | '/r/$token'
@@ -154,6 +165,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_app'
+    | '/fingerprint'
     | '/signals'
     | '/_app/dashboard'
     | '/r/$token'
@@ -169,6 +181,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
+  FingerprintRoute: typeof FingerprintRoute
   SignalsRoute: typeof SignalsRoute
   RTokenRoute: typeof RTokenRoute
   ApiCompleteTokenRoute: typeof ApiCompleteTokenRoute
@@ -192,6 +205,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/fingerprint': {
+      id: '/fingerprint'
+      path: '/fingerprint'
+      fullPath: '/fingerprint'
+      preLoaderRoute: typeof FingerprintRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/signals': {
@@ -284,6 +304,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
+  FingerprintRoute: FingerprintRoute,
   SignalsRoute: SignalsRoute,
   RTokenRoute: RTokenRoute,
   ApiCompleteTokenRoute: ApiCompleteTokenRoute,

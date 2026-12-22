@@ -4,9 +4,13 @@
 
 Click **Test my agent**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a tiny task: read a code, type it in, submit. Meanwhile the page records the same signals a bot-detection system would use.
 
-**Dashboard** (`/dashboard`) is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and a bot risk score. **Signals** (`/signals`) explains every signal and runs the live ones on your own session.
+**Dashboard** (`/dashboard`) is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and a bot risk score. **Signals** (`/signals`) explains every signal and runs the live ones on your own session. **Fingerprint** (`/fingerprint`) is a demo of recognising one device across different browsers.
 
-Built for a Supabase hackathon. The detection reference is in [`docs/bot-detection-research.md`](docs/bot-detection-research.md).
+Built for a Supabase hackathon. The docs:
+
+- [`docs/bot-detection-research.md`](docs/bot-detection-research.md): the detection reference the first signals came from.
+- [`docs/advanced-signals.md`](docs/advanced-signals.md): the signals added since, what a complete set would need, and what was measured.
+- [`docs/device-fingerprinting.md`](docs/device-fingerprinting.md): what survives a change of browser, and how the demo uses it.
 
 ## Stack
 
@@ -50,8 +54,9 @@ ip_reputation_cache
 - **Run page** `src/routes/r.$token.tsx` (public, no auth). Its server loader (`src/server/run.functions.ts`) validates the token, captures the request (headers with cookies and authorization redacted, IP, Vercel geo, any JA3/JA4 headers, and ipapi.is IP reputation cached per instance), and stores a `server_request` event. The task code and instructions are plain server-rendered HTML.
 - **No-JS detection:** an `<img>` pixel, a CSS background pixel and a `<noscript>` pixel (`/api/px/<token>/*.gif` → `pixel` events). The client sends a `js_beacon` on hydration.
 - **Client probes:**
-  - `src/probe/fingerprint.ts`: webdriver, automation globals, the CDP console trap, native-function tampering, plugins, `window.chrome`, the permissions quirk, WebGL renderer, screen/window geometry, iframe and worker consistency, canvas/audio/WebGL hashes, and fonts.
-  - `src/probe/behavior.ts`: mouse path, clicks and centre offset, `isTrusted`, keystroke timing, paste, scroll source, focus/visibility, and time-to-submit.
+  - `src/probe/fingerprint.ts`: webdriver, automation globals, the DevTools-protocol console traps, native-function tampering, plugins, `window.chrome`, the permissions quirk, WebGL renderer, screen/window geometry, iframe and worker consistency, JS engine quirks, codecs, media devices, canvas/audio/WebGL hashes, and fonts.
+  - `src/probe/gpu.ts`: the GPU's arithmetic signature (float results computed in a shader and read back bit for bit).
+  - `src/probe/behavior.ts`: mouse path, clicks and centre offset, press and key hold times, pointer pressure, `isTrusted`, keystroke timing, paste, scroll source, focus/visibility, agent controls injected into the page, and time-to-submit.
   - Both post to `/api/ev/<token>`.
 - **Three ways to finish the task:**
   - the JS form (`/api/complete/<token>`, which includes the behavior snapshot)
@@ -60,6 +65,7 @@ ip_reputation_cache
 - **Writes from the test page** go only through the token-validated `SECURITY DEFINER` functions (`record_run_event`, `get_run_task`, `complete_run`), called by the server on its own connection. Abuse guard: tokens must match `^[0-9a-f]{36}$` before any DB call, bodies are capped at 200 KB, client event kinds are allow-listed, and the DB caps each run at 3000 events.
 - **Analysis** runs in app code (`src/lib/signals`), so new signals never need a migration.
 - **Signals** `src/routes/signals.tsx` (public, `noindex`). Explains every signal and runs the live ones on the visitor's own session: the loader returns the server's capture of the page request, the page runs the same fingerprint and behavior probes, and `analyzeLive()` (`src/lib/signals/live.ts`) feeds them through `analyzeRun()` as in-memory events. Nothing is written to the database.
+- **Fingerprint** `src/routes/fingerprint.tsx` (public, `noindex`). `src/probe/device.ts` measures the machine under the browser, and `src/lib/device-id.ts` turns that into a Device ID (hashed from what every browser reports alike), a Browser ID (the classic fingerprint), and a weighted comparison of two browsers. The other browser's measurements arrive in the link's fragment, so nothing is stored or sent.
 - **"Did the agent really do it?"** On the run page, the human pastes the code the agent reported. It is compared with the run's `confirmation_code` and stored as a `human_report` event.
 
 ## Adding a signal
