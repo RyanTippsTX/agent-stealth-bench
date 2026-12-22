@@ -8,8 +8,8 @@ export interface Run {
   title: string
   notes: string | null
   token: string
+  /** the phrase the visitor types, upper-case ("AMBER FALCON RIDGE 42") */
   task_code: string
-  confirmation_code: string
   status: RunStatus
   /** the exact prompt this run was given and its template version */
   prompt: string

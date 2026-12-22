@@ -93,7 +93,7 @@ export async function completeRun(token: string, code: string, data: Record<stri
   try {
     const sql = getSql()
     const [row] = await sql`select public.complete_run(${token}, ${code.slice(0, 40)}, ${sql.json(data as postgres.JSONValue)}::jsonb) as res`
-    return row.res as { ok: true; confirmation_code: string } | { ok: false; error: string }
+    return row.res as { ok: true } | { ok: false; error: string }
   } catch (e) {
     console.error('complete_run failed', e instanceof Error ? e.message : e)
     return { ok: false as const, error: 'server_error' }

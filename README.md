@@ -2,7 +2,7 @@
 
 **Which AI agent + browser tool combos get detected as bots, and how can a site tell?**
 
-Click **Test my agent**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a tiny task: read a code, type it in, submit. Meanwhile the page records the same signals a bot-detection system would use.
+Click **Test my agent**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a tiny task: type a short phrase, scroll down, press Finish. Meanwhile the page records the same signals a bot-detection system would use.
 
 **Dashboard** (`/dashboard`) is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and a bot risk score. **Signals** (`/signals`) explains every signal and runs the live ones on your own session. **Fingerprint** (`/fingerprint`) is a demo of recognising one device across different browsers.
 
@@ -28,7 +28,7 @@ pnpm test         # unit tests (vitest)
 pnpm build
 ```
 
-Browsers never talk to the database. The app server does all reads and writes on `DATABASE_URL` (role `agent_stealth_bench_backend`) and checks ownership in its queries. A missing env var throws a clear error on first use. The schema lives in `supabase/migrations/`: the full run-first schema, plus a small patch (pin / archive, frozen completed runs) for databases created before it.
+Browsers never talk to the database. The app server does all reads and writes on `DATABASE_URL` (role `agent_stealth_bench_backend`) and checks ownership in its queries. A missing env var throws a clear error on first use. The schema lives in `supabase/migrations/`: the full run-first schema, plus two small patches for databases created before them (pin / archive and frozen completed runs; the task phrase, without a confirmation code).
 
 ### Local database and e2e
 
@@ -49,9 +49,10 @@ ip_reputation_cache
 ```
 
 - **Anonymous users.** A user is a random secret in an httpOnly cookie (`asb_user`), refreshed on every visit so it lasts indefinitely; the database stores only its sha256 (`src/server/user.server.ts`). The first run creates the user. Every run query filters by `user_id`, so nobody can see or edit someone else's runs.
-- **Runs.** `createRun` numbers the run per user (`users.runs_created`), titles it "Run #N", and stores the exact prompt and its template version (`src/lib/prompt.ts`). Title and notes are editable; an empty title goes back to "Run #N". Runs aren't deleted.
+- **Runs.** `createRun` numbers the run per user (`users.runs_created`), titles it "Run #N", and stores the exact prompt and its template version (`src/lib/prompt.ts`). The prompt is three sentences: open the page in a browser and follow its steps, use one tool throughout, and say which tool it was. Title and notes are editable; an empty title goes back to "Run #N". Runs aren't deleted.
 - `src/lib/tiers.ts` classifies what actually visited.
-- **Run page** `src/routes/r.$token.tsx` (public, no auth). Its server loader (`src/server/run.functions.ts`) validates the token, captures the request (headers with cookies and authorization redacted, IP, Vercel geo, any JA3/JA4 headers, and ipapi.is IP reputation cached per instance), and stores a `server_request` event. The task code and instructions are plain server-rendered HTML.
+- **Run page** `src/routes/r.$token.tsx` (public, no auth). Its server loader (`src/server/run.functions.ts`) validates the token, captures the request (headers with cookies and authorization redacted, IP, Vercel geo, any JA3/JA4 headers, and ipapi.is IP reputation cached per instance), and stores a `server_request` event. The phrase and the steps are plain server-rendered HTML.
+- **The task** is shaped by what it lets the page measure. The phrase (`src/lib/task-phrase.ts`, about twenty keystrokes) is long enough to judge typing rhythm and key hold times. The Finish button sits a full screen below the field, so reaching it takes scrolling and a second pointer trip. The half minute it all takes gives late readings (speech voices, agent overlays) time to arrive. The page tells the visitor only that the task is done, never a result, so a second run by the same agent is not coached by the first.
 - **No-JS detection:** an `<img>` pixel, a CSS background pixel and a `<noscript>` pixel (`/api/px/<token>/*.gif` → `pixel` events). The client sends a `js_beacon` on hydration.
 - **Client probes:**
   - `src/probe/fingerprint.ts`: webdriver, automation globals, the DevTools-protocol console traps, native-function tampering, plugins, `window.chrome`, the permissions quirk, WebGL renderer, screen/window geometry, iframe and worker consistency, JS engine quirks, codecs, media devices, canvas/audio/WebGL hashes, and fonts.
@@ -66,7 +67,6 @@ ip_reputation_cache
 - **Analysis** runs in app code (`src/lib/signals`), so new signals never need a migration.
 - **Signals** `src/routes/signals.tsx` (public, `noindex`). Explains every signal and runs the live ones on the visitor's own session: the loader returns the server's capture of the page request, the page runs the same fingerprint and behavior probes, and `analyzeLive()` (`src/lib/signals/live.ts`) feeds them through `analyzeRun()` as in-memory events. Nothing is written to the database.
 - **Fingerprint** `src/routes/fingerprint.tsx` (public, `noindex`). `src/probe/device.ts` measures the machine under the browser, and `src/lib/device-id.ts` turns that into a Device ID (hashed from what every browser reports alike), a Browser ID (the classic fingerprint), and a weighted comparison of two browsers. The other browser's measurements arrive in the link's fragment, so nothing is stored or sent.
-- **"Did the agent really do it?"** On the run page, the human pastes the code the agent reported. It is compared with the run's `confirmation_code` and stored as a `human_report` event.
 
 ## Adding a signal
 

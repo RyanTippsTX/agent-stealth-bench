@@ -31,14 +31,14 @@ export const COMPLETION_PATH_LABEL: Record<CompletionPath, string> = {
 
 export interface RunProgress {
   state: RunState
-  /** last event written by the visiting client (owner's human_report excluded) */
+  /** last event written by the visiting client (the owner's own events excluded) */
   lastActivityAt: string | null
   /** short description of how far the client got, e.g. "Page fetched · no JS · never submitted" */
   reached: string
   completionPath: CompletionPath | null
 }
 
-/** Event kinds the owner writes; they don't count as agent activity. */
+/** Event kinds the owner wrote (runs from when the owner pasted back a confirmation code); they don't count as agent activity. */
 const OWNER_KINDS = new Set(['human_report'])
 
 export function completionPath(method: string | undefined, via: string | undefined): CompletionPath {

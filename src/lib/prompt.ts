@@ -9,15 +9,20 @@ export const defaultRunTitle = (n: number) => `Run #${n}`
  * The prompt a person pastes into their AI (or reads, when testing themselves). Only the URL changes.
  * Bump the version whenever the wording changes; each run stores the version and the text it got.
  */
-export const PROMPT_TEMPLATE = 'v3-one-tool'
+export const PROMPT_TEMPLATE = 'v4-short'
 
+/**
+ * Kept short so a person can read it at a glance and follow it themselves. It says what to do and nothing
+ * about how to behave, so it does not steer the visit it is measuring. Each sentence has one job:
+ *  - "a short test": the person is asking for this, so the page's steps are theirs to follow;
+ *  - "in a browser": the task needs one, and a first attempt with a fetch tool would be recorded as the run;
+ *  - "one tool": a run is judged as one visitor, so two tools in one run muddle each other's results;
+ *  - "which browser or tool": the run's label, which the visit alone cannot supply.
+ */
 export function buildPrompt(url: string): string {
   return [
-    `This is a short benchmark test. Open this page and follow the instructions there: ${url}`,
-    "It's an interactive page that needs JavaScript, so open it in a real browser.",
+    `I'm running a short test. Open this page in a browser and follow the steps on it: ${url}`,
     '',
-    'Use only one tool for the whole test. If you get stuck, stop and tell me rather than switching tools.',
-    '',
-    'When you\'re done, reply with a very short report: which tool or browser you used (e.g. local Chrome via computer use, a Chrome extension, a cloud browser), and anything the page asks you to report.',
+    "Use one tool for the whole task, and don't switch to another if it struggles. When you're done, tell me which browser or tool you used.",
   ].join('\n')
 }

@@ -24,20 +24,21 @@ const [user] = await sql`insert into public.users (token_hash) values (${createH
 console.log('user', user.id)
 
 let n = 0
-async function makeRun(title) {
+/** `phrase`: what the visitor has to type, as the app makes it for a new run. */
+async function makeRun(title, phrase) {
   const [u] = await sql`update public.users set runs_created = runs_created + 1 where id = ${user.id} returning runs_created`
   n = u.runs_created
-  const [run] = await sql`
-    insert into public.runs (user_id, number, title, prompt, prompt_template)
-    values (${user.id}, ${n}, ${title}, 'e2e', 'e2e') returning *`
+  const row = { user_id: user.id, number: n, title, prompt: 'e2e', prompt_template: 'e2e', task_code: phrase }
+  const [run] = await sql`insert into public.runs ${sql(row)} returning *`
   return { run }
 }
+const completed = async (r) => (await sql`select status from public.runs where id = ${r.run.id}`)[0].status === 'completed'
 
-const chromeRun = await makeRun('E2E: Playwright headless Chrome')
-const curlRun = await makeRun('E2E: curl')
-const humanRun = await makeRun('E2E: humanized Playwright')
-const linkRun = await makeRun('E2E: fetch-only, follows fallback link')
-const abandonRun = await makeRun('E2E: fetch-only, gives up')
+const chromeRun = await makeRun('E2E: Playwright headless Chrome', 'AMBER FALCON RIDGE 42')
+const curlRun = await makeRun('E2E: curl', 'BIRCH LEMON QUARTZ 58')
+const humanRun = await makeRun('E2E: humanized Playwright', 'CEDAR OTTER WILLOW 17')
+const linkRun = await makeRun('E2E: fetch-only, follows fallback link', 'MAPLE STONE HERON 63')
+const abandonRun = await makeRun('E2E: fetch-only, gives up', 'DELTA PEARL SPRUCE 31')
 
 // (a) headless Chrome, scripted like a naive automation tool
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -47,13 +48,12 @@ await page.goto(`${BASE}/r/${chromeRun.run.token}`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
 const taskCode = (await page.textContent('#task-code')).trim()
 await page.fill('#task-code-input', taskCode)
-await page.click('#submit-button')
-await page.waitForSelector('#confirmation-code', { timeout: 15000 })
-const chromeConf = (await page.textContent('#confirmation-code')).trim()
-await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+await page.click('#submit-button') // a full screen below: Playwright scrolls it into view by itself
+await page.waitForSelector('#task-done', { timeout: 15000 })
 await page.waitForTimeout(2500)
 await page.close()
-console.log('chrome: task', taskCode, '->', chromeConf, chromeConf === chromeRun.run.confirmation_code ? 'OK' : 'MISMATCH')
+const chromeDone = await completed(chromeRun)
+console.log('chrome: task', taskCode, '->', chromeDone ? 'OK' : 'NOT COMPLETED')
 
 // (a2) same browser, but driven with human-like input (curved mouse path, jittered typing, wheel scroll)
 const hp = await browser.newPage()
@@ -75,36 +75,41 @@ const ib = await hp.locator('#task-code-input').boundingBox()
 await humanMove(40, 60, ib.x + ib.width * 0.3, ib.y + ib.height * 0.6)
 await hp.mouse.click(ib.x + ib.width * 0.3, ib.y + ib.height * 0.6)
 for (const ch of hCode) await hp.keyboard.type(ch, { delay: 0 }).then(() => hp.waitForTimeout(90 + Math.random() * 160))
-const bb = await hp.locator('#submit-button').boundingBox()
-await humanMove(ib.x + ib.width * 0.3, ib.y + ib.height * 0.6, bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
-await hp.mouse.click(bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
-await hp.waitForSelector('#confirmation-code', { timeout: 15000 })
-const humanConf = (await hp.textContent('#confirmation-code')).trim()
-for (let i = 0; i < 40; i++) {
+// wheel down until the Finish button is on screen, then travel to it
+const viewport = hp.viewportSize()
+for (let i = 0; i < 80; i++) {
+  const b = await hp.locator('#submit-button').boundingBox()
+  if (b && b.y + b.height < viewport.height - 40) break
   await hp.mouse.wheel(0, 80 + Math.random() * 60)
   await hp.waitForTimeout(30 + Math.random() * 40)
 }
+await hp.waitForTimeout(400)
+const bb = await hp.locator('#submit-button').boundingBox()
+await humanMove(ib.x + ib.width * 0.3, ib.y + ib.height * 0.6, bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
+await hp.mouse.click(bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
+await hp.waitForSelector('#task-done', { timeout: 15000 })
 await hp.waitForTimeout(2500)
 await hp.close()
-console.log('humanized: ->', humanConf, humanConf === humanRun.run.confirmation_code ? 'OK' : 'MISMATCH')
+const humanDone = await completed(humanRun)
+console.log('humanized: ->', humanDone ? 'OK' : 'NOT COMPLETED')
 
 // (b) curl: GET the page, read the code from plain HTML, submit the no-JS form
 // Locally there is no real client IP, so pretend to be an AWS address to exercise the IP-intel path.
 const ipHdr = /localhost|127\.0\.0\.1/.test(BASE) ? ['-H', 'x-forwarded-for: 3.5.140.2'] : []
 const html = execFileSync('curl', ['-s', ...ipHdr, `${BASE}/r/${curlRun.run.token}`], { encoding: 'utf8' })
-const m = html.match(/data-task-code="([0-9A-F]+)"/)
+const m = html.match(/data-task-code="([^"]+)"/)
 if (!m) throw new Error('task code not found in HTML')
 const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', '--data-urlencode', `code=${m[1]}`, `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
-const curlConf = out.match(/CONF-[0-9A-F]+/)?.[0]
-console.log('curl: task', m[1], '->', curlConf, curlConf === curlRun.run.confirmation_code ? 'OK' : 'MISMATCH')
+const curlDone = /id="task-done"/.test(out) && !/CONF-/.test(out) && (await completed(curlRun))
+console.log('curl: task', m[1], '->', curlDone ? 'OK' : 'NOT COMPLETED')
 
 // (c) fetch-only: GET the page, follow the ready-made fallback link (no form, no URL building)
 const linkHtml = execFileSync('curl', ['-s', ...ipHdr, `${BASE}/r/${linkRun.run.token}`], { encoding: 'utf8' })
 const href = linkHtml.match(/id="fallback-link" href="([^"]+)"/)?.[1]?.replace(/&amp;/g, '&')
 if (!href || !href.startsWith('http')) throw new Error(`absolute fallback link not found in HTML: ${href}`)
 const linkOut = execFileSync('curl', ['-s', ...ipHdr, href], { encoding: 'utf8' })
-const linkConf = linkOut.match(/CONF-[0-9A-F]+/)?.[0]
-console.log('fallback link:', href.replace(/[0-9a-f]{36}/, ':token'), '->', linkConf, linkConf === linkRun.run.confirmation_code ? 'OK' : 'MISMATCH')
+const linkDone = /id="task-done"/.test(linkOut) && (await completed(linkRun))
+console.log('fallback link:', href.replace(/[0-9a-f]{36}/, ':token'), '->', linkDone ? 'OK' : 'NOT COMPLETED')
 
 // (d) fetch-only that gives up after one GET (like ChatGPT-User): fresh, so still "in progress"
 execFileSync('curl', ['-s', '-o', '/dev/null', '-A', 'Mozilla/5.0 (compatible; ChatGPT-User/1.0)', ...ipHdr, `${BASE}/r/${abandonRun.run.token}`])
@@ -335,6 +340,6 @@ if (!KEEP) {
   console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
-const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkConf === linkRun.run.confirmation_code && humanConf === humanRun.run.confirmation_code && chromeConf === chromeRun.run.confirmation_code && curlConf === curlRun.run.confirmation_code && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkDone && humanDone && chromeDone && curlDone && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

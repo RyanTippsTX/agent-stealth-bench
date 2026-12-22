@@ -47,7 +47,6 @@ export function analyzeLive(obs: LiveObservation, startedAt: number, now = Date.
     prompt_template: '',
     token: '',
     task_code: '',
-    confirmation_code: '',
     status: 'started',
     created_at: new Date(startedAt).toISOString(),
     started_at: new Date(startedAt).toISOString(),

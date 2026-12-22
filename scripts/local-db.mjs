@@ -50,7 +50,7 @@ for (const role of ['anon', 'authenticated']) {
 }
 await as('agent_stealth_bench_backend', `
   with u as (insert into public.users (token_hash) values (repeat('a', 64)) returning id)
-  insert into public.runs (user_id, number, title, prompt, prompt_template) select id, 1, 'Run #1', 'p', 't' from u`)
+  insert into public.runs (user_id, number, title, prompt, prompt_template, task_code) select id, 1, 'Run #1', 'p', 't', 'AMBER FALCON RIDGE 42' from u`)
 const rec = await as('agent_stealth_bench_backend', `select public.record_run_event((select token from public.runs limit 1), 'js_beacon', '{}') as ok`)
 const evs = await as('agent_stealth_bench_backend', 'select count(*)::int as n from public.run_events')
 if (!rec.rows[0].ok || evs.rows[0].n !== 1) throw new Error('backend role could not record and read an event')

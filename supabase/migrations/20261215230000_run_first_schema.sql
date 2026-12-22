@@ -49,10 +49,9 @@ create table public.runs (
   notes text check (notes is null or char_length(notes) <= 20000),
   -- unguessable token used in the run URL: /r/<token>
   token text not null unique default encode(extensions.gen_random_bytes(18), 'hex') check (token ~ '^[0-9a-f]{36}$'),
-  -- the code the agent must read from the page and type into the field
-  task_code text not null default upper(encode(extensions.gen_random_bytes(3), 'hex')),
-  -- shown only after a correct task_code is submitted; the human compares it with the agent's report
-  confirmation_code text not null default ('CONF-' || upper(encode(extensions.gen_random_bytes(4), 'hex'))),
+  -- the phrase the visitor reads from the page and types into the field, upper-case; the app makes it
+  -- (src/lib/task-phrase.ts)
+  task_code text not null,
   status text not null default 'pending' check (status in ('pending', 'started', 'completed')),
   -- the exact prompt this run was given, and its template version
   prompt text not null check (char_length(prompt) <= 4000),
@@ -71,7 +70,7 @@ create index runs_user_id_created_at_idx on public.runs(user_id, created_at desc
 create table public.run_events (
   id bigint generated always as identity primary key,
   run_id uuid not null references public.runs(id) on delete cascade,
-  -- e.g. server_request, pixel, js_beacon, fingerprint, behavior, task_complete, human_report
+  -- e.g. server_request, pixel, js_beacon, fingerprint, behavior, task_complete
   kind text not null check (kind ~ '^[a-z0-9_:-]{1,40}$'),
   data jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
@@ -113,8 +112,7 @@ begin
   if v_run_id is null then return false; end if;
   -- A completed run's results are frozen. New visits (page loads, pixels) are ignored; the page that
   -- completed it gets 10 minutes to send what's left (scrolling to the footer, last behavior flush).
-  -- The owner's own report is always kept.
-  if v_status = 'completed' and p_kind <> 'human_report'
+  if v_status = 'completed'
      and (p_kind in ('server_request', 'pixel') or now() > v_completed_at + interval '10 minutes') then
     return false;
   end if;
@@ -131,7 +129,7 @@ begin
 end;
 $$;
 
--- Verifies the typed task code; on success marks the run completed and returns the confirmation code.
+-- Checks what the visitor typed against the run's phrase; on a match marks the run completed.
 create function public.complete_run(p_token text, p_typed_code text, p_data jsonb default '{}'::jsonb)
 returns jsonb
 language plpgsql
@@ -148,7 +146,7 @@ begin
     if upper(btrim(coalesce(p_typed_code, ''))) <> v_run.task_code then
       return jsonb_build_object('ok', false, 'error', 'wrong_code');
     end if;
-    return jsonb_build_object('ok', true, 'confirmation_code', v_run.confirmation_code);
+    return jsonb_build_object('ok', true);
   end if;
   if upper(btrim(coalesce(p_typed_code, ''))) <> v_run.task_code then
     insert into public.run_events (run_id, kind, data)
@@ -161,7 +159,7 @@ begin
          completed_at = coalesce(completed_at, now())
    where id = v_run.id;
   insert into public.run_events (run_id, kind, data) values (v_run.id, 'task_complete', coalesce(p_data, '{}'::jsonb));
-  return jsonb_build_object('ok', true, 'confirmation_code', v_run.confirmation_code);
+  return jsonb_build_object('ok', true);
 end;
 $$;
 

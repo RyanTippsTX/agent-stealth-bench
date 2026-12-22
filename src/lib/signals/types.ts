@@ -85,7 +85,6 @@ export interface SignalContext {
   behavior: BehaviorData | null
   completion: { method: string; via?: string; at: string } | null
   wrongCodes: number
-  humanReport: { reported: string; match: boolean } | null
   /** read-time run state (in progress / not completed / completed) */
   progress: RunProgress
 }
