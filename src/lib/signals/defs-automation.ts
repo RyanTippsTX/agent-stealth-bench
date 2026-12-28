@@ -10,6 +10,7 @@ export const automationSignals: SignalDef[] = [
     name: 'navigator.webdriver',
     category: 'automation',
     weight: 5,
+    reach: 'basic',
     how: 'Browsers under automated control are required to raise a flag saying so. Selenium, Puppeteer and Playwright raise it by default, and any page can read it with one line of code.',
     evade: 'Launch Chrome with --disable-blink-features=AutomationControlled (keeps the property native and false) rather than deleting/patching it in JS, which leaves its own traces.',
     evaluate(ctx) {
@@ -26,6 +27,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Headless markers in JS',
     category: 'automation',
     weight: 4,
+    reach: 'basic',
     how: 'Besides its User-Agent, a headless browser can name itself "HeadlessChrome" in details that the page\'s scripts read directly.',
     evade: 'Override the UA and UA-CH metadata at launch so every scope agrees, or run headed.',
     evaluate(ctx) {
@@ -42,6 +44,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Automation framework globals',
     category: 'automation',
     weight: 5,
+    reach: 'common',
     how: 'Automation tools leave traces inside the page, such as variables named __playwright… or cdc_…. A page can list everything that\'s defined and look for these names.',
     evade: 'Use patched drivers (undetected-chromedriver, Patchright/rebrowser) or drive the browser purely over CDP without injecting page-world bindings.',
     evaluate(ctx) {
@@ -56,6 +59,7 @@ export const automationSignals: SignalDef[] = [
     name: 'DevTools protocol attached',
     category: 'automation',
     weight: 3,
+    reach: 'common',
     how: 'Automation tools drive Chrome through its developer-tools connection. While one is listening, the browser quietly does extra work on everything a page logs, and a page can count that work. It also happens when a person has DevTools open, so this only warns.',
     evade: 'Avoid Runtime.enable (Patchright, rebrowser-patches, nodriver do this) or use isolated worlds.',
     evaluate(ctx) {
@@ -81,6 +85,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Patched browser APIs',
     category: 'automation',
     weight: 3,
+    reach: 'common',
     how: 'Stealth plugins hide automation by rewriting browser features from inside the page. Built-in features look different from rewritten ones when inspected, so the disguise itself becomes the giveaway.',
     evade: 'Patch at the browser (C++/launch flag) level instead of with injected JS, or use carefully proxied toString — both are arms races.',
     evaluate(ctx) {
@@ -95,6 +100,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Plugins & MIME types',
     category: 'automation',
     weight: 2,
+    reach: 'common',
     how: 'Desktop Chrome always reports the same short list of built-in PDF viewers. Some headless and automated setups report none.',
     evade: 'Use Chrome\'s new headless mode or headed Chrome, which expose the normal plugin list.',
     evaluate(ctx) {
@@ -112,6 +118,7 @@ export const automationSignals: SignalDef[] = [
     name: 'navigator.languages populated',
     category: 'automation',
     weight: 2,
+    reach: 'common',
     how: 'Browsers give scripts a list of your preferred languages. Some automated setups leave it empty or with a single bare entry, which real browsers rarely do.',
     evade: 'Pass a --lang / locale option at launch so languages are filled natively.',
     evaluate(ctx) {
@@ -126,6 +133,7 @@ export const automationSignals: SignalDef[] = [
     name: 'window.chrome present',
     category: 'automation',
     weight: 2,
+    reach: 'common',
     how: 'Real Chrome gives every page a built-in window.chrome object. Some automated or embedded browsers claim to be Chrome but don\'t have it.',
     evade: 'Use a full Chrome build; stealth plugins fake window.chrome but rarely all of it.',
     evaluate(ctx) {
@@ -142,6 +150,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Notification permission quirk',
     category: 'automation',
     weight: 3,
+    reach: 'common',
     how: 'In headless Chrome, two ways of asking "may this page show notifications?" give contradictory answers ("denied" and "ask"). A normal browser never does that.',
     evade: 'Run headed, or patch permissions.query consistently (detectable as tampering).',
     evaluate(ctx) {
@@ -157,6 +166,7 @@ export const automationSignals: SignalDef[] = [
     name: 'GPU / WebGL renderer',
     category: 'automation',
     weight: 4,
+    reach: 'common',
     how: 'Pages can ask which graphics chip is drawing them. Servers have no real graphics card, so cloud and headless browsers report a software stand-in (like "SwiftShader") instead of something like "Apple M2".',
     evade: 'Run on machines with a real GPU, enable GPU in headless, or spoof the renderer string (which then has to match canvas/WebGL rendering output).',
     evaluate(ctx) {
@@ -174,6 +184,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Screen & window geometry',
     category: 'automation',
     weight: 2,
+    reach: 'common',
     how: 'A real browser window has toolbars and sits on a real screen, so the window is bigger than the page inside it. Virtual displays often report impossible or default sizes, like a 0×0 window or exactly 800×600.',
     evade: 'Run headed or set realistic --window-size and screen metrics that match a common device.',
     evaluate(ctx) {
@@ -199,6 +210,7 @@ export const automationSignals: SignalDef[] = [
     name: 'CPU & memory profile',
     category: 'automation',
     weight: 1,
+    reach: 'common',
     how: 'Browsers report how many processor cores and how much memory the device has. Small cloud machines report 1–2 cores, which is odd for something claiming to be a gaming PC.',
     evade: 'Run on realistic hardware or spoof consistently with the rest of the profile.',
     evaluate(ctx) {
@@ -214,6 +226,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Real Chrome, not bare Chromium',
     category: 'automation',
     weight: 3,
+    reach: 'advanced',
     how: 'People run Google Chrome, Edge or another finished product. Automation tools usually download a bare Chromium or "Chrome for Testing" build instead. Those builds say so in their brand list, and plain Chromium cannot play the licensed video and audio formats (H.264, AAC) that every shipping browser can.',
     evade: 'Drive the real installed browser (Playwright\'s channel: "chrome", Puppeteer\'s executablePath) instead of the bundled build.',
     evaluate(ctx) {
@@ -241,6 +254,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Microphone, speakers, camera',
     category: 'automation',
     weight: 2,
+    reach: 'advanced',
     how: 'A page can count the audio and video devices on a machine without asking permission to use them. Laptops, phones and desktops have at least a speaker or a microphone. Cloud servers and containers have none.',
     evade: 'Give the browser fake devices (Chrome\'s --use-fake-device-for-media-stream, a PulseAudio null sink, v4l2loopback).',
     evaluate(ctx) {
@@ -261,6 +275,7 @@ export const automationSignals: SignalDef[] = [
     name: 'Iframe & worker agree',
     category: 'automation',
     weight: 3,
+    reach: 'common',
     how: 'A page can open hidden sub-pages (iframes and workers) that each describe the browser again. Disguise scripts often patch only the main page, so the descriptions disagree.',
     evade: 'Apply overrides at the browser level (CDP/launch flags) so every realm, including workers, is consistent.',
     evaluate(ctx) {
@@ -290,6 +305,7 @@ export const fingerprintSignals: SignalDef[] = [
     name: 'Canvas fingerprint',
     category: 'fingerprint',
     weight: 0,
+    reach: 'common',
     how: 'Drawing the same shapes and text produces slightly different pixels on each device\'s hardware and fonts. The result works like a device ID, and a fleet of identical cloud browsers all share one.',
     evade: 'Anti-detect browsers add noise per profile (randomization) or match a common device (standardization).',
     evaluate(ctx) {
@@ -304,6 +320,7 @@ export const fingerprintSignals: SignalDef[] = [
     name: 'Audio fingerprint',
     category: 'fingerprint',
     weight: 0,
+    reach: 'common',
     how: 'Processing the same sound produces tiny numerical differences on each device\'s audio hardware and software. The result works like a device ID.',
     evade: 'Same as canvas: noise or standardization.',
     evaluate(ctx) {
@@ -318,6 +335,7 @@ export const fingerprintSignals: SignalDef[] = [
     name: 'WebGL fingerprint',
     category: 'fingerprint',
     weight: 0,
+    reach: 'common',
     how: 'Rendering the same 3D scene, plus the list of graphics features available, identifies the graphics chip and driver. Like the others, it works as a device ID.',
     evade: 'Real GPU, or consistent spoofing of both strings and output.',
     evaluate(ctx) {
@@ -332,6 +350,7 @@ export const fingerprintSignals: SignalDef[] = [
     name: 'GPU arithmetic signature',
     category: 'fingerprint',
     weight: 0,
+    reach: 'beyond',
     how: 'Instead of asking the browser which graphics chip it has, this makes the chip do arithmetic and reads back the exact bits. Each GPU family rounds sin, pow and similar functions a little differently, so the answers identify the real hardware even when its name is hidden or faked. The same GPU gives the same answers in different browsers.',
     evade: 'Hard to fake without the hardware: the browser would have to intercept the readback and substitute another GPU\'s answers. Privacy browsers add noise to what pages read back instead.',
     evaluate(ctx) {
@@ -347,6 +366,7 @@ export const fingerprintSignals: SignalDef[] = [
     name: 'Installed fonts',
     category: 'fingerprint',
     weight: 1,
+    reach: 'common',
     how: 'A page can tell which fonts are installed by measuring text. Desktops ship dozens; bare cloud servers have only a couple, which stands out next to a "Windows" identity.',
     evade: 'Install a realistic font set for the claimed OS.',
     evaluate(ctx) {

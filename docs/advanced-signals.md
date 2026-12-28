@@ -8,6 +8,8 @@ Three labels are used throughout:
 - **Source**: read in vendor documentation, a paper or browser source code, not run here.
 - **Untested**: implemented from a source, never seen firing against the real tool.
 
+How these signals turn into a run's result, and what the first runs against real agents changed, is in [`results.md`](results.md).
+
 ## What was added
 
 | Signal | Layer | What it catches | Basis |
@@ -19,7 +21,7 @@ Three labels are used throughout:
 | `tls_vs_ua` | consistency | A TLS handshake from a different client than the User-Agent names | Measured |
 | `web_bot_auth` | identity | A request signed as an agent (Web Bot Auth) | Untested |
 | `chrome_build` | automation | Chrome for Testing or bare Chromium: the "for testing" brand, no H.264 or AAC | Source |
-| `agent_ui` | automation | Controls an agent extension injects into the page (Claude in Chrome, Perplexity Comet) | Untested |
+| `agent_ui` | automation | Controls an agent extension injects into the page (Claude in Chrome, Perplexity Comet) | The named elements are from write-ups and no longer match Claude in Chrome, whose container is now recognised by shape: measured with a stand-in, untested against the extension |
 | `js_engine` | consistency | A JavaScript engine other than the one the User-Agent implies | Measured |
 | `gpu_vs_os` | consistency | A graphics driver from another operating system (Mesa under a "Mac" User-Agent) | Measured, passing case only |
 | `fonts_vs_os` | consistency | A claimed operating system whose fonts are missing | Measured, passing case only |
@@ -29,15 +31,15 @@ Three labels are used throughout:
 | `media_devices` | automation | No microphone, speaker or camera at all, as on a server | Measured, passing case only |
 | `http_version` | network | HTTP/1.1 from a client that claims to be a current browser | Measured, passing case only |
 | `fp_gpu_math` | fingerprint | Nothing by itself (weight 0): the GPU's arithmetic signature, kept for comparing runs | Measured |
-| `honeypot_field` | behavior | A visitor that fills in a form field no person can see or reach | Measured for a script that fills every field and for curl posting every field; untested against real agents |
-| `decoy_word` | behavior | Nothing by itself (weight 0): a visitor that types a word that is in the markup but is never drawn, so it read the page's text or HTML and not the screen | Measured for scripts reading `textContent` and stripped HTML; untested against real agents |
+| `honeypot_field` | behavior | A visitor that fills in a form field no person can see or reach | Measured for a script that fills every field and for curl posting every field; the three real agents run so far left it empty |
+| `decoy_word` | behavior | A visitor that types a word that is in the markup but is never drawn, so it read the page's text or HTML and not the screen. No site is known to check this, so it counts only toward "Only we can tell" | Measured for scripts reading `textContent` and stripped HTML; one of the three real agents run so far typed it |
 | `webrtc_address` | consistency | Web traffic that goes through a proxy or VPN: a STUN server sees the browser on a different network than the page request came from | The probe measured in Chrome and Firefox; the comparison measured with made-up addresses only |
 | `webrtc_available` | automation | Nothing by itself (weight 0): WebRTC switched off, or no STUN answer | Measured |
 | `ip_reputation` (extended) | network | An address an AI vendor publishes as its own agent's, fetcher's or crawler's | The ten lists fetched and parsed; the naming measured with one address from one list |
 | `cookie_kept` | javascript | A client that does not send back the cookie the page set, or a submission from a different program than the one that loaded the page | Measured |
 | `other_visits` | consistency | Nothing by itself (weight 0): lists other clients that opened the same link, such as a fetch before the browser | Measured |
 
-All of them are evaluated from the raw events already stored, so they need no migration. Runs recorded before a check existed show it as "not observed" and their scores do not move.
+All of them are evaluated from the raw events already stored, so they need no migration. Runs recorded before a check existed show it as "not observed" and their results do not move.
 
 ### What the measurements showed
 
@@ -49,7 +51,7 @@ All of them are evaluated from the raw events already stored, so they need no mi
 
 **A word that is in the markup and nowhere else.** The task phrase has one extra word inside it, hidden with a stylesheet class (zero font size, transparent, not selectable) and marked `aria-hidden`. In Chrome 159 and Firefox 160 it took no width on screen, was missing from a copy of the selection, and was missing from the accessibility tree, while `innerText` and `textContent` both returned it. Forcing a minimum font size of 16 px in Firefox did not bring it back. The page accepts the phrase with or without the word, so nobody is turned away, and which one was typed is the signal. In the end-to-end test the script that reads the element's text types it, and so does curl with a tag-stripping regex; the run that types what is on screen does not.
 
-**A field nobody can fill in.** The task form has a second text field, labelled "Confirm your answer", that is drawn 9,800 px off the left edge inside a 1 px box, has `tabindex="-1"` and sits under `aria-hidden`. This is the honeypot forms have carried for years. In Chrome 159 it was missing from the accessibility tree, Tab from the answer field went straight to Finish, and the page did not scroll sideways. Playwright still counts it as visible and fills it without complaint, which is the point: in the end-to-end test a script that fills every text field in the form fills this one, and so does curl posting every field, while the run that clicks the visible field leaves it empty. The value goes with the submission and changes nothing else, so nobody is turned away. With this in place the decoy word above stopped being scored: the field is the check real sites run, the word is this project's own variation on it.
+**A field nobody can fill in.** The task form has a second text field, labelled "Confirm your answer", that is drawn 9,800 px off the left edge inside a 1 px box, has `tabindex="-1"` and sits under `aria-hidden`. This is the honeypot forms have carried for years. In Chrome 159 it was missing from the accessibility tree, Tab from the answer field went straight to Finish, and the page did not scroll sideways. Playwright still counts it as visible and fills it without complaint, which is the point: in the end-to-end test a script that fills every text field in the form fills this one, and so does curl posting every field, while the run that clicks the visible field leaves it empty. The value goes with the submission and changes nothing else, so nobody is turned away. With this in place the decoy word above stopped counting toward how sites would treat a run: the field is the check real sites run, the word is this project's own variation on it.
 
 **What a STUN server sees.** The page gathers WebRTC candidates against two public STUN servers and reads the address they report, without making a connection. Measured on the test machine:
 
@@ -162,12 +164,12 @@ Vendors also score things a benchmark with a few hundred runs cannot: request ve
 - **`web_bot_auth` fails at weight 5.** A signed agent is declaring itself, which for a benchmark of "does it get detected" is the most decisive result there is. A real site would treat a verified signature as good news, the opposite of a fail. If the benchmark should distinguish "detected" from "declared", this is the signal to split.
 - **`cdp_detected` warns, at weight 3.** It cannot tell automation from a person with DevTools open.
 - **Zero-length clicks only warn.** A trackpad tap-to-click was not measured, and if it is as short as a protocol click a fail would hit real people.
-- **`agent_ui` is weight 5 and untested.** The selectors come from CHEQ's and Castle's write-ups of Claude in Chrome and Comet. They should be confirmed against the real extensions before the score depends on them.
+- **`agent_ui` is weight 5 and its named selectors are stale for Claude in Chrome.** They come from CHEQ's and Castle's write-ups of Claude in Chrome and Comet. A run with Claude in Chrome 1.0.124 passed, because the extension now keeps its controls in a closed container; the check was extended to recognise that container by shape, which is untested against the extension ([`results.md`](results.md)). Comet's selectors are still unconfirmed.
 - **`voices_vs_os` only warns on an empty list.** A Mac or Windows browser with no system voices is what a Linux server behind a spoofed User-Agent would show, but that case was not produced here, and Firefox with `privacy.resistFingerprinting` on listed none either (measured), so an empty list also means a privacy setting. A mismatch (one system's voices under another's User-Agent) fails.
 
 - **The decoy word is hidden from the accessibility tree, on purpose.** A person using a screen reader hears what that tree says, so a word left in it would be read to them and they would type it. The cost is that an agent working from the accessibility tree is not caught, and neither is one working from screenshots. It catches readers of `innerText`, `textContent` and raw HTML.
-- **`decoy_word` is not scored.** No site is known to hide a word inside text it asks a visitor to type, and the score is meant to estimate what sites do. It reports "info" when the word was typed and stays on the page as a finding.
-- **`honeypot_field` is weight 4, not 5.** A filled honeypot gets a submission dropped on a site that has one, but not every form has one, and this one has not met a real agent, so it does not get to floor the score at 60 yet.
+- **`decoy_word` counts only as a check of our own.** No site is known to hide a word inside text it asks a visitor to type, and a result is meant to estimate what sites do. Typing the word fails the check, which can bring a run to "Only we can tell" and no further.
+- **`honeypot_field` is weight 4, not 5.** A filled honeypot gets a submission dropped on a site that has one, but not every form has one. At weight 4 it is enough alone for a site with bot protection and not conclusive for the rest.
 - **The honeypot is hidden from the accessibility tree too,** for the same reason as the decoy word: a screen reader user would otherwise be offered the field. An agent working from that tree or from screenshots passes, which is the right answer for it.
 - **`webrtc_address` warns and never fails, at weight 3.** A VPN, a company proxy and probably iCloud Private Relay all put web traffic on a different network than the machine, and the people behind them are people. It passes on a matching AS number, so two addresses of one carrier are not a mismatch.
 - **`webrtc_available` is not scored.** Privacy-minded browsers and some company networks block WebRTC. It reports "info".
@@ -178,12 +180,12 @@ Vendors also score things a benchmark with a few hundred runs cannot: request ve
 
 ## Not verified
 
-- Anything in Safari on the benchmark side (the fingerprint demo was checked there; see [`device-fingerprinting.md`](device-fingerprinting.md)).
+- Automation in Safari. A person has since run the task in Safari on a Mac and on an iPhone ([`results.md`](results.md)); no agent or script has.
 - Chrome for Testing and Playwright's bundled Chromium: neither is installed here, so `chrome_build` rests on documentation.
 - The failing case of `gpu_vs_os`, `fonts_vs_os`, `tz_offset` and `media_devices`, which needs a Linux container or a spoofing tool to produce.
 - `voices_vs_os` on Windows, Linux, Android and iOS. Only macOS was measured; the "Microsoft …" voice names and the empty Linux list come from documentation.
 - `key_dwell` and `pointer_press` on a phone. Both are skipped for touch and soft keyboards.
-- `decoy_word`, `honeypot_field`, `cookie_kept` and `other_visits` against any real agent. They were driven by Playwright Chrome and curl. Which agents read `innerText` or HTML, and so type the decoy or fill the hidden field, is unknown.
+- `decoy_word`, `honeypot_field`, `cookie_kept` and `other_visits` against more than three real agents. Of ChatGPT's cloud browser, the Browser Use cloud agent and Claude in Chrome, one typed the decoy word and none filled the hidden field ([`results.md`](results.md)).
 - `webrtc_address` against a real proxy or VPN, on a mobile network, and through the deployed app: locally every request comes from 127.0.0.1, so the comparison ran only on made-up readings. Whether the deployment ever sees an IPv6 request address is not known either.
 - The WebRTC probe in Safari and on a phone.
 - A visit from a vendor-hosted agent. The address lists were parsed and matched against addresses taken from them, not against a live agent.

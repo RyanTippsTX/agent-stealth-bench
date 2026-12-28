@@ -65,6 +65,39 @@ export const CATEGORY_META: Record<SignalCategory, { label: string; blurb: strin
   },
 }
 
+/**
+ * Who runs a check like this one. A run's result follows from the widest kind of site that would have
+ * caught it, so a tell that only the strictest sites look for is never counted as if every site did.
+ * Each kind of site is taken to run its own checks and every wider one.
+ */
+export type Reach = 'basic' | 'common' | 'advanced' | 'beyond'
+
+/** The kinds of site, widest first. `beyond` is no site at all: checks only this benchmark runs. */
+export const REACH_ORDER: Reach[] = ['basic', 'common', 'advanced', 'beyond']
+
+export const REACH_META: Record<Reach, { label: string; short: string; who: string }> = {
+  basic: {
+    label: 'Nearly every site that checks',
+    short: 'Basic',
+    who: 'The first things any bot filter looks at: what the request says about itself, where it comes from, whether JavaScript runs, and the flags automation leaves switched on. A firewall rule or a free bot filter is enough.',
+  },
+  common: {
+    label: 'Sites with bot protection',
+    short: 'Common',
+    who: 'What bot-management products check on the sites that buy them: whether the browser is what it claims to be, what automation leaves behind in the page, the TLS handshake, form traps, and input no hand could produce.',
+  },
+  advanced: {
+    label: 'The strictest sites',
+    short: 'Advanced',
+    who: 'What only the most heavily defended sites look at: how the mouse, keys and scrolling move in detail, deeper contradictions between a browser and the system it claims to run on, and the address behind a proxy.',
+  },
+  beyond: {
+    label: 'This benchmark only',
+    short: 'Beyond',
+    who: 'Checks that go past what websites are known to run. They can show that a visitor is automated, but a site would not notice, so they never count against how sites would treat a run.',
+  },
+}
+
 export interface SignalResult {
   status: SignalStatus
   /** one-line human readable evidence */
@@ -129,8 +162,13 @@ export interface SignalDef {
   id: string
   name: string
   category: SignalCategory
-  /** how strongly this signal contributes to the bot-likelihood score (0 = informational) */
+  /**
+   * How much one result of this check proves, 1 to 5 (0 = recorded only, never flagged). A fail counts its
+   * weight and a warn half of it toward what a site would see; a fail at weight 5 is conclusive alone.
+   */
   weight: number
+  /** who runs a check like this (see Reach) */
+  reach: Reach
   /** plain-language: how does a site know? */
   how: string
   /** what agents/tools do to avoid this detection */

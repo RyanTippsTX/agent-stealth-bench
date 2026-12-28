@@ -2,7 +2,7 @@
  * Live (ephemeral) analysis for the /signals page. Instead of reading stored run_events, it turns
  * what the visitor's own session produced in memory into the same event shapes and runs them
  * through analyzeRun(). That way /signals uses exactly the benchmark's signal registry, context
- * builder and risk score, and nothing is ever written to the database.
+ * builder and result, and nothing is ever written to the database.
  */
 import type { Run, RunEvent } from '../types'
 import type { BehaviorData, FingerprintData, ServerRequestData, WebRtcData } from '../probe-types'

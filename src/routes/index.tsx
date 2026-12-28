@@ -1,20 +1,21 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { SiteHeader } from '~/components/SiteHeader'
-import { SIGNALS, SIGNALS_BY_CATEGORY } from '~/lib/signals'
+import { SIGNALS, SIGNALS_BY_CATEGORY, resultLevel, type ResultLevel, type SignalStatus } from '~/lib/signals'
 import { STATUS_STYLE, StatusGlyph } from '~/components/Status'
-import type { SignalStatus } from '~/lib/signals'
+import { TONE_STYLE } from '~/components/Result'
 
 export const Route = createFileRoute('/')({
   component: Landing,
 })
 
-const DEMO: { name: string; cells: SignalStatus[]; score: number }[] = [
-  { name: 'Human + Chrome', score: 0, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass'] },
-  { name: 'Claude in Chrome', score: 9, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'pass', 'warn', 'pass'] },
-  { name: 'Cloud browser agent', score: 41, cells: ['pass', 'pass', 'fail', 'pass', 'pass', 'warn', 'fail', 'pass', 'pass', 'warn', 'pass', 'warn'] },
-  { name: 'Playwright headless', score: 78, cells: ['fail', 'pass', 'fail', 'pass', 'fail', 'fail', 'fail', 'warn', 'fail', 'fail', 'fail', 'warn'] },
-  { name: 'WebFetch tool', score: 92, cells: ['fail', 'fail', 'fail', 'fail', 'na', 'na', 'na', 'na', 'na', 'na', 'na', 'na'] },
+const DEMO: { name: string; cells: SignalStatus[]; level: ResultLevel }[] = [
+  { name: 'Human + Chrome', level: 1, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass'] },
+  { name: 'Claude in Chrome', level: 4, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'fail', 'pass', 'pass'] },
+  { name: 'Cloud browser agent', level: 4, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'warn'] },
+  { name: 'Playwright headless', level: 5, cells: ['fail', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'fail', 'fail', 'pass', 'fail'] },
+  { name: 'WebFetch tool', level: 5, cells: ['fail', 'fail', 'fail', 'fail', 'na', 'na', 'na', 'na', 'na', 'na', 'na', 'na'] },
 ]
+
 const DEMO_COLS = ['Bot UA', 'Headers', 'IP rep.', 'Runs JS', 'webdriver', 'Headless', 'GPU', 'Timezone', 'Mouse', 'Typing', 'isTrusted', 'Scroll']
 
 function Landing() {
@@ -136,7 +137,7 @@ function DemoMatrix() {
           <thead>
             <tr>
               <th />
-              <th className="px-1 pb-2 text-ink-500 font-normal">risk</th>
+              <th className="px-1 pb-2 align-bottom whitespace-nowrap text-ink-500 font-normal">caught by</th>
               {DEMO_COLS.map((c) => (
                 <th key={c} className="px-0.5 pb-2 align-bottom">
                   <span className="[writing-mode:vertical-rl] rotate-180 font-normal text-ink-500 whitespace-nowrap">{c}</span>
@@ -148,7 +149,7 @@ function DemoMatrix() {
             {DEMO.map((r) => (
               <tr key={r.name}>
                 <td className="pr-3 py-1 whitespace-nowrap text-ink-200">{r.name}</td>
-                <td className={`px-1 text-center font-mono ${r.score < 12 ? 'text-pass' : r.score < 30 ? 'text-warn' : 'text-fail'}`}>{r.score}</td>
+                <td className={`px-2 text-center whitespace-nowrap ${TONE_STYLE[resultLevel(r.level).tone].text}`}>{resultLevel(r.level).short}</td>
                 {r.cells.map((c, i) => (
                   <td key={i} className="p-0.5">
                     <div className={`grid h-5 w-5 place-items-center rounded text-[10px] font-bold ${STATUS_STYLE[c].bg} ${STATUS_STYLE[c].text}`}><StatusGlyph status={c} /></div>

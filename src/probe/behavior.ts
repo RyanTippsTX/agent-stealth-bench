@@ -10,13 +10,23 @@ const MAX_VOICE_NAMES = 40
 
 /**
  * Elements that browser agents add to the pages they drive (a stop button, a glowing border, a cursor
- * overlay). People's browsers never contain them. These ids are the ones the products ship today, as
- * documented by CHEQ, Castle and Verisoul; a vendor can rename them at any time.
+ * overlay). People's browsers never contain them. These ids are the ones the products have shipped, as
+ * documented by CHEQ, Castle and Verisoul; a vendor can rename or hide them at any time (see BY_SHAPE).
  */
 const AGENT_UI: [product: string, selector: string][] = [
   ['Claude in Chrome', '[id^="claude-agent-"]'],
   ['Perplexity Comet', '[id^="pplx-agent-"], [class*="pplx-agent-overlay"]'],
 ]
+
+/**
+ * Marks a finding that was recognised by its shape and not by a name. Claude in Chrome stopped leaving
+ * named elements in the page: version 1.0.124 keeps its controls in a closed shadow root, on a <div> it
+ * strips of every attribute and appends to <body>, styled from the inside as `display: contents`. While
+ * it works it also points the page's icon links at a data: URL. A page cannot read inside a closed root,
+ * so both are recognised by what is left to see (read from the extension's published code, 2026-12-28).
+ * Another extension built the same way would match too, which is why a finding by shape counts for less.
+ */
+export const BY_SHAPE = ', by shape: '
 
 function describe(el: EventTarget | null): string {
   if (!(el instanceof Element)) return 'window'
@@ -135,12 +145,15 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     const t = now()
     countUntrusted(e)
     const isChar = !!e.key && e.key.length === 1
-    if (e.isTrusted && e.code) {
+    // A physical key has a code. Input injected through the DevTools protocol may carry none, so the
+    // character stands in for it: those presses are the ones most worth timing.
+    const held = e.code || e.key
+    if (e.isTrusted && held) {
       if (e.type === 'keydown') {
-        if (!e.repeat && isChar) keysDown.set(e.code, e.timeStamp)
+        if (!e.repeat && isChar) keysDown.set(held, e.timeStamp)
       } else {
-        const down = keysDown.get(e.code)
-        keysDown.delete(e.code)
+        const down = keysDown.get(held)
+        keysDown.delete(held)
         if (down !== undefined && keyHolds.length < MAX_KEYS) keyHolds.push(+(e.timeStamp - down).toFixed(1))
       }
     }
@@ -204,16 +217,42 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
   // Agent overlays come and go while the agent works, so watch the DOM instead of checking once.
   const agentSelector = AGENT_UI.map(([, sel]) => sel).join(', ')
   let agentScanAt = -1e9
+  const noteAgentUi = (label: string) => {
+    if (!agentUi.includes(label) && agentUi.length < 20) {
+      agentUi.push(label)
+      dirty = true
+    }
+  }
+  /** elements already looked at, so each is tested once */
+  const hostsSeen = new WeakSet<Element>()
   const scanAgentUi = () => {
     agentScanAt = performance.now()
     try {
       for (const el of document.querySelectorAll(agentSelector)) {
         const product = AGENT_UI.find(([, sel]) => el.matches(sel))?.[0] ?? 'agent'
-        const label = `${product}: ${el.id ? `#${el.id}` : `<${el.tagName.toLowerCase()} class="${String(el.getAttribute('class') ?? '').slice(0, 40)}">`}`
-        if (!agentUi.includes(label) && agentUi.length < 20) {
-          agentUi.push(label)
-          dirty = true
+        noteAgentUi(`${product}: ${el.id ? `#${el.id}` : `<${el.tagName.toLowerCase()} class="${String(el.getAttribute('class') ?? '').slice(0, 40)}">`}`)
+      }
+    } catch {}
+    try {
+      for (const parent of [document.body, document.documentElement]) {
+        for (const el of Array.from(parent?.children ?? [])) {
+          // an empty <div> with no attributes that still computes to `display: contents` is styled from
+          // inside a shadow root, and a root that `shadowRoot` does not return is a closed one
+          if (el.tagName !== 'DIV' || el.attributes.length || el.childNodes.length || el.shadowRoot || hostsSeen.has(el)) continue
+          if (getComputedStyle(el).display !== 'contents') continue
+          hostsSeen.add(el)
+          // confirmed without reading it: an element that already hosts a shadow root refuses a second one
+          let closed = false
+          try {
+            el.attachShadow({ mode: 'open' })
+          } catch {
+            closed = true
+          }
+          if (closed) noteAgentUi(`Claude in Chrome${BY_SHAPE}an unnamed <div> under <${parent!.tagName.toLowerCase()}> holding a closed shadow root`)
         }
+      }
+      for (const link of document.querySelectorAll('head > link[rel~="icon" i]')) {
+        if (/^data:/i.test(link.getAttribute('href') ?? '')) noteAgentUi(`Claude in Chrome${BY_SHAPE}the page's icon was pointed at a data: URL`)
       }
     } catch {}
   }
@@ -223,7 +262,7 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     mo = new MutationObserver(() => {
       if (performance.now() - agentScanAt >= 250) scanAgentUi()
     })
-    mo.observe(document.documentElement, { childList: true, subtree: true })
+    mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] })
   }
   scanAgentUi()
 

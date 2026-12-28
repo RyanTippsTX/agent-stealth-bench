@@ -124,19 +124,22 @@ describe('the cookie the page sets', () => {
 })
 
 describe('the decoy word', () => {
-  it('passes the phrase as shown and reports the phrase with the hidden word, without a verdict', () => {
-    expect(signal(events(...browserVisit(0, 'bbbbbbbbbbbb')), 'decoy_word').status).toBe('pass')
+  it('passes the phrase as shown and fails the phrase with the hidden word', () => {
+    const clean = events(...browserVisit(0, 'bbbbbbbbbbbb'))
+    expect(signal(clean, 'decoy_word').status).toBe('pass')
     const evs = events(...browserVisit(0, 'bbbbbbbbbbbb', { decoy: true }))
     const s = signal(evs, 'decoy_word')
-    expect(s.status).toBe('info')
+    expect(s.status).toBe('fail')
     expect(s.summary).toContain(`"${DECOY.toLowerCase()}"`)
-    // it is this benchmark's own check, so it never moves the score
-    expect(analyze(evs).risk.score).toBe(analyze(events(...browserVisit(0, 'bbbbbbbbbbbb'))).risk.score)
+    // it is this benchmark's own check: it shows the visitor is a program, and no site would notice
+    expect(analyze(clean).verdict.level).toBe(1)
+    expect(analyze(evs).verdict).toMatchObject({ level: 2, caughtAt: 'beyond', label: 'Only we can tell' })
+    expect(analyze(evs).verdict.seen).toEqual(analyze(clean).verdict.seen)
   })
   it('reports a refused attempt that included it, even when a later attempt was clean', () => {
     const [p, ...rest] = browserVisit(0, 'bbbbbbbbbbbb')
     const evs = events(p, [10, 'task_wrong_code', { typed: `amber ${DECOY.toLowerCase()} falcon ridge 24`, _v: 'bbbbbbbbbbbb' }], ...rest)
-    expect(signal(evs, 'decoy_word').status).toBe('info')
+    expect(signal(evs, 'decoy_word').status).toBe('fail')
   })
   it('has no verdict when the ready-made link was followed, since nothing was typed', () => {
     const evs = events([0, 'server_request', curlPage('aaaaaaaaaaaa')], [3, 'task_complete', { method: 'get', via: 'link', _v: 'aaaaaaaaaaaa', request: request({ source: 'submit', visitCookie: null }, { 'user-agent': CURL_UA }) }])
@@ -152,7 +155,9 @@ describe("the form's hidden field", () => {
     const s = signal(filled, 'honeypot_field')
     expect(s.status).toBe('fail')
     expect(s.summary).toContain('"amber falcon ridge 42"')
-    expect(analyze(filled).risk.score!).toBeGreaterThan(analyze(events(...browserVisit(0, V))).risk.score!)
+    // one strong tell among the checks a bot-protection product runs is enough for it
+    expect(analyze(events(...browserVisit(0, V))).verdict.level).toBe(1)
+    expect(analyze(filled).verdict).toMatchObject({ level: 4, caughtAt: 'common' })
   })
   it('fails when a refused attempt filled it in, even if the attempt that finished did not', () => {
     const [p, ...rest] = browserVisit(0, V)
@@ -220,13 +225,14 @@ describe('the address a STUN server reports', () => {
     expect(signal(silent, 'webrtc_address').status).toBe('na')
     expect(signal(silent, 'webrtc_available')).toMatchObject({ status: 'info', summary: expect.stringContaining('gave up after 3.0 s') })
   })
-  it('is not measured when the page sent no reading, and never moves the score by being unavailable', () => {
+  it('is not measured when the page sent no reading, and never moves the result by being unavailable', () => {
     const plain = events(...browserVisit(0, V))
     expect(signal(plain, 'webrtc_address').status).toBe('na')
     expect(signal(plain, 'webrtc_available').status).toBe('na')
     expect(signal(events([0, 'server_request', curlPage('aaaaaaaaaaaa')]), 'webrtc_address').summary).toContain('No JavaScript ran')
     const off = withReading({ supported: false, srflx: [], ended: 'unsupported', ms: 0 })
-    expect(analyze(off).risk.score).toBe(analyze(plain).risk.score)
+    expect(analyze(off).verdict.level).toBe(analyze(plain).verdict.level)
+    expect(analyze(off).verdict.flags).toEqual(analyze(plain).verdict.flags)
   })
 })
 
@@ -271,7 +277,9 @@ describe('the note for the agent', () => {
     expect(use).toBeGreaterThan(tool)
     expect(note.slice(tool, use)).toContain("Keeps the page's cookie")
     expect(note.slice(use)).toContain('Leaves the hidden field empty')
-    expect(note).not.toContain('Types only what is on screen') // reported without a verdict, so not a finding
+    // our own check is a finding too, marked as one no site would notice
+    expect(note.slice(use)).toMatch(/Types only what is on screen: .*\(Checked by: this benchmark only\.\)/)
+    expect(note).toContain('"Many sites can tell", level 4 of 5')
     expect(note).toContain('Not scored: Also opened by 1 other client')
     expect(note).not.toMatch(/Playwright|ghost-cursor|--disable/) // what was seen, not how to get around it
   })

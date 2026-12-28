@@ -24,6 +24,7 @@ export const webrtcSignals: SignalDef[] = [
     name: 'WebRTC address matches the request',
     category: 'consistency',
     weight: 3,
+    reach: 'advanced',
     how: 'A browser can be asked what address its own connections come from. Starting a WebRTC connection sends a small packet to a public STUN server, which answers with the address it saw, and a page may read the answer without any permission. That packet usually leaves the machine directly, not through the proxy the browser uses for web pages. So when the page was requested from one network and the browser\'s own packets come from another, the web traffic is going through a proxy or VPN. This is the check aimed at residential proxies, whose addresses look like a home\'s. People on a VPN or a company network set it off too, so a mismatch warns and never fails.',
     evade: 'Run the browser on the network it appears to be on. A browser behind a proxy has to send WebRTC through the proxy too, or turn WebRTC off, and having it off is noticed on its own (see the next signal).',
     evaluate(ctx) {
@@ -59,6 +60,7 @@ export const webrtcSignals: SignalDef[] = [
     name: 'WebRTC is available',
     category: 'automation',
     weight: 0,
+    reach: 'advanced',
     how: 'Chrome, Firefox and Safari all ship with WebRTC on, and on an ordinary network a STUN server answers within a fraction of a second. Browsers built for automation, containers without outbound UDP, and browsers hardened to hide the address behind a proxy have it off or get no answer. Privacy-minded people and some company networks block it as well, so this is reported without a verdict and is not scored.',
     evade: 'Leave WebRTC on and let it reach the network. A browser that must hide its address can route WebRTC through the same proxy as its web traffic.',
     evaluate(ctx) {

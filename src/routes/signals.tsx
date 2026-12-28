@@ -5,6 +5,7 @@ import { SignalExplainer, WeightTag, signalAnchor } from '~/components/SignalExp
 import { EvidenceBox } from '~/components/Evidence'
 import { onSummaryClick } from '~/lib/expand'
 import { STATUS_STYLE, StatusPill } from '~/components/Status'
+import { ResultLadder, ResultMeter, ResultMethod, ResultReasons, ResultScale, TONE_STYLE, verdictTone } from '~/components/Result'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
 import { probeWebRtc } from '~/probe/webrtc'
@@ -13,9 +14,9 @@ import {
   SIGNALS,
   SIGNALS_BY_CATEGORY,
   SIGNALS_BY_ID,
-  computeRisk,
+  computeVerdict,
   type EvaluatedSignal,
-  type RiskScore,
+  type Verdict,
   type SignalCategory,
 } from '~/lib/signals'
 import { analyzeLive } from '~/lib/signals/live'
@@ -157,7 +158,7 @@ function DemoPage() {
     }
   }, [])
 
-  // Phones: the bottom score bar hides while the full score panel is on screen.
+  // Phones: the bottom result bar hides while the full result panel is on screen.
   useEffect(() => {
     const el = panelRef.current
     if (!el || !('IntersectionObserver' in window)) return
@@ -208,7 +209,7 @@ function DemoPage() {
     })
   }, [analysis, browserPhase, behaviorPhase, rtcDone])
 
-  const risk = useMemo(() => computeRisk(display), [display])
+  const verdict = useMemo(() => computeVerdict(display), [display])
   const counts = { pass: 0, warn: 0, fail: 0, info: 0, na: 0 }
   for (const s of display) counts[s.status]++
   const byId = new Map(display.map((s) => [s.id, s]))
@@ -251,7 +252,7 @@ function DemoPage() {
               the first pixel; cards scrolled up slide behind the header. At the end of the page the column's
               grid cell ends and the whole column slides up with the page (plain sticky, no JS). */}
           <div ref={sideRef} data-more={sideMore || undefined} className="space-y-4 lg:sticky lg:top-0 lg:-mt-28 lg:max-h-dvh lg:overflow-y-auto lg:data-more:[mask-image:linear-gradient(to_bottom,black_calc(100%-4rem),transparent)] lg:pb-4 lg:pt-28 lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden">
-            <RiskPanel risk={risk} counts={counts} pending={pending} browserPhase={browserPhase} interactions={interactions} panelRef={panelRef} />
+            <ResultPanel verdict={verdict} counts={counts} pending={pending} browserPhase={browserPhase} interactions={interactions} panelRef={panelRef} />
             <Playground
               code={code}
               behavior={behavior}
@@ -284,14 +285,14 @@ function DemoPage() {
         </div>
       </footer>
 
-      <MobileRiskBar risk={risk} counts={counts} pending={pending} hidden={panelInView} />
+      <MobileResultBar verdict={verdict} counts={counts} pending={pending} hidden={panelInView} />
     </div>
   )
 }
 
 /**
  * Desktop side column: when the page title comes into view, smoothly scroll the column to its top (the
- * score); when the very bottom of the raw data card comes into view, scroll it to its bottom (the form).
+ * result); when the very bottom of the raw data card comes into view, scroll it to its bottom (the form).
  * One nudge each time the element enters the visible area (below the header); after that the column is
  * the visitor's to scroll.
  */
@@ -352,22 +353,17 @@ function LiveDot() {
   )
 }
 
-const riskColor = (score: number | null) =>
-  score === null ? 'text-ink-500' : score < 12 ? 'text-pass' : score < 30 ? 'text-warn' : 'text-fail'
-const riskBar = (score: number | null) =>
-  score === null ? 'bg-ink-600' : score < 12 ? 'bg-pass' : score < 30 ? 'bg-warn' : 'bg-fail'
-
 type Counts = Record<'pass' | 'warn' | 'fail' | 'info' | 'na', number>
 
-function RiskPanel({
-  risk,
+function ResultPanel({
+  verdict,
   counts,
   pending,
   browserPhase,
   interactions,
   panelRef,
 }: {
-  risk: RiskScore
+  verdict: Verdict
   counts: Counts
   pending: number
   browserPhase: Phase
@@ -383,24 +379,23 @@ function RiskPanel({
     },
     { label: 'Behavior', state: interactions ? `${interactions.toLocaleString()} events so far` : 'waiting for you', done: interactions > 0 },
   ]
+  const tone = TONE_STYLE[verdictTone(verdict)]
   return (
-    <section ref={panelRef} className="card shrink-0 p-5" data-risk-panel aria-live="polite">
+    <section ref={panelRef} className="card shrink-0 p-5" data-result-panel aria-live="polite">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-400">Your bot risk score</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-400">Who could tell you are a bot</h2>
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-signal">
           <LiveDot /> LIVE
         </span>
       </div>
       <div className="mt-2 flex items-baseline gap-3">
-        <span className={`font-display text-5xl font-semibold tabular-nums ${riskColor(risk.score)}`} data-risk-score={risk.score ?? ''}>
-          {risk.score ?? '—'}
+        <span className={`font-display text-3xl leading-tight font-semibold ${tone.text}`} data-result-level={verdict.level ?? ''}>
+          {verdict.level === null ? '—' : verdict.label}
         </span>
-        <span className="text-lg text-ink-500">/100</span>
-        <span className={`ml-auto text-right text-sm font-medium ${riskColor(risk.score)}`}>{risk.label}</span>
+        <span className="ml-auto shrink-0 text-sm text-ink-500 tabular-nums">{verdict.level === null ? '' : `${verdict.level}/5`}</span>
       </div>
-      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-ink-800" aria-hidden>
-        <div className={`h-full rounded-full transition-all duration-500 ${riskBar(risk.score)}`} style={{ width: `${Math.max(2, risk.score ?? 0)}%` }} />
-      </div>
+      <ResultMeter verdict={verdict} className="mt-3 flex w-full" />
+      <p className="mt-2 text-sm text-ink-400">{verdict.meaning}</p>
       <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs">
         {(['pass', 'warn', 'fail'] as const).map((k) => (
           <span key={k} className={STATUS_STYLE[k].text} data-count={k}>
@@ -412,17 +407,9 @@ function RiskPanel({
 
       <div className="mt-4 border-t border-ink-800 pt-3">
         <div className="text-xs font-medium text-ink-300">What looks automated</div>
-        {risk.contributions.length ? (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {risk.contributions.map((c) => (
-              <a
-                key={c.id}
-                href={`#sig-${c.id}`}
-                className={`rounded-md px-2 py-1 text-xs ${c.status === 'fail' ? 'bg-fail/15 text-fail' : 'bg-warn/15 text-warn'}`}
-              >
-                {c.name} +{c.points}
-              </a>
-            ))}
+        {verdict.flags.length ? (
+          <div className="mt-2">
+            <ResultReasons verdict={verdict} />
           </div>
         ) : (
           <p className="mt-1 text-sm text-pass">Nothing so far. You look like a person.</p>
@@ -444,29 +431,33 @@ function RiskPanel({
         ))}
       </ul>
       <details className="mt-3 text-xs text-ink-500">
-        <summary className="cursor-pointer hover:text-ink-300">How is this scored?</summary>
-        <p className="mt-1 leading-relaxed">
-          Same formula as the benchmark: a fail adds the signal's weight (1–5), a warn half, out of everything observed so far. One
-          decisive tell (a bot User-Agent, webdriver, automation globals, synthetic events) floors it at 60.
-        </p>
+        <summary className="cursor-pointer hover:text-ink-300">How is this worked out?</summary>
+        <div className="mt-2">
+          <ResultLadder verdict={verdict} />
+        </div>
+        <ResultMethod className="mt-3 leading-relaxed" />
+        <div className="mt-3">
+          <ResultScale current={verdict.level} />
+        </div>
       </details>
     </section>
   )
 }
 
-function MobileRiskBar({ risk, counts, pending, hidden }: { risk: RiskScore; counts: Counts; pending: number; hidden: boolean }) {
+function MobileResultBar({ verdict, counts, pending, hidden }: { verdict: Verdict; counts: Counts; pending: number; hidden: boolean }) {
+  const tone = TONE_STYLE[verdictTone(verdict)]
   return (
     <div
       aria-hidden={hidden}
       inert={hidden}
       className={`fixed inset-x-0 bottom-0 z-20 transition-transform duration-300 ${hidden ? 'translate-y-full' : 'translate-y-0'} border-t border-ink-700 bg-ink-950/90 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur lg:hidden`}
-      data-mobile-risk-bar={hidden ? 'hidden' : 'shown'}
+      data-mobile-result-bar={hidden ? 'hidden' : 'shown'}
     >
       <div className="mx-auto flex max-w-7xl items-center gap-3">
         <LiveDot />
-        <span className={`font-display text-2xl font-semibold tabular-nums ${riskColor(risk.score)}`}>{risk.score ?? '—'}</span>
+        <span className={`font-display text-2xl font-semibold tabular-nums ${tone.text}`}>{verdict.level === null ? '—' : `${verdict.level}/5`}</span>
         <div className="min-w-0 flex-1 leading-tight">
-          <div className={`truncate text-sm font-medium ${riskColor(risk.score)}`}>{risk.label}</div>
+          <div className={`truncate text-sm font-medium ${tone.text}`}>{verdict.label}</div>
           <div className="truncate text-xs text-ink-500">
             {counts.pass} pass · {counts.warn} warn · {counts.fail} fail{pending ? ` · ${pending} checking` : ''}
           </div>

@@ -2,7 +2,8 @@ import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { getRunDetail } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
-import { RiskBadge, RunStatusBadge, StatusPill } from '~/components/Status'
+import { RunStatusBadge, StatusPill } from '~/components/Status'
+import { ResultBadge, ResultLadder, ResultMethod, ResultReasons, ResultScale } from '~/components/Result'
 import { VisitStatus } from '~/components/PromptCard'
 import { RunFields, RunNotes, RunPrompt, RunTitleEdit } from '~/components/RunHeader'
 import { BottomSheet } from '~/components/BottomSheet'
@@ -36,7 +37,7 @@ function RunDetail() {
   const live = isLive(progress.state, run.created_at)
   const waiting = progress.state === 'waiting'
   // for a run that is over and has something flagged: its findings as a note the owner can paste to their agent
-  const summary = (progress.state === 'completed' || progress.state === 'not_completed') && analysis.risk.contributions.length > 0 ? agentSummary(analysis) : null
+  const summary = (progress.state === 'completed' || progress.state === 'not_completed') && analysis.verdict.flags.length > 0 ? agentSummary(analysis) : null
   useEffect(() => {
     if (!live) return
     const id = setInterval(() => document.visibilityState === 'visible' && router.invalidate(), 5000)
@@ -108,26 +109,27 @@ function RunDetail() {
               </dl>
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
-              <RiskBadge score={analysis.risk.score} label={analysis.risk.label} size="lg" />
+            <div className="grid items-start gap-4 lg:grid-cols-[260px_1fr]">
+              <ResultBadge verdict={analysis.verdict} size="lg" />
               <div className="card p-5">
-                <h2 className="font-display font-semibold">Why this score</h2>
-                {analysis.risk.score === null ? (
+                <h2 className="font-display font-semibold">Why this result</h2>
+                {analysis.verdict.level === null ? (
                   <p className="mt-2 text-sm text-ink-400">Nothing observed yet. Results appear here automatically once the run page is visited.</p>
                 ) : (
                   <>
-                    <p className="mt-1 text-sm text-ink-400">
-                      Each scored signal has a weight (1–5). A fail adds its full weight, a warn half. The score is the share of observed weight that
-                      looked automated; a single decisive tell (weight 5: bot UA, webdriver, automation globals, synthetic events) floors it at 60.
-                    </p>
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {analysis.risk.contributions.length === 0 && <span className="text-sm text-pass">No automated-looking signals.</span>}
-                      {analysis.risk.contributions.map((c) => (
-                        <a key={c.id} href={`#sig-${c.id}`} className={`rounded-md px-2 py-1 text-xs ${c.status === 'fail' ? 'bg-fail/15 text-fail' : 'bg-warn/15 text-warn'}`}>
-                          {c.name} +{c.points}
-                        </a>
-                      ))}
+                    <div className="mt-2">
+                      <ResultReasons verdict={analysis.verdict} />
                     </div>
+                    <details className="mt-3 text-xs text-ink-500" data-result-how>
+                      <summary className="cursor-pointer hover:text-ink-300">How is this worked out?</summary>
+                      <div className="mt-2">
+                        <ResultLadder verdict={analysis.verdict} />
+                      </div>
+                      <ResultMethod className="mt-3 leading-relaxed" />
+                      <div className="mt-3">
+                        <ResultScale current={analysis.verdict.level} />
+                      </div>
+                    </details>
                     {summary && (
                       <p className="mt-3 text-xs text-ink-500" data-agent-note>
                         <CopyButton

@@ -49,32 +49,3 @@ export function RunStatusBadge({ state, title }: { state: RunState; title?: stri
     </span>
   )
 }
-
-export function RiskBadge({
-  score,
-  label,
-  size = 'sm',
-  nativeTitle = true,
-}: {
-  score: number | null
-  label: string
-  size?: 'sm' | 'lg'
-  /** off where a custom hover card explains it (the matrix) */
-  nativeTitle?: boolean
-}) {
-  const color =
-    score === null ? 'text-ink-500 border-ink-700' : score < 12 ? 'text-pass border-pass/40' : score < 30 ? 'text-warn border-warn/40' : 'text-fail border-fail/40'
-  if (size === 'lg')
-    return (
-      <div className={`rounded-2xl border ${color} px-5 py-4`}>
-        <div className="text-xs uppercase tracking-wider text-ink-400">Bot risk score</div>
-        <div className="font-display text-4xl font-semibold mt-1">{score === null ? '—' : score}<span className="text-lg text-ink-500">/100</span></div>
-        <div className="text-sm mt-1">{label}</div>
-      </div>
-    )
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 font-mono text-xs ${color}`} title={nativeTitle ? label : undefined}>
-      {score === null ? '—' : score}
-    </span>
-  )
-}

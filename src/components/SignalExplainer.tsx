@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
-import { CATEGORY_META, type EvaluatedSignal, type SignalDef } from '~/lib/signals'
+import { CATEGORY_META, CONCLUSIVE_WEIGHT, REACH_META, type EvaluatedSignal, type SignalDef } from '~/lib/signals'
 import { EvidenceBox } from './Evidence'
 import { ExplainerSection } from './ExplainerSection'
 import { HoverTip } from './HoverTip'
@@ -44,11 +44,11 @@ function Observed({ observed }: { observed: ObservedSignal }) {
 /** Anchor id of a signal's row on /signals (used by "See all signals" links). */
 export const signalAnchor = (id: string) => `sig-${id}`
 
-/** How much a signal counts toward the risk score, as a tier plus its points. */
+/** How much one result of a signal proves, as a word plus its points. */
 export function weightTier(weight: number): { tier: string; detail: string } {
   const pts = `fail +${weight}, warn +${weight / 2}`
-  if (!weight) return { tier: 'Not scored', detail: "recorded for comparison; doesn't count toward the score" }
-  if (weight >= 5) return { tier: 'Decisive', detail: `${pts} · a fail alone puts the score at 60 or more` }
+  if (!weight) return { tier: 'Not scored', detail: "recorded for comparison; never counts against a run" }
+  if (weight >= CONCLUSIVE_WEIGHT) return { tier: 'Conclusive', detail: `${pts} · a fail alone is enough for the sites that check it` }
   if (weight >= 3) return { tier: 'Strong', detail: pts }
   return { tier: 'Minor', detail: `${pts} · a small hint on its own` }
 }
@@ -86,12 +86,16 @@ function WeightMeter({ weight }: { weight: number }) {
   )
 }
 
-/** "How much it counts": one line instead of a pass/warn/fail legend (that's explained once, on /signals). */
+/** "How much it counts": who runs a check like it, and how much one result proves. */
 function HowMuch({ def }: { def: SignalDef }) {
   const t = weightTier(def.weight)
+  const reach = REACH_META[def.reach]
   return (
     <ExplainerSection label="How much it counts" data-how-much={t.tier}>
-      <p className="leading-relaxed text-ink-400">
+      <p className="leading-relaxed text-ink-400" data-reach={def.reach}>
+        <span className="font-medium text-ink-200">Checked by: {reach.label.toLowerCase()}.</span> {reach.who}
+      </p>
+      <p className="mt-1.5 leading-relaxed text-ink-400">
         <WeightMeter weight={def.weight} />
         <span className="font-medium text-ink-200">{t.tier}</span> · {t.detail}
       </p>
@@ -99,14 +103,21 @@ function HowMuch({ def }: { def: SignalDef }) {
   )
 }
 
-/** The signal's weight in the risk score ("w3", or "info" when it doesn't count), explained on hover. */
+/** Who runs a check like this one and its weight ("Common · w3", or "info" when it never counts), explained on hover. */
 export function WeightTag({ def, className = '' }: { def: SignalDef; className?: string }) {
+  const reach = REACH_META[def.reach]
   return (
     <HoverTip
-      className={`shrink-0 cursor-help font-mono text-xs text-ink-500 ${className}`}
-      tip={def.weight ? `Weight ${def.weight} of 5 in the risk score: a fail adds ${def.weight} points, a warn ${def.weight / 2}` : "Informational: doesn't count toward the risk score"}
+      className={`shrink-0 cursor-help font-mono text-xs whitespace-nowrap text-ink-500 ${className}`}
+      tip={
+        def.weight
+          ? `Checked by: ${reach.label.toLowerCase()}. Weight ${def.weight} of 5: a fail counts ${def.weight} points, a warn ${def.weight / 2}`
+          : 'Informational: never counts against a run'
+      }
     >
-      <span data-weight={def.weight}>{def.weight ? `w${def.weight}` : 'info'}</span>
+      <span data-weight={def.weight} data-reach={def.reach}>
+        {def.weight ? `${reach.short} · w${def.weight}` : 'info'}
+      </span>
     </HoverTip>
   )
 }
@@ -116,7 +127,7 @@ export function WeightTag({ def, className = '' }: { def: SignalDef; className?:
  * dialog), read top to bottom:
  *   1. What this is: what the signal is and why it gives a bot away, in plain words
  *   2. the raw data observed (passed in as `evidence`, shown only when there is some)
- *   3. How much it counts: its weight in the risk score, in one line
+ *   3. How much it counts: who runs a check like it, and its weight
  *   4. How agents get around it
  * The text lives in the signal definitions.
  */
