@@ -379,7 +379,7 @@ export function Matrix({
                     <div className={inner}>
                     <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-400">
-                      <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
+                      <RunStatusBadge state={run.analysis.progress.state} createdAt={run.created_at} title={run.analysis.progress.reached} />
                       {/* relative time differs between the server render and hydration */}
                       <span className="whitespace-nowrap" suppressHydrationWarning>
                         {runTime(run.created_at)}

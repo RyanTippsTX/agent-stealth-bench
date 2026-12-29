@@ -77,7 +77,11 @@ export function computeProgress(ctx: Omit<SignalContext, 'progress'>, now: numbe
   return { state, lastActivityAt: last, reached, completionPath: path }
 }
 
-/** Whether a page showing this run should keep polling: in progress, or created recently and not visited yet. */
+/**
+ * Whether a page showing this run should keep checking for updates: always while it is in progress (which
+ * ends five minutes after the agent's last event), and for the first hour while nobody has opened it. The
+ * run page and the dashboard's "Waiting for visit" / "Never started" pill both follow this.
+ */
 export function isLive(state: RunState, createdAt: string, now = Date.now()): boolean {
   if (state === 'in_progress') return true
   return state === 'waiting' && now - Date.parse(createdAt) < 60 * 60 * 1000
