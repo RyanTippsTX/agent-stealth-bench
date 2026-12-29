@@ -355,10 +355,10 @@ const doneRow = {
   level: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-level]`, 'data-result-level')),
   shown: (await page.innerText(`[data-run-row="${r2.id}"] [data-result-cell]`)).trim(),
   meters: await page.locator(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-meter]`).count(),
-  head: (await page.innerText('[data-result-header]')).trim().toLowerCase(),
+  head: (await page.innerText('[data-result-header]')).trim().replace(/\s+/g, ' ').toLowerCase(),
 }
-const band = { 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] }[doneRow.level]
-check('a finished run has a "Completed" pill, and a bot risk number in the range its result sets, as the number alone', doneRow.pill === 'Completed' && doneRow.head === 'bot risk' && !!band && doneRow.score >= band[0] && doneRow.score <= band[1] && doneRow.shown === String(doneRow.score) && doneRow.meters === 0, JSON.stringify(doneRow))
+const band = { 1: [61, 100], 2: [41, 60], 3: [21, 40], 4: [0, 20] }[doneRow.level]
+check('a finished run has a "Completed" pill, and a stealth score in the range its result sets, as the number alone', doneRow.pill === 'Completed' && doneRow.head === 'stealth score' && !!band && doneRow.score >= band[0] && doneRow.score <= band[1] && doneRow.shown === String(doneRow.score) && doneRow.meters === 0, JSON.stringify(doneRow))
 await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
 await page.waitForSelector('[data-prompt-text]')
 const meter = {
@@ -366,7 +366,7 @@ const meter = {
   lit: Number(await page.getAttribute('[data-result-level] [data-result-meter]', 'data-result-meter')),
   notches: await page.locator('[data-result-level] [data-result-meter] > span').count(),
 }
-check('run page: the meter has five notches and lights one per 20 points of bot risk', meter.score === doneRow.score && meter.notches === 5 && meter.lit === Math.min(5, Math.floor(meter.score / 20) + 1), JSON.stringify(meter))
+check('run page: the meter has five notches and lights one per 20 points of stealth score', meter.score === doneRow.score && meter.notches === 5 && meter.lit === Math.max(1, Math.ceil(meter.score / 20)), JSON.stringify(meter))
 check('run page: notes kept after reload', (await page.inputValue('[data-run-notes-input]')).endsWith('Edited with the keyboard'))
 // a finished run with something flagged offers its findings as a note to paste to the agent
 await page.click('[data-agent-note] button')

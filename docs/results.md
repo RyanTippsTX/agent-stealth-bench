@@ -6,12 +6,12 @@ The same three labels as in [`advanced-signals.md`](advanced-signals.md) are use
 
 ## The four results
 
-| Result | Bot risk | Meter | What it means | When a run gets it |
+| Result | Stealth score | Meter | What it means | When a run gets it |
 |---|---|---|---|---|
-| Looks human | 0–39 | 1 or 2 notches | Nothing measured here sets it apart from a person. | No kind of site saw enough |
-| Strictest sites can tell | 40–59 | 3 notches | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
-| Many sites can tell | 60–79 | 4 notches | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
-| Nearly every site can tell | 80–100 | 5 notches | Virtually every site that checks at all would know. | Even a basic filter saw enough |
+| Looks human | 61–100 | 4 or 5 notches | Nothing measured here sets it apart from a person. | No kind of site saw enough |
+| Strictest sites can tell | 41–60 | 3 notches | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
+| Many sites can tell | 21–40 | 2 notches | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
+| Nearly every site can tell | 0–20 | 1 notch | Virtually every site that checks at all would know. | Even a basic filter saw enough |
 
 Sites that do not check at all are outside the scale: every visitor passes those.
 
@@ -47,16 +47,18 @@ A run that is still in progress has no result. Checks flip both ways during a vi
 
 ## The number
 
-Each result is shown as "bot risk": a number from 0 to 100, a meter on which more is worse, and the result by name. The meter has five notches of 20 points each and is filled by the number, in the result's color: a run that looks human lights one or two green notches (0 to 19, 20 to 39), and a run a site would act on three, four or five. So the meter shows the same gap the number does, with one notch between the likeliest people and the least detectable bots. The matrix shows the number alone, in its result's color; the meter and the name are on its hover card and on the run page. An empty box or meter means there is no result yet.
+Each result is shown as a "stealth score": a number from 0 to 100 on which higher is better, a meter on which more is better, and the result by name. The meter has five notches of 20 points each and is filled by the number, in the result's color: a run that looks human lights four or five green notches (61 to 80, 81 to 100), and a run a site would act on three, two or one. So the meter shows the same gap the number does. The matrix shows the number alone, in its result's color; the meter and the name are on its hover card and on the run page. An empty box or meter means there is no result yet.
 
-The number exists so that two runs with the same result can be told apart. The result sets its range, and what was flagged sets the place inside:
+The number exists so that two runs with the same result can be told apart. The result sets its range, and what was flagged takes it down inside that range:
 
-- **Looks human, 0 to 39.** Placed by how close the run came to what the strictest sites act on: everything flagged, out of the 3 they need. One 1-point warn is 13; the most a run can have and still look human, 2.5 points, is 33.
-- **The three caught results, 20 points each.** Placed by how much was flagged beyond what it took to be caught, on a curve that flattens: 8 points beyond is halfway up the range, and each further tell adds a little less. A run caught on exactly enough sits at the bottom of its range (40, 60 or 80).
+- **Looks human, 61 to 100.** A run with nothing flagged is 100. It loses points by how close it came to what the strictest sites act on: everything flagged, out of the 3 they need. One 1-point warn gives 87; the most a run can have flagged and still look human, 2.5 points, gives 67.
+- **The three caught results, 20 points each.** A run caught on exactly enough sits at the top of its range (60, 40 or 20). It loses points by how much was flagged beyond what it took to be caught, on a curve that flattens: 8 points beyond is halfway down the range, and each further tell costs a little less.
 
-The range for "Looks human" is the widest on purpose: every run that some site would act on is then at 40 or above, well apart from the runs nobody would act on.
+The range for "Looks human" is the widest on purpose: every run that some site would act on is then at 60 or below, well apart from the runs nobody would act on.
 
-The number is not a probability and is not calibrated against any site. The weights and thresholds behind it are a judgment, so 72 against 64 means more was flagged, and says nothing measured about how much likelier a block is. Because it is taken from the result, it cannot do what the old average did and rate a run with a clear tell as low risk.
+The number is not a probability and is not calibrated against any site. The weights and thresholds behind it are a judgment, so 28 against 36 means more was flagged, and says nothing measured about how much likelier a block is. Because it is taken from the result, it cannot do what the old average did and rate a run with a clear tell as nearly human.
+
+It was first shown the other way up, as a "bot risk" on which lower was better. The stealth score is that number turned over, 100 less the bot risk, so that a higher score is the better one.
 
 Results are worked out when a run is read, from the raw events stored with it. So a change to a check, a weight or a threshold re-scores every stored run, and no migration is needed.
 

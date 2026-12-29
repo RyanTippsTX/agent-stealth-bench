@@ -383,7 +383,7 @@ function ResultPanel({
   return (
     <section ref={panelRef} className="card shrink-0 p-5" data-result-panel aria-live="polite">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-400">Your bot risk</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-400">Your stealth score</h2>
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-signal">
           <LiveDot /> LIVE
         </span>
@@ -458,7 +458,7 @@ function MobileResultBar({ verdict, counts, pending, hidden }: { verdict: Verdic
         <LiveDot />
         <ResultMeter verdict={verdict} className="flex w-12 shrink-0" />
         <div className="min-w-0 flex-1 leading-tight">
-          <div className={`truncate text-sm font-medium ${tone.text}`}>{verdict.score === null ? verdict.label : `Bot risk ${verdict.score} · ${verdict.label}`}</div>
+          <div className={`truncate text-sm font-medium ${tone.text}`}>{verdict.score === null ? verdict.label : `Stealth score ${verdict.score} · ${verdict.label}`}</div>
           <div className="truncate text-xs text-ink-500">
             {counts.pass} pass · {counts.warn} warn · {counts.fail} fail{pending ? ` · ${pending} checking` : ''}
           </div>

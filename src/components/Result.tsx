@@ -2,7 +2,7 @@
  * A run's result: which of the four it got, and what put it there. Shared by the matrix, the
  * run page and the live /signals page, so the same words explain it everywhere.
  */
-import { CAUGHT_AT, CONCLUSIVE_WEIGHT, METER_NOTCHES, RESULT_UNFINISHED, REACH_META, RESULT_LEVELS, RISK_BAND, SITE_REACH, meterNotches, resultLevel, type Flag, type ResultTone, type SiteReach, type Verdict } from '~/lib/signals'
+import { CAUGHT_AT, CONCLUSIVE_WEIGHT, METER_NOTCHES, RESULT_UNFINISHED, REACH_META, RESULT_LEVELS, STEALTH_BAND, SITE_REACH, meterNotches, resultLevel, type Flag, type ResultTone, type SiteReach, type Verdict } from '~/lib/signals'
 
 export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: string; bar: string }> = {
   pass: { text: 'text-pass', border: 'border-pass/40', bar: 'bg-pass' },
@@ -15,9 +15,9 @@ export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: str
 export const verdictTone = (v: Pick<Verdict, 'level'>): ResultTone | 'none' => (v.level === null ? 'none' : resultLevel(v.level).tone)
 
 /**
- * Bot risk as five notches of 20 points each, and more is worse. The number fills it, and the result
- * colors it: a run that looks human lights one or two notches in green, and a run a site would act on
- * three (amber), four (orange) or five (red). None lit means there is no result yet.
+ * The stealth score as five notches of 20 points each, and more is better. The number fills it, and the
+ * result colors it: a run that looks human lights four or five notches in green, and a run a site would
+ * act on three (amber), two (orange) or one (red). None lit means there is no result yet.
  */
 export function ResultMeter({ verdict, className = '' }: { verdict: Pick<Verdict, 'level' | 'score'>; className?: string }) {
   const tone = TONE_STYLE[verdictTone(verdict)]
@@ -45,7 +45,7 @@ export function ResultBadge({
   if (size === 'lg')
     return (
       <div className={`rounded-2xl border ${tone.border} px-5 py-4`} data-result-level={verdict.level ?? ''} data-result-pending={verdict.pending ? '' : undefined}>
-        <div className="text-xs uppercase tracking-wider text-ink-400">Bot risk</div>
+        <div className="text-xs uppercase tracking-wider text-ink-400">Stealth score</div>
         <div className="mt-1 flex items-baseline gap-1.5">
           <span className={`font-display text-4xl leading-none font-semibold tabular-nums ${tone.text}`} data-result-score={verdict.score ?? ''}>
             {verdict.score ?? '—'}
@@ -61,7 +61,7 @@ export function ResultBadge({
   return (
     <span
       className={`inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-xs tabular-nums ${tone.text} ${tone.border}`}
-      title={nativeTitle ? (verdict.score === null ? verdict.label : `Bot risk ${verdict.score} of 100: ${verdict.label}`) : undefined}
+      title={nativeTitle ? (verdict.score === null ? verdict.label : `Stealth score ${verdict.score} of 100: ${verdict.label}`) : undefined}
       data-result-level={verdict.level ?? ''}
       data-result-score={verdict.score ?? undefined}
       data-result-pending={verdict.pending ? '' : undefined}
@@ -71,16 +71,16 @@ export function ResultBadge({
   )
 }
 
-/** The four results, lowest risk first, each with its range of scores: the matrix column's legend and the "how is this worked out" lists. */
+/** The four results, best first, each with its range of scores: the matrix column's legend and the "how is this worked out" lists. */
 export function ResultScale({ current }: { current?: number | null }) {
   return (
     <ul className="space-y-1.5" data-result-scale>
       {RESULT_LEVELS.map((r) => (
         <li key={r.level} className={`grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 ${current != null && current !== r.level ? 'opacity-60' : ''}`} data-level={r.level}>
-          {/* the legend shows each range at its top: two notches for "Looks human", up to five */}
-          <ResultMeter verdict={{ level: r.level, score: RISK_BAND[r.level][1] }} className="mt-[0.45em] flex" />
+          {/* the legend shows each range at its top: five notches for "Looks human", down to one */}
+          <ResultMeter verdict={{ level: r.level, score: STEALTH_BAND[r.level][1] }} className="mt-[0.45em] flex" />
           <span>
-            <span className="font-medium text-ink-100">{r.label}</span> <span className="font-mono text-ink-500">{RISK_BAND[r.level].join('–')}</span>
+            <span className="font-medium text-ink-100">{r.label}</span> <span className="font-mono text-ink-500">{STEALTH_BAND[r.level].join('–')}</span>
             <span className="block text-ink-400">{r.meaning}</span>
           </span>
         </li>
@@ -97,9 +97,9 @@ export function ResultMethod({ className = '' }: { className?: string }) {
       A fail counts the check's weight (1–5) and a warn half. A kind of site catches a visitor once the checks it runs add up
       to enough: {CAUGHT_AT.basic} for a basic filter, {CAUGHT_AT.common} for a site with bot protection, {CAUGHT_AT.advanced} for the strictest
       sites. One conclusive tell (weight {CONCLUSIVE_WEIGHT}) is enough at any of them. The result is the widest kind of site that would catch the
-      visit, so passing most checks never averages a clear tell away. The result sets the range the bot risk falls in, and how much was
-      flagged sets where: a run nobody would act on is placed by how close it came, and a run that was caught by how much was flagged beyond
-      what it took. The number says more was flagged, not how much likelier a block is. A few readings no site is known to take are shown for
+      visit, so passing most checks never averages a clear tell away. The result sets the range the stealth score falls in, and how much
+      was flagged sets where: a run nobody would act on loses points by how close it came, and a run that was caught by how much was flagged
+      beyond what it took. A lower number says more was flagged, not how much likelier a block is. A few readings no site is known to take are shown for
       information and never counted.
     </p>
   )
