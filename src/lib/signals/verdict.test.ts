@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, pendingVerdict, type EvaluatedSignal, type SignalStatus } from './index'
+import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, SITE_REACH, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, pendingVerdict, type EvaluatedSignal, type SignalStatus } from './index'
 
 /** Every scored signal passing, except the ones named. */
 function signals(flagged: Record<string, SignalStatus> = {}): EvaluatedSignal[] {
@@ -12,11 +12,13 @@ const level = (flagged: Record<string, SignalStatus> = {}) => verdict(flagged).l
 describe('the registry', () => {
   it('says who runs each check, and covers every kind of site', () => {
     for (const s of SIGNALS) expect(REACH_ORDER, s.id).toContain(s.reach)
-    for (const reach of REACH_ORDER) expect(SIGNALS.some((s) => s.reach === reach && s.weight > 0), reach).toBe(true)
+    for (const reach of SITE_REACH) expect(SIGNALS.some((s) => s.reach === reach && s.weight > 0), reach).toBe(true)
+    // what no site checks is recorded and never scored
+    for (const s of SIGNALS) if (s.reach === 'beyond') expect(s.weight, s.id).toBe(0)
   })
-  it('names five results, best first', () => {
-    expect(RESULT_LEVELS.map((r) => r.level)).toEqual([1, 2, 3, 4, 5])
-    expect(RESULT_LEVELS.map((r) => r.caughtAt)).toEqual([null, 'beyond', 'advanced', 'common', 'basic'])
+  it('names four results, best first', () => {
+    expect(RESULT_LEVELS.map((r) => r.level)).toEqual([1, 2, 3, 4])
+    expect(RESULT_LEVELS.map((r) => r.caughtAt)).toEqual([null, 'advanced', 'common', 'basic'])
   })
 })
 
@@ -41,37 +43,35 @@ describe('a run with nothing against it', () => {
 })
 
 describe('who would catch a run', () => {
-  it('only we can tell: a check of our own failed and no site saw enough', () => {
-    const v = verdict({ decoy_word: 'fail' })
-    expect(v).toMatchObject({ level: 2, label: 'Only we can tell', caughtAt: 'beyond' })
-    expect(v.deciding.map((f) => f.id)).toEqual(['decoy_word'])
-    // it adds nothing to what a site sees
+  it('counts nothing that no site checks, whatever it reports', () => {
+    const v = verdict({ decoy_word: 'fail', other_visits: 'fail' })
+    expect(v).toMatchObject({ level: 1, label: 'Looks human', caughtAt: null, flags: [] })
     expect(v.seen).toEqual({ basic: 0, common: 0, advanced: 0 })
   })
   it('the strictest sites: one clear tell that only they look for', () => {
-    expect(verdict({ mouse_path: 'fail' })).toMatchObject({ level: 3, caughtAt: 'advanced' })
+    expect(verdict({ mouse_path: 'fail' })).toMatchObject({ level: 2, caughtAt: 'advanced' })
     // or one moderate tell from a wider check, which a bot-protection product would not act on alone
-    expect(verdict({ typing_rhythm: 'fail' })).toMatchObject({ level: 3, caughtAt: 'advanced' })
-    expect(verdict({ mouse_presence: 'fail' })).toMatchObject({ level: 3, caughtAt: 'advanced' })
+    expect(verdict({ typing_rhythm: 'fail' })).toMatchObject({ level: 2, caughtAt: 'advanced' })
+    expect(verdict({ mouse_presence: 'fail' })).toMatchObject({ level: 2, caughtAt: 'advanced' })
   })
   it('many sites: one strong tell, or two moderate ones, among the checks bot protection runs', () => {
-    expect(verdict({ honeypot_field: 'fail' })).toMatchObject({ level: 4, caughtAt: 'common' })
-    expect(verdict({ tls_vs_ua: 'fail' })).toMatchObject({ level: 4, caughtAt: 'common' })
-    expect(verdict({ typing_rhythm: 'fail', mouse_presence: 'fail' })).toMatchObject({ level: 4, caughtAt: 'common' })
+    expect(verdict({ honeypot_field: 'fail' })).toMatchObject({ level: 3, caughtAt: 'common' })
+    expect(verdict({ tls_vs_ua: 'fail' })).toMatchObject({ level: 3, caughtAt: 'common' })
+    expect(verdict({ typing_rhythm: 'fail', mouse_presence: 'fail' })).toMatchObject({ level: 3, caughtAt: 'common' })
     // an address in a data center is a basic check, but one a basic filter does not act on alone
-    expect(verdict({ ip_reputation: 'fail' })).toMatchObject({ level: 4, caughtAt: 'common' })
+    expect(verdict({ ip_reputation: 'fail' })).toMatchObject({ level: 3, caughtAt: 'common' })
     expect(level({ ip_reputation: 'warn' })).toBe(1)
   })
   it('nearly every site: a conclusive basic tell, or basic tells that add up', () => {
-    expect(verdict({ webdriver: 'fail' })).toMatchObject({ level: 5, caughtAt: 'basic' })
-    expect(verdict({ ua_bot_keyword: 'fail' })).toMatchObject({ level: 5, caughtAt: 'basic' })
-    expect(verdict({ js_executes: 'fail', hdr_accept_language: 'fail' })).toMatchObject({ level: 5, caughtAt: 'basic' })
-    expect(level({ js_executes: 'fail' })).toBe(4)
+    expect(verdict({ webdriver: 'fail' })).toMatchObject({ level: 4, caughtAt: 'basic' })
+    expect(verdict({ ua_bot_keyword: 'fail' })).toMatchObject({ level: 4, caughtAt: 'basic' })
+    expect(verdict({ js_executes: 'fail', hdr_accept_language: 'fail' })).toMatchObject({ level: 4, caughtAt: 'basic' })
+    expect(level({ js_executes: 'fail' })).toBe(3)
   })
   it('a conclusive tell counts only for the sites that run that check', () => {
-    expect(level({ agent_ui: 'fail' })).toBe(3)
-    expect(level({ event_trust: 'fail' })).toBe(4)
-    expect(level({ webdriver: 'fail' })).toBe(5)
+    expect(level({ agent_ui: 'fail' })).toBe(2)
+    expect(level({ event_trust: 'fail' })).toBe(3)
+    expect(level({ webdriver: 'fail' })).toBe(4)
     for (const f of verdict({ agent_ui: 'fail', event_trust: 'fail' }).flags) expect(f.conclusive).toBe(true)
   })
   it('uses the documented thresholds', () => {
@@ -85,15 +85,15 @@ describe('what the result is made of', () => {
       { id: 'typing_rhythm', status: 'fail', summary: '' },
       { id: 'key_dwell', status: 'fail', summary: '' },
     ]
-    expect(computeVerdict(few).level).toBe(4)
-    expect(level({ typing_rhythm: 'fail', key_dwell: 'fail' })).toBe(4)
+    expect(computeVerdict(few).level).toBe(3)
+    expect(level({ typing_rhythm: 'fail', key_dwell: 'fail' })).toBe(3)
   })
   it('lists what the site that caught the run would have seen, widest checks first', () => {
     const v = verdict({ pointer_press: 'fail', typing_rhythm: 'fail', key_dwell: 'fail', window_geometry: 'warn', decoy_word: 'fail' })
-    expect(v.level).toBe(4)
+    expect(v.level).toBe(3)
     expect(v.seen).toEqual({ basic: 0, common: 7, advanced: 11 })
     expect(v.deciding.map((f) => f.id)).toEqual(['typing_rhythm', 'key_dwell', 'window_geometry'])
-    expect(v.flags.map((f) => f.id)).toEqual(['typing_rhythm', 'key_dwell', 'window_geometry', 'pointer_press', 'decoy_word'])
+    expect(v.flags.map((f) => f.id)).toEqual(['typing_rhythm', 'key_dwell', 'window_geometry', 'pointer_press'])
     expect(v.flags.find((f) => f.id === 'window_geometry')).toMatchObject({ status: 'warn', points: 1, reach: 'common', conclusive: false })
   })
 })
@@ -109,21 +109,21 @@ describe('the first real runs', () => {
     expect(level({ mouse_path: 'na', pointer_press: 'na', key_dwell: 'na', plugins: 'na' })).toBe(1)
   })
   it('stock Playwright with headless Chrome: nearly every site can tell', () => {
-    expect(level({ ua_headless: 'fail', webdriver: 'fail', headless_js: 'fail', honeypot_field: 'fail', mouse_presence: 'fail', typing_rhythm: 'fail', cdp_detected: 'warn' })).toBe(5)
+    expect(level({ ua_headless: 'fail', webdriver: 'fail', headless_js: 'fail', honeypot_field: 'fail', mouse_presence: 'fail', typing_rhythm: 'fail', cdp_detected: 'warn' })).toBe(4)
   })
   it('the same script in a hosted stealth browser: many sites can tell, from how the page was used', () => {
     const v = verdict({ honeypot_field: 'fail', mouse_presence: 'fail', typing_rhythm: 'fail', scroll_behavior: 'fail', pointer_press: 'warn', click_precision: 'warn', task_timing: 'warn', decoy_word: 'fail' })
-    expect(v).toMatchObject({ level: 4, caughtAt: 'common' })
+    expect(v).toMatchObject({ level: 3, caughtAt: 'common' })
     expect(v.seen.basic).toBe(0)
   })
   it('a vendor cloud browser on a home address: many sites can tell', () => {
-    expect(level({ mouse_presence: 'fail', typing_rhythm: 'fail', key_dwell: 'fail', pointer_press: 'fail', window_geometry: 'warn' })).toBe(4)
+    expect(level({ mouse_presence: 'fail', typing_rhythm: 'fail', key_dwell: 'fail', pointer_press: 'fail', window_geometry: 'warn' })).toBe(3)
   })
   it("a hosted agent in a stealth browser: many sites can tell", () => {
-    expect(level({ mouse_presence: 'fail', typing_rhythm: 'fail', click_precision: 'warn', decoy_word: 'fail' })).toBe(4)
+    expect(level({ mouse_presence: 'fail', typing_rhythm: 'fail', click_precision: 'warn', decoy_word: 'fail' })).toBe(3)
   })
   it("an agent extension in a person's own browser: many sites can tell, from its typing alone", () => {
-    expect(level({ typing_rhythm: 'fail', key_dwell: 'fail', mouse_presence: 'warn' })).toBe(4)
+    expect(level({ typing_rhythm: 'fail', key_dwell: 'fail', mouse_presence: 'warn' })).toBe(3)
     // typing like a person would leave one partial tell, short of what any site acts on
     expect(level({ mouse_presence: 'warn' })).toBe(1)
   })
@@ -147,7 +147,7 @@ describe('a run that is still going', () => {
 describe('what one fail is enough for', () => {
   const alone = (id: string) => enoughAlone(SIGNALS_BY_ID[id])
   it('agrees with the result a lone fail gets', () => {
-    const levelOf = { basic: 5, common: 4, advanced: 3 } as const
+    const levelOf = { basic: 4, common: 3, advanced: 2 } as const
     for (const s of SIGNALS) {
       if (!s.weight || s.reach === 'beyond') continue
       const a = enoughAlone(s)
@@ -159,7 +159,7 @@ describe('what one fail is enough for', () => {
     expect(alone('ip_reputation')).toBe('common') // a basic check, but a basic filter does not act on it alone
     expect(alone('typing_rhythm')).toBe('advanced')
     expect(alone('hdr_accept')).toBe(null)
-    expect(alone('decoy_word')).toBe(null) // no site runs it
+    expect(alone('decoy_word')).toBe(null) // no site runs it, so it is not scored
     expect(alone('fp_canvas')).toBe(null) // not scored
   })
 })

@@ -165,23 +165,6 @@ export interface PressRecord {
   holdMs: number | null
 }
 
-/**
- * The copy-and-paste step: what the page saw while the reference was moved into its box. The reference
- * itself is never stored here; the server checks it.
- */
-export interface PasteStep {
-  /** copy or cut events anywhere on the page */
-  copies: number
-  /** those whose selection included the reference */
-  copiedReference: number
-  /** paste events in the reference's box */
-  pastes: number
-  /** character keys pressed in the reference's box, without Ctrl, Cmd or Alt */
-  keys: number
-  /** input events in the reference's box, in order */
-  inputs: { t: number; inputType: string; isTrusted: boolean }[]
-}
-
 /** One press of the Finish button. */
 export interface HoldAttempt {
   /** ms after page start when the press began */
@@ -283,8 +266,6 @@ export interface BehaviorData {
   presses?: PressRecord[]
   /** ms each character key was held while typing the phrase, keydown to keyup. Which key is never recorded. */
   keyHolds?: number[]
-  /** how the reference got into its box (absent in runs recorded before the step existed) */
-  pasteStep?: PasteStep
   /** every press of the Finish button (absent in runs recorded before it asked for a hold) */
   hold?: HoldData
   /** every go at the slider (absent in runs recorded before the step existed) */

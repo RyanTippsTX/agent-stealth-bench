@@ -8,10 +8,7 @@ const json = (body: unknown, status = 200) =>
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   })
 
-/**
- * JS-enhanced task submission: checks the three boxes and completes the run. The answer says only whether
- * they matched and, when not, which box was wrong.
- */
+/** JS-enhanced task submission: checks what was typed and completes the run. The answer says only whether it matched. */
 export const Route = createFileRoute('/api/complete/$token')({
   server: {
     handlers: {
@@ -19,14 +16,14 @@ export const Route = createFileRoute('/api/complete/$token')({
         if (!isValidToken(params.token)) return json({ ok: false, error: 'unknown_run' }, 404)
         const body = await readCapped(request)
         if (body === null) return json({ ok: false, error: 'too_large' }, 413)
-        let parsed: { code?: unknown; picture?: unknown; ref?: unknown; behavior?: unknown; v?: unknown; [HIDDEN_FIELD]?: unknown }
+        let parsed: { code?: unknown; behavior?: unknown; v?: unknown; [HIDDEN_FIELD]?: unknown }
         try {
           parsed = JSON.parse(body)
         } catch {
           return json({ ok: false, error: 'bad_json' }, 400)
         }
         const visit = asVisit(parsed.v)
-        const res = await submitTyped(params.token, String(parsed.code ?? ''), { picture: parsed.picture, reference: parsed.ref }, {
+        const res = await submitTyped(params.token, String(parsed.code ?? ''), {
           method: 'js',
           // what the form's honeypot field held; a person leaves it empty
           hidden: hiddenValue(parsed[HIDDEN_FIELD]),

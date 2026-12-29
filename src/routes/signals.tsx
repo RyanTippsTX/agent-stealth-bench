@@ -71,7 +71,7 @@ const STAGES: { key: StageKey; step: string; title: string; when: string; blurb:
     when: 'Live, while you use this page',
     blurb:
       'Now the page is watching how you use it: mouse paths, clicks, typing rhythm, scrolling, focus. A human hand is messy; automation is too perfect, too fast, or not there at all. Move around and watch these change.',
-    categories: ['behavior'],
+    categories: ['behavior', 'challenge'],
   },
 ]
 const STAGE_OF = new Map<string, StageKey>(

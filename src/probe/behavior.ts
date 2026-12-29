@@ -42,15 +42,12 @@ const MAX_SLIDE_ATTEMPTS = 20
  * so the server only needs the latest one.
  *
  * `taskInput` is the box the phrase is typed into: typing is judged from the keys pressed there, so keys
- * pressed anywhere else are marked. `reference` and `referenceInput` are the copy-and-paste step: the text
- * to copy and the box it goes in. `holdMs` is how long the Finish button asks to be held, and `slider` says
- * the page has the slider step; pages without these steps leave them out and record nothing for them.
+ * pressed anywhere else are marked. `holdMs` is how long the Finish button asks to be held, and `slider`
+ * says the page has the slider step; pages without these steps leave them out and record nothing for them.
  */
 export function createBehaviorRecorder(opts: {
   footer: Element | null
   taskInput: HTMLInputElement | null
-  reference?: Element | null
-  referenceInput?: HTMLInputElement | null
   holdMs?: number
   slider?: boolean
 }) {
@@ -73,7 +70,6 @@ export function createBehaviorRecorder(opts: {
     presses: [],
     keyHolds: [],
     agentUi: [],
-    ...(opts.referenceInput ? { pasteStep: { copies: 0, copiedReference: 0, pastes: 0, keys: 0, inputs: [] } } : {}),
     ...(opts.holdMs ? { hold: { needMs: opts.holdMs, attempts: [], gaveUp: false } } : {}),
     ...(opts.slider ? { slide: { attempts: [], done: false } } : {}),
   }
@@ -164,10 +160,9 @@ export function createBehaviorRecorder(opts: {
     countUntrusted(e)
     const isChar = !!e.key && e.key.length === 1
     // Typing is judged from the phrase alone: a shortcut such as Ctrl+V, a key held on the Finish button
-    // and the digits of the picture's code are not part of it.
+    // and the arrow keys on the slider are not part of it.
     const shortcut = e.ctrlKey || e.metaKey || e.altKey
     const other = shortcut || (!!opts.taskInput && e.target !== opts.taskInput)
-    if (e.type === 'keydown' && isChar && !shortcut && d.pasteStep && e.target === opts.referenceInput) d.pasteStep.keys++
     // A physical key has a code. Input injected through the DevTools protocol may carry none, so the
     // character stands in for it: those presses are the ones most worth timing.
     const held = e.code || e.key
@@ -198,31 +193,9 @@ export function createBehaviorRecorder(opts: {
     touch()
   }
   const onPaste = (e: Event) => {
-    if (e.target === opts.referenceInput && d.pasteStep) d.pasteStep.pastes++
-    // a paste counts for the phrase only when it went into the phrase's box (on a page with no boxes named, any paste)
-    else if (!opts.taskInput || e.target === opts.taskInput) d.pastes++
+    // a paste counts for the phrase only when it went into the phrase's box (on a page with no box named, any paste)
+    if (!opts.taskInput || e.target === opts.taskInput) d.pastes++
     countUntrusted(e)
-    touch()
-  }
-  /** A copy or cut. What was copied is compared with the reference and not kept. */
-  const onCopy = (e: Event) => {
-    countUntrusted(e)
-    const step = d.pasteStep
-    if (!step || !e.isTrusted) return
-    step.copies++
-    const tidy = (t: string) => t.replace(/\s+/g, '')
-    const ref = tidy(opts.reference?.textContent ?? '')
-    let selected = ''
-    try {
-      selected = tidy(String(window.getSelection() ?? ''))
-    } catch {}
-    if (ref && selected.includes(ref)) step.copiedReference++
-    touch()
-  }
-  const onReferenceInput = (e: Event) => {
-    countUntrusted(e)
-    const step = d.pasteStep
-    if (step && step.inputs.length < 60) step.inputs.push({ t: now(), inputType: (e as InputEvent).inputType ?? 'unknown', isTrusted: e.isTrusted })
     touch()
   }
   const onScroll = () => {
@@ -353,9 +326,6 @@ export function createBehaviorRecorder(opts: {
   window.addEventListener('keydown', onKey, opt)
   window.addEventListener('keyup', onKey, opt)
   window.addEventListener('paste', onPaste, opt)
-  window.addEventListener('copy', onCopy, opt)
-  window.addEventListener('cut', onCopy, opt)
-  opts.referenceInput?.addEventListener('input', onReferenceInput, opt)
   window.addEventListener('scroll', onScroll, opt)
   window.addEventListener('wheel', onWheel, opt)
   window.addEventListener('touchmove', onTouchMove, opt)
@@ -430,9 +400,6 @@ export function createBehaviorRecorder(opts: {
       window.removeEventListener('keydown', onKey, opt)
       window.removeEventListener('keyup', onKey, opt)
       window.removeEventListener('paste', onPaste, opt)
-      window.removeEventListener('copy', onCopy, opt)
-      window.removeEventListener('cut', onCopy, opt)
-      opts.referenceInput?.removeEventListener('input', onReferenceInput, opt)
       window.removeEventListener('scroll', onScroll, opt)
       window.removeEventListener('wheel', onWheel, opt)
       window.removeEventListener('touchmove', onTouchMove, opt)

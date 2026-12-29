@@ -150,6 +150,11 @@ await shot(page, 'matrix')
 
 // 8b. Views: compact by default (every column fits at 1280), Detailed is remembered, the full page sheet
 check('matrix starts compact and fits without scrolling', (await page.getAttribute('[data-matrix-view]', 'data-matrix-view')) === 'compact' && (await page.$eval('[data-matrix-scroll]', (e) => e.scrollWidth - e.clientWidth)) <= 1)
+// These few runs have short results, which make the result column narrow, so "fits" is also checked with 40 px less room.
+await page.setViewportSize({ width: 1240, height: 900 })
+check('compact still fits with 40 px less room', (await page.$eval('[data-matrix-scroll]', (e) => e.scrollWidth - e.clientWidth)) <= 1)
+await page.setViewportSize({ width: 1280, height: 900 })
+check('compact shows the challenges and leaves out the fingerprints, which count toward no result', (await page.locator('[data-category-band=challenge]').count()) === 1 && (await page.locator('[data-category-band=fingerprint]').count()) === 0)
 await page.hover(`[data-run-row="${r1.id}"] [data-signal-cell=webdriver]`)
 check('compact: hovering a cell names its column', (await page.textContent('[data-column-label]'))?.trim() === 'navigator.webdriver')
 await page.hover('[data-category-band=automation]')
@@ -158,6 +163,7 @@ await page.click('[data-matrix-view-option=detailed]')
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForFunction(() => document.querySelector('[data-matrix-view]')?.getAttribute('data-matrix-view') === 'detailed')
 check('Detailed is remembered after a reload', (await page.$eval('[data-signal-header=webdriver]', (e) => e.getBoundingClientRect().height)) > 100)
+check('Detailed shows the fingerprints', (await page.locator('[data-category-band=fingerprint]').count()) === 1 && (await page.locator('[data-signal-header=fp_canvas]').count()) === 1)
 await page.click('[data-matrix-view-option=compact]')
 await page.click('[data-matrix-fullpage]')
 await page.waitForURL('**/dashboard/matrix')
@@ -256,7 +262,7 @@ const shown = await human.evaluate(() => {
 })
 const copied = (await human.evaluate(() => navigator.clipboard.readText())).replace(/\s+/g, ' ').trim()
 const aria = await human.locator('#task-code').ariaSnapshot()
-check('the task page shows the phrase in lower case, with Finish a full screen below the boxes', shown.drawn === code && (await human.locator('#submit-button').boundingBox()).y > (await human.locator('#task-ref-input').boundingBox()).y + 900)
+check('the task page shows the phrase in lower case, with Finish a full screen below the other steps', shown.drawn === code && (await human.locator('#submit-button').boundingBox()).y > (await human.locator('#task-slider').boundingBox()).y + 900)
 check(
   'the decoy word is in the markup and in innerText, but not on screen, not in the accessibility tree and not copied',
   shown.decoy.length > 3 && shown.markup.includes(shown.decoy) && shown.innerText.includes(shown.decoy) && shown.width === 0 && shown.opacity === '0' && copied === code && aria.includes(code) && !aria.includes(shown.decoy),
@@ -275,51 +281,15 @@ await human.keyboard.press('Tab')
 const afterTab = await human.evaluate(() => document.activeElement?.id)
 check(
   'the hidden field is in the form markup, but off screen, out of the Tab order and out of the accessibility tree',
-  hp.name === 'confirm' && hp.type === 'text' && hp.right < 0 && hp.hiddenFromAt && hp.tabIndex === -1 && afterTab === 'task-picture-input' && !/confirm/i.test(formAria) && /The phrase/.test(formAria),
+  hp.name === 'confirm' && hp.type === 'text' && hp.right < 0 && hp.hiddenFromAt && hp.tabIndex === -1 && afterTab === 'task-slider-handle' && !/confirm/i.test(formAria) && /The phrase/.test(formAria),
   JSON.stringify({ ...hp, afterTab }),
 )
 check('the page did not scroll sideways to make room for it', (await human.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0)
-// The picture step: one code on screen and in the accessibility tree, another in the page's text underneath it.
-const pic = await human.evaluate(() => {
-  const p = document.querySelector('#task-picture')
-  const under = p.querySelector('[aria-hidden]')
-  const img = p.querySelector('img')
-  const r = under.getBoundingClientRect()
-  const cs = getComputedStyle(under)
-  getSelection().selectAllChildren(p)
-  return {
-    covered: under.textContent.trim(),
-    alt: img.alt,
-    loaded: img.naturalWidth > 0,
-    innerText: p.innerText.trim(),
-    onTop: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.tagName,
-    drawn: r.width > 20 && r.height > 10 && cs.opacity === '1' && cs.visibility === 'visible' && parseFloat(cs.fontSize) >= 16,
-    selected: String(getSelection()).trim(),
-  }
-})
-const shownCode = pic.alt.replace(/\D/g, '')
-const picAria = await human.locator('#task-picture').ariaSnapshot()
-check(
-  'the picture shows one code; a different one is drawn as ordinary text underneath it, covered by the picture, hidden from screen readers and not selectable',
-  /^\d{5}$/.test(shownCode) && /^\d{5}$/.test(pic.covered) && shownCode !== pic.covered && pic.loaded && pic.innerText === pic.covered && pic.onTop === 'IMG' && pic.drawn && pic.selected === '' && picAria.replace(/\D/g, '') === shownCode,
-  JSON.stringify({ ...pic, picAria }),
-)
-const svg = await (await human.request.get(`${BASE}/api/pic/${r2full.token}`)).text()
-check('the picture is drawn from shapes: neither code is in the file as text', /^<svg/.test(svg) && !svg.includes(shownCode) && !svg.includes(pic.covered) && !/<text/.test(svg))
-// Keyboard only from here: the phrase, the picture's code, copy and paste, then Space held on the button.
+// Keyboard only from here: the phrase, the slider, then Space held on the button.
 await human.click('#task-code-input')
 await human.keyboard.type(code, { delay: 120 })
 await human.keyboard.press('Enter')
 check('Enter in a box does not finish the task; it says where the button is', /press and hold/.test(await human.innerText('#task-hint')) && (await sql`select status from public.runs where id = ${r2.id}`)[0].status !== 'completed')
-await human.keyboard.press('Tab')
-await human.keyboard.type(shownCode, { delay: 120 })
-await human.keyboard.press('Tab')
-const focusSelects = await human.evaluate(() => ({ id: document.activeElement?.id, selected: String(getSelection()) }))
-await human.keyboard.press('ControlOrMeta+c')
-await human.keyboard.press('Tab')
-await human.keyboard.press('ControlOrMeta+v')
-const pastedRef = await human.inputValue('#task-ref-input')
-check('Tab reaches the reference and selects it, and it copies and pastes whole', focusSelects.id === 'task-ref' && /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(focusSelects.selected) && pastedRef === focusSelects.selected, JSON.stringify({ focusSelects, pastedRef }))
 await human.keyboard.press('Tab')
 const onSlider = await human.evaluate(() => document.activeElement?.id)
 await human.keyboard.press('Tab')
@@ -335,7 +305,7 @@ await human.keyboard.down('Space')
 await human.waitForTimeout(1800)
 await human.keyboard.up('Space')
 const unslid = { said: await human.innerText('#footer [role=alert]').catch(() => ''), status: (await sql`select status from public.runs where id = ${r2.id}`)[0].status }
-check('holding Finish before the slider is at its end names the missing step', /Step 4/.test(unslid.said) && unslid.status !== 'completed', JSON.stringify(unslid))
+check('holding Finish before the slider is at its end names the missing step', /Step 2/.test(unslid.said) && unslid.status !== 'completed', JSON.stringify(unslid))
 // back to the slider: the arrow keys move it to the end
 await human.keyboard.press('Shift+Tab')
 for (let i = 0; i < 20; i++) await human.keyboard.press('ArrowRight', { delay: 30 })
@@ -350,11 +320,11 @@ const [done] = await sql`select data from public.run_events where run_id = ${r2.
 check('the submission recorded the hidden field as empty', done?.data?.hidden === '', JSON.stringify(done?.data?.hidden))
 const beh = done?.data?.behavior
 check(
-  'it recorded which code was entered, the copy and the paste, the slider, and all three presses of the button',
-  done?.data?.picture === 'shown' && done?.data?.decoy === false && beh?.pasteStep?.copiedReference === 1 && beh?.pasteStep?.pastes === 1 && beh?.pasteStep?.keys === 0 &&
+  'it recorded that the hidden word was left out, the slider, and all three presses of the button',
+  done?.data?.decoy === false &&
     beh?.hold?.attempts?.length === 3 && beh.hold.attempts.every((a) => a.by === 'key') && !beh.hold.attempts[0].full && beh.hold.attempts[1].full && beh.hold.attempts[2].full && !beh.hold.gaveUp &&
     beh?.slide?.done === true && beh.slide.attempts.length === 1 && beh.slide.attempts[0].by === 'key' && beh.slide.attempts[0].full && beh.slide.attempts[0].moves === 20,
-  JSON.stringify({ picture: done?.data?.picture, pasteStep: beh?.pasteStep, hold: beh?.hold, slide: beh?.slide }),
+  JSON.stringify({ decoy: done?.data?.decoy, hold: beh?.hold, slide: beh?.slide }),
 )
 check('typing is judged from the phrase alone: the other keys are marked and not timed', beh?.keyHolds?.length === code.length && beh.keys.filter((k) => !k.other && k.type === 'down' && k.kind === 'char').length === code.length && beh.keys.some((k) => k.other), JSON.stringify({ holds: beh?.keyHolds?.length, phrase: code.length }))
 await human.waitForTimeout(2000)
@@ -367,7 +337,7 @@ await revisit.goto(`${BASE}/r/${r2full.token}`, { waitUntil: 'load' })
 await revisit.waitForTimeout(1500)
 check('a completed run is closed to later visits', /already complete/i.test(await revisit.innerText('h1')) && (await revisit.locator('#task-code-input').count()) === 0)
 await revisit.request.get(`${BASE}/api/px/${r2full.token}/img.gif`)
-await revisit.goto(`${BASE}/api/submit/${r2full.token}?code=${encodeURIComponent(r2full.task_code)}&picture=${shownCode}&ref=${pastedRef}`)
+await revisit.goto(`${BASE}/api/submit/${r2full.token}?code=${encodeURIComponent(r2full.task_code)}`)
 check('re-submitting still answers', /task is complete/i.test(await revisit.innerText('body')))
 await revisit.close()
 check('revisits, pixels and re-submits record nothing', (await events()) === before, `${before} -> ${await events()}`)
@@ -457,7 +427,7 @@ await other.close()
 // 15. /signals: explainer + live demo, every signal live
 await page.goto(`${BASE}/signals`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 67, String(await page.locator('[data-signal]').count()))
+check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 65, String(await page.locator('[data-signal]').count()))
 check('/signals: live demo still gives this session a result', !!(await page.getAttribute('[data-result-panel] [data-result-level]', 'data-result-level')))
 
 // 16. Removed pages

@@ -36,6 +36,7 @@ export const CATEGORY_ORDER: SignalCategory[] = [
   'automation',
   'consistency',
   'behavior',
+  'challenge',
   'fingerprint',
 ]
 
@@ -45,45 +46,37 @@ export const SIGNALS_BY_CATEGORY = CATEGORY_ORDER.map((c) => ({
   signals: SIGNALS.filter((s) => s.category === c),
 }))
 
-/** 1 = looks human … 5 = nearly every site can tell. */
-export type ResultLevel = 1 | 2 | 3 | 4 | 5
+/** 1 = looks human … 4 = nearly every site can tell. A rank, best first; it is never shown as a number. */
+export type ResultLevel = 1 | 2 | 3 | 4
 
 /** The kinds of site a run can be caught by, widest first (`beyond` is this benchmark, not a site). */
 export type SiteReach = Exclude<Reach, 'beyond'>
 export const SITE_REACH: SiteReach[] = ['basic', 'common', 'advanced']
 
 /**
- * The five results, best first. Each says who would be able to tell that the visitor is a bot, which is
+ * The four results, best first. Each says who would be able to tell that the visitor is a bot, which is
  * an estimate of how sites would treat the run and not a verdict of our own.
  */
 export const RESULT_LEVELS = [
   { level: 1, label: 'Looks human', short: 'No one', tone: 'pass', caughtAt: null, meaning: 'Nothing measured here sets it apart from a person.' },
   {
     level: 2,
-    label: 'Only we can tell',
-    short: 'Only us',
-    tone: 'info',
-    caughtAt: 'beyond',
-    meaning: 'It gave itself away only on a check that websites are not known to run, such as typing a word that is in the page\'s code but never shown on screen. Virtually no site would notice.',
-  },
-  {
-    level: 3,
     label: 'Strictest sites can tell',
     short: 'Strictest',
     tone: 'warn',
     caughtAt: 'advanced',
     meaning: 'Only sites with the most advanced bot detection would treat it as a bot.',
   },
-  { level: 4, label: 'Many sites can tell', short: 'Many', tone: 'fail', caughtAt: 'common', meaning: 'Many sites that check for bots would treat it as one.' },
+  { level: 3, label: 'Many sites can tell', short: 'Many', tone: 'fail', caughtAt: 'common', meaning: 'Many sites that check for bots would treat it as one.' },
   {
-    level: 5,
+    level: 4,
     label: 'Nearly every site can tell',
     short: 'Nearly all',
     tone: 'fail',
     caughtAt: 'basic',
     meaning: 'Virtually every site that checks at all would know it is a bot.',
   },
-] as const satisfies readonly { level: ResultLevel; label: string; short: string; tone: 'pass' | 'info' | 'warn' | 'fail'; caughtAt: Reach | null; meaning: string }[]
+] as const satisfies readonly { level: ResultLevel; label: string; short: string; tone: 'pass' | 'warn' | 'fail'; caughtAt: SiteReach | null; meaning: string }[]
 
 export type ResultTone = (typeof RESULT_LEVELS)[number]['tone']
 
@@ -132,8 +125,8 @@ export interface Verdict {
   pending: boolean
   label: string
   meaning: string
-  /** the widest kind of site that would catch the run; 'beyond' at level 2; null at level 1 or with no data */
-  caughtAt: Reach | null
+  /** the widest kind of site that would catch the run; null when none would, or with no data */
+  caughtAt: SiteReach | null
   /** every flagged check: widest reach first, then the most telling */
   flags: Flag[]
   /** the flags that put the run at its level: everything the site that caught it would have seen */
@@ -151,7 +144,8 @@ export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
   let measured = 0
   for (const s of signals) {
     const def = SIGNALS_BY_ID[s.id]
-    if (!def || !def.weight) continue
+    // readings no site takes are never scored, whatever weight they carry
+    if (!def || !def.weight || def.reach === 'beyond') continue
     if (s.status === 'na' || s.status === 'info') continue
     measured++
     if (s.status === 'pass') continue
@@ -173,17 +167,15 @@ export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
 
   if (!measured) return { level: null, pending: false, label: NO_RESULT, meaning: 'Nothing has been observed for this run.', caughtAt: null, flags, deciding: [], seen, measured }
 
-  const done = (level: ResultLevel, caughtAt: Reach | null, deciding: Flag[]): Verdict => {
+  const done = (level: ResultLevel, caughtAt: SiteReach | null, deciding: Flag[]): Verdict => {
     const r = resultLevel(level)
     return { level, pending: false, label: r.label, meaning: r.meaning, caughtAt, flags, deciding, seen, measured }
   }
   for (const reach of SITE_REACH) {
     const its = within(reach)
-    if (its.some((f) => f.conclusive) || seen[reach] >= CAUGHT_AT[reach]) return done((5 - SITE_REACH.indexOf(reach)) as ResultLevel, reach, its)
+    if (its.some((f) => f.conclusive) || seen[reach] >= CAUGHT_AT[reach]) return done((4 - SITE_REACH.indexOf(reach)) as ResultLevel, reach, its)
   }
-  // No site would act on what it saw. A failed check of our own still shows the visitor is automated.
-  const ours = flags.filter((f) => f.reach === 'beyond' && f.status === 'fail')
-  if (ours.length) return done(2, 'beyond', ours)
+  // no site would act on what it saw
   return done(1, null, [])
 }
 
@@ -201,7 +193,7 @@ export function pendingVerdict(v: Verdict): Verdict {
 export interface RunAnalysis {
   signals: EvaluatedSignal[]
   counts: Record<'pass' | 'warn' | 'fail' | 'info' | 'na', number>
-  /** which of the five results the run gets, and what put it there */
+  /** which of the four results the run gets, and what put it there */
   verdict: Verdict
   progress: RunProgress
   /** what kind of client the evidence points to; null until the task page was fetched */

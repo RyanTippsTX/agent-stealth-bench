@@ -10,10 +10,10 @@ export const Route = createFileRoute('/')({
 
 const DEMO: { name: string; cells: SignalStatus[]; level: ResultLevel }[] = [
   { name: 'Human + Chrome', level: 1, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass'] },
-  { name: 'Claude in Chrome', level: 4, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'fail', 'pass', 'pass'] },
-  { name: 'Cloud browser agent', level: 4, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'warn'] },
-  { name: 'Playwright headless', level: 5, cells: ['fail', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'fail', 'fail', 'pass', 'fail'] },
-  { name: 'WebFetch tool', level: 5, cells: ['fail', 'fail', 'fail', 'fail', 'na', 'na', 'na', 'na', 'na', 'na', 'na', 'na'] },
+  { name: 'Claude in Chrome', level: 3, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'fail', 'pass', 'pass'] },
+  { name: 'Cloud browser agent', level: 3, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'warn'] },
+  { name: 'Playwright headless', level: 4, cells: ['fail', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'fail', 'fail', 'pass', 'fail'] },
+  { name: 'WebFetch tool', level: 4, cells: ['fail', 'fail', 'fail', 'fail', 'na', 'na', 'na', 'na', 'na', 'na', 'na', 'na'] },
 ]
 
 const DEMO_COLS = ['Bot UA', 'Headers', 'IP rep.', 'Runs JS', 'webdriver', 'Headless', 'GPU', 'Timezone', 'Mouse', 'Typing', 'isTrusted', 'Scroll']

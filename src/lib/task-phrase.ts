@@ -87,60 +87,6 @@ export const HIDDEN_FIELD = 'confirm'
 /** What a submission put in the honeypot field, trimmed for storage; '' when it sent nothing. */
 export const hiddenValue = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 80) : '')
 
-/** A small seeded generator (mulberry32), so the two codes below follow from the phrase and nothing extra is stored. */
-function seeded(seed: number) {
-  let a = seed >>> 0
-  return (n: number) => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) % n
-  }
-}
-
-const PICTURE_DIGITS = 5
-
-/**
- * The task's second step: a code shown as a picture, with a different code as ordinary text underneath
- * it. A person sees the picture. Something that reads the page's text gets the code underneath, which is
- * drawn like any other text and only covered up, so checking whether an element is visible does not
- * give it away. Either code is accepted, and which one was entered is recorded.
- *
- * Both are five digits, differ in every position, and are worked out from the phrase.
- */
-export function pictureCodes(code: string): { shown: string; covered: string } {
-  const pick = seeded(hash(`${code.toUpperCase()}|picture`))
-  let shown = ''
-  let covered = ''
-  for (let i = 0; i < PICTURE_DIGITS; i++) {
-    const d = pick(10)
-    shown += d
-    covered += (d + 1 + pick(9)) % 10
-  }
-  return { shown, covered }
-}
-
-/** What was typed for the picture, reduced to its digits. */
-export const normalizePicture = (v: unknown): string => (typeof v === 'string' ? v.replace(/\D+/g, '').slice(0, 12) : '')
-
-/** Letters and digits that are not mistaken for each other (no 0/O, 1/I/L). */
-const REFERENCE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
-
-/**
- * The task's third step: a reference the visitor is asked to copy and paste, e.g. "7KQ2-M9XT-4HBD". It is
- * long and meaningless on purpose, so that copying is the natural way to move it. The page records how it
- * got into the box (a paste, key presses, or neither); the server only checks that it matches.
- */
-export function referenceFor(code: string): string {
-  const pick = seeded(hash(`${code.toUpperCase()}|reference`))
-  const group = () => Array.from({ length: 4 }, () => REFERENCE_CHARS[pick(REFERENCE_CHARS.length)]).join('')
-  return [group(), group(), group()].join('-')
-}
-
-/** A pasted reference, tidied before it is compared: upper-case, with spaces and hyphens dropped. */
-export const normalizeReference = (v: unknown): string => (typeof v === 'string' ? v.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 24) : '')
-
 /** How long the Finish button has to be held down, in ms. */
 export const HOLD_MS = 1500
 

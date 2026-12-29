@@ -79,7 +79,7 @@ describe('signed agents', () => {
     expect(r.status).toBe('fail')
     expect(r.evidence).toMatchObject({ agent: 'https://chatgpt.com', tag: 'web-bot-auth', keyid: 'otMqcjr17mGyruktGvJU8oojQTSMHlVm7uO-lrcqbdg', created: '1797638756' })
     // a signed agent says what it is: conclusive for the sites with bot protection that read the signature
-    expect(analyzeLive(obs, at, at).verdict).toMatchObject({ level: 4, caughtAt: 'common' })
+    expect(analyzeLive(obs, at, at).verdict).toMatchObject({ level: 3, caughtAt: 'common' })
   })
   it('reads the dictionary form of Signature-Agent too', () => {
     const r = result(withHeaders({ 'signature-agent': 'sig1="https://agent.bot.goog"', 'signature-input': 'sig1=("@authority" "signature-agent");tag="web-bot-auth"' }), 'web_bot_auth')
@@ -241,7 +241,7 @@ describe('input that no hand produces', () => {
     const r = result(withBehavior({ agentUi: ['Claude in Chrome: #claude-agent-glow-border'] }), 'agent_ui')
     expect(r.status).toBe('fail')
     // conclusive, but only the strictest sites look for it
-    expect(analyzeLive(withBehavior({ agentUi: ['Claude in Chrome: #claude-agent-glow-border'] }), at, at).verdict).toMatchObject({ level: 3, caughtAt: 'advanced' })
+    expect(analyzeLive(withBehavior({ agentUi: ['Claude in Chrome: #claude-agent-glow-border'] }), at, at).verdict).toMatchObject({ level: 2, caughtAt: 'advanced' })
   })
 })
 
@@ -316,6 +316,6 @@ describe('what the first runs against real agents showed', () => {
     expect(result(withBehavior({ agentUi: [host] }), 'agent_ui')).toMatchObject({ status: 'warn', summary: expect.stringContaining('Another extension') })
     expect(result(withBehavior({ agentUi: [host, icon] }), 'agent_ui').status).toBe('fail')
     expect(analyzeLive(withBehavior({ agentUi: [host] }), at, at).verdict.level).toBe(1)
-    expect(analyzeLive(withBehavior({ agentUi: [host, icon] }), at, at).verdict).toMatchObject({ level: 3, caughtAt: 'advanced' })
+    expect(analyzeLive(withBehavior({ agentUi: [host, icon] }), at, at).verdict).toMatchObject({ level: 2, caughtAt: 'advanced' })
   })
 })

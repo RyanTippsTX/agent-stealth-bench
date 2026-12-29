@@ -13,7 +13,7 @@ import { lookupIp } from './ip-intel.server'
 import { agentNetworkFor } from './agent-ranges.server'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { isPublicIp, sameAddress } from '~/lib/ip'
-import { normalizePicture, normalizeReference, normalizeTyped, pictureCodes, referenceFor, withDecoy } from '~/lib/task-phrase'
+import { normalizeTyped, withDecoy } from '~/lib/task-phrase'
 
 /** runs.token is encode(gen_random_bytes(18), 'hex') => 36 lowercase hex chars */
 export const TOKEN_RE = /^[0-9a-f]{36}$/
@@ -125,39 +125,19 @@ async function completeRun(token: string, code: string, data: Record<string, unk
   }
 }
 
-/** What a submission carried besides the phrase: the picture's code and the pasted reference, as entered. */
-export interface TypedExtras {
-  picture: unknown
-  reference: unknown
-}
-
 /**
- * Checks what a visitor entered and completes the run when all three boxes match.
- *
- * The phrase is accepted with or without the decoy word the page hides in its markup, and the picture's
- * code as either the one the picture shows or the one in the text underneath it (src/lib/task-phrase.ts).
- * `decoy` and `picture` in the stored event say which was entered. Nobody is turned away for either.
- *
- * A wrong picture code or reference is refused like a wrong phrase and recorded the same way, with
- * `wrong` naming the box.
+ * Checks what a visitor typed and completes the run on a match. The phrase is accepted with or without
+ * the decoy word the page hides in its markup (src/lib/task-phrase.ts), and `decoy` in the stored event
+ * says which was typed. Nobody is turned away for typing it.
  */
-export async function submitTyped(token: string, typed: string, extras: TypedExtras, data: Record<string, unknown>): Promise<Completed> {
+export async function submitTyped(token: string, typed: string, data: Record<string, unknown>): Promise<Completed> {
   const task = await getRunTask(token)
   if (!task) return { ok: false, error: 'unknown_run' }
   const norm = normalizeTyped(typed)
   const decoyed = withDecoy(task.task_code)
-  const decoy = decoyed !== null && norm.toUpperCase() === decoyed
-  if (!decoy && norm.toUpperCase() !== task.task_code) return completeRun(token, norm, data)
-  const codes = pictureCodes(task.task_code)
-  const entered = normalizePicture(extras.picture)
-  const picture = entered === codes.shown ? 'shown' : entered === codes.covered ? 'covered' : null
-  const wrong = !picture ? 'picture' : normalizeReference(extras.reference) !== normalizeReference(referenceFor(task.task_code)) ? 'reference' : null
-  if (wrong) {
-    // a completed run's results are frozen, so nothing more is recorded for it
-    if (task.status !== 'completed') await recordEvent(token, 'task_wrong_code', { typed: norm.slice(0, 40), wrong, ...data })
-    return { ok: false, error: `wrong_${wrong}` }
-  }
-  return completeRun(token, task.task_code, { ...data, ...(decoyed === null ? {} : { decoy }), picture })
+  if (decoyed === null) return completeRun(token, norm, data)
+  const decoy = norm.toUpperCase() === decoyed
+  return completeRun(token, decoy ? task.task_code : norm, { ...data, decoy })
 }
 
 /** Completes the run for a visitor who followed the page's ready-made link, which involves no typing. */

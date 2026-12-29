@@ -11,14 +11,12 @@ function page(token: string, title: string, body: string, status = 200, backLink
   return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
 }
 
-async function handle(request: Request, token: string, fields: URLSearchParams, method: 'form_post' | 'get', via?: 'link') {
-  const code = fields.get('code') ?? ''
-  const visit = asVisit(fields.get('v'))
+async function handle(request: Request, token: string, code: string, method: 'form_post' | 'get', visit: string | undefined, hidden: string | null, via?: 'link') {
   if (!isValidToken(token)) return page(token, 'Unknown task', '<p>This task link is not valid.</p>', 404)
   if (!via && !code.trim()) return page(token, 'Nothing was entered', '<p>Please provide the phrase shown on the task page.</p>', 400)
   // `hidden` is what the form's honeypot field held; the ready-made link submits no form, so it records none
-  const data = { method, ...(via ? { via } : { hidden: hiddenValue(fields.get(HIDDEN_FIELD)) }), request: captureRequest(request, 'submit', token), ...(visit ? { _v: visit } : {}) }
-  const res = via ? await submitByLink(token, data) : await submitTyped(token, code, { picture: fields.get('picture'), reference: fields.get('ref') }, data)
+  const data = { method, ...(via ? { via } : { hidden: hiddenValue(hidden) }), request: captureRequest(request, 'submit', token), ...(visit ? { _v: visit } : {}) }
+  const res = via ? await submitByLink(token, data) : await submitTyped(token, code, data)
   if (res.ok) {
     return page(
       token,
@@ -28,22 +26,16 @@ async function handle(request: Request, token: string, fields: URLSearchParams, 
       false,
     )
   }
-  const WRONG: Record<string, string> = {
-    wrong_code: 'The phrase does not match. Go back, read the phrase on the task page again and retry.',
-    wrong_picture: 'The code from the picture does not match. Go back, check it and retry.',
-    wrong_reference: 'The reference does not match. Go back, copy it again and retry.',
-  }
-  if (WRONG[res.error]) return page(token, 'That does not match', `<p>${WRONG[res.error]}</p>`, 400)
+  if (res.error === 'wrong_code') return page(token, 'That does not match', '<p>Go back, read the phrase on the task page again and retry.</p>', 400)
   return page(token, 'Unknown task', '<p>This task link is not valid.</p>', 404)
 }
 
 /**
  * No-JS fallbacks:
- *  - POST (plain HTML <form>) with the form's three boxes: `code` (the phrase), `picture` (the code in
- *    the picture) and `ref` (the pasted reference)
+ *  - POST (plain HTML <form>) with a `code` field
  *  - GET /api/submit/<token>?via=link: the ready-made link on the run page, for fetch-only tools that
- *    can't submit forms. Following it is the submission, so it carries nothing.
- *  - GET /api/submit/<token>?code=…&picture=…&ref=…: a URL the agent built itself from what it read.
+ *    can't submit forms. Following it is the submission, so it carries no phrase.
+ *  - GET /api/submit/<token>?code=<phrase>: a URL the agent built itself from the phrase it read.
  *
  * `v` (a form field or query parameter) is the id of the page load the submission follows. `confirm`
  * is the form's honeypot field: whatever a submission sends in it is recorded and changes nothing else.
@@ -54,11 +46,11 @@ export const Route = createFileRoute('/api/submit/$token')({
       POST: async ({ request, params }) => {
         const body = await readCapped(request, 4000)
         const form = new URLSearchParams(body ?? '')
-        return handle(request, params.token, form, 'form_post')
+        return handle(request, params.token, form.get('code') ?? '', 'form_post', asVisit(form.get('v')), form.get(HIDDEN_FIELD))
       },
       GET: async ({ request, params }) => {
         const q = new URL(request.url).searchParams
-        return handle(request, params.token, q, 'get', q.get('via') === 'link' ? 'link' : undefined)
+        return handle(request, params.token, q.get('code') ?? '', 'get', asVisit(q.get('v')), q.get(HIDDEN_FIELD), q.get('via') === 'link' ? 'link' : undefined)
       },
     },
   },

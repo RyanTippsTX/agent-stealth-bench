@@ -2,7 +2,7 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalStatus, type Verdict } from '~/lib/signals'
+import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
 import { setRunPlacement, updateRun, type DashboardRun } from '~/server/data.functions'
 import { RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
@@ -75,6 +75,7 @@ export function ViewToggle({ value, onChange, className = '' }: { value: MatrixV
           aria-pressed={value === v}
           data-matrix-view-option={v}
           onClick={() => onChange(v)}
+          title={v === 'compact' ? 'Every scored check at a glance. Leaves out the fingerprints, which count toward no result.' : 'Every column with its name, fingerprints included.'}
           className={`cursor-pointer rounded-md px-2.5 py-1 font-medium capitalize transition-colors focus-visible:outline-2 focus-visible:outline-signal ${value === v ? 'bg-ink-700 text-ink-100' : 'text-ink-400 hover:text-ink-200'}`}
         >
           {v}
@@ -125,7 +126,8 @@ export function Matrix({
     ...newestFirst.filter((r) => r.pinned_at).sort((a, b) => at(b.pinned_at) - at(a.pinned_at)),
     ...newestFirst.filter((r) => !r.pinned_at).reverse(),
   ]
-  const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length)
+  // compact is for reading results at a glance, so it leaves out the fingerprints: they identify a browser and count toward no result
+  const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length && !(compact && COMPACT_LEAVES_OUT.includes(c.category)))
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
   const [open, setOpen] = useState<{ signal: string; runId?: string; observed?: ObservedSignal } | null>(null)
@@ -716,8 +718,10 @@ const SHORT_CATEGORY: Partial<Record<string, string>> = {
   network: 'Net',
   javascript: 'JS',
   automation: 'Automation',
-  fingerprint: 'Prints',
 }
+
+/** Categories the compact view does not show. Every signal in them must be unscored (weight 0). */
+const COMPACT_LEAVES_OUT: SignalCategory[] = ['fingerprint']
 
 interface CellTipData {
   /** what it belongs to, so a second tap on the same thing opens it */
@@ -739,7 +743,7 @@ interface CellTipData {
   wide?: boolean
 }
 
-/** The result column header's card: what the column says, then the five results. */
+/** The result column header's card: what the column says, then the four results. */
 function ResultHeadBody() {
   return (
     <div data-result-explainer>

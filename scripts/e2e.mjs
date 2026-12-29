@@ -47,15 +47,13 @@ const page = await browser.newPage()
 // (keepalive beacons never count as "finished" for Playwright's networkidle, so wait on load + a beat)
 await page.goto(`${BASE}/r/${chromeRun.run.token}`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-// reads each element's text, as a script does: the phrase with the decoy word a person cannot see, and the code
-// in the text under the picture instead of the one the picture shows
+// reads the element's text, as a script does: the phrase with the decoy word a person cannot see
 const taskCode = (await page.textContent('#task-code')).trim()
-const values = { code: taskCode, picture: (await page.textContent('#task-picture')).trim(), ref: (await page.textContent('#task-ref')).trim() }
 // fills every text field the form has in its markup, as a script does: one of them is the honeypot
 const filled = []
 for (const field of await page.locator('form input:not([type="hidden"])').all()) {
   const name = await field.getAttribute('name')
-  await field.fill(values[name] ?? taskCode)
+  await field.fill(taskCode)
   filled.push(name)
 }
 // drags the slider with the one-call drag a script has: a press at one end and a release at the other
@@ -120,16 +118,6 @@ const go = async (sel, fx, fy) => {
   at = to
 }
 await typeLikeAHand(hCode)
-// the code the picture shows, which the picture's text alternative also gives
-await go('#task-picture-input')
-await typeLikeAHand((await hp.getAttribute('#task-picture img', 'alt')).replace(/\D/g, ''))
-// selects the reference with a click, copies it, and pastes it into its box
-await go('#task-ref', 0.5, 0.5)
-await hp.keyboard.press('ControlOrMeta+c')
-await hp.waitForTimeout(300)
-await go('#task-ref-input')
-await hp.keyboard.press('ControlOrMeta+v')
-await hp.waitForTimeout(300)
 // drags the slider to the end as a hand does: slow, fast, slow, and not quite level
 await wheelTo('#task-slider')
 const sh = await hp.locator('#task-slider-handle').boundingBox()
@@ -171,15 +159,11 @@ const m = html.match(/<p id="task-code"[^>]*>([\s\S]*?)<\/p>/)
 if (!m) throw new Error('task phrase not found in HTML')
 const curlPhrase = m[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
 const plainLeak = html.includes('BIRCH LEMON QUARTZ 58') || html.toLowerCase().includes('birch lemon quartz 58')
-// the other two boxes, read the same way: the text under the picture, and the reference
-const textOf = (id) => (html.match(new RegExp(`<[a-z]+ [^>]*id="${id}"[^>]*>([\\s\\S]*?)</(?:p|code)>`))?.[1] ?? '').replace(/<[^>]+>/g, '').trim()
-const curlPicture = textOf('task-picture')
-const curlRef = textOf('task-ref')
 // posts every text field of the form, the honeypot included
 const field = (k, v) => ['--data-urlencode', `${k}=${v}`]
-const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', ...field('code', curlPhrase), ...field('picture', curlPicture), ...field('ref', curlRef), ...field('confirm', curlPhrase), `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
+const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', ...field('code', curlPhrase), ...field('confirm', curlPhrase), `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
 const curlDone = /id="task-done"/.test(out) && !/CONF-/.test(out) && (await completed(curlRun))
-console.log('curl: task', curlPhrase, '| picture', curlPicture, '| reference', curlRef, '->', curlDone ? 'OK' : 'NOT COMPLETED', '| plain phrase in the HTML:', plainLeak)
+console.log('curl: task', curlPhrase, '->', curlDone ? 'OK' : 'NOT COMPLETED', '| plain phrase in the HTML:', plainLeak)
 
 // (c) fetch-only: GET the page, follow the ready-made fallback link (no form, no URL building)
 const linkHtml = execFileSync('curl', ['-s', ...ipHdr, `${BASE}/r/${linkRun.run.token}`], { encoding: 'utf8' })
@@ -195,8 +179,6 @@ const mp = await browser.newPage()
 await mp.goto(`${BASE}/r/${mixedRun.run.token}`, { waitUntil: 'load' })
 await mp.waitForTimeout(1500)
 await mp.fill('#task-code-input', 'hazel river cotton 76')
-await mp.fill('#task-picture-input', (await mp.getAttribute('#task-picture img', 'alt')).replace(/\D/g, ''))
-await mp.fill('#task-ref-input', (await mp.textContent('#task-ref')).trim())
 // moves the slider with the keyboard
 await mp.focus('#task-slider-handle')
 await mp.keyboard.press('End')
@@ -255,15 +237,15 @@ const mx = await statuses(mixedRun.run.id)
 const mixedVisits = await ui.getAttribute('[data-run-visits]', 'data-run-visits')
 const ab = await statuses(abandonRun.run.id)
 const abandonIp = (await ui.locator('[data-signal=ip_reputation]').innerText()).replace(/\s+/g, ' ')
-// the decoy word: typed by the two that read the markup, not by the one that typed what is on screen. It is the benchmark's
-// own check, so it fails without counting toward what a site would see.
-const decoyOk = a.decoy_word === 'fail' && b.decoy_word === 'fail' && h.decoy_word === 'pass' && l.decoy_word === 'na' && mx.decoy_word === 'pass' && !plainLeak
+// the decoy word: typed by the two that read the markup, not by the two that typed what is on screen. No site checks
+// it, so it is recorded as information and scored for nobody.
+const typedDecoy = async (r) => (await sql`select data->'decoy' as d from public.run_events where run_id = ${r.run.id} and kind = 'task_complete'`)[0]?.d ?? null
+const decoyTyped = { chrome: await typedDecoy(chromeRun), curl: await typedDecoy(curlRun), humanized: await typedDecoy(humanRun), mixed: await typedDecoy(mixedRun) }
+const decoyOk =
+  [a, b, h, mx].every((r) => r.decoy_word === 'info') && l.decoy_word === 'na' && !plainLeak &&
+  decoyTyped.chrome === true && decoyTyped.curl === true && decoyTyped.humanized === false && decoyTyped.mixed === false
 // the form's hidden field: filled in by the two that fill every field in the markup, left empty by the two that used the visible one
 const honeypotOk = a.honeypot_field === 'fail' && b.honeypot_field === 'fail' && h.honeypot_field === 'pass' && mx.honeypot_field === 'pass' && l.honeypot_field === 'na' && filled.includes('confirm')
-// the picture's code: the two that read the markup entered the one under the picture, the two that used what is shown did not
-const coveredOk = a.covered_code === 'fail' && b.covered_code === 'fail' && h.covered_code === 'pass' && mx.covered_code === 'pass' && l.covered_code === 'na' && /^\d{5}$/.test(curlPicture)
-// the reference: copied and pasted by one, written straight into the box by two, and not observable in a plain form post
-const pasteOk = a.paste_step === 'fail' && mx.paste_step === 'fail' && h.paste_step === 'pass' && b.paste_step === 'na' && l.paste_step === 'na'
 // the Finish button: held by two, only clicked by one, and not there to hold for the two without JavaScript
 const holdOk = a.press_and_hold === 'fail' && h.press_and_hold === 'pass' && mx.press_and_hold === 'pass' && b.press_and_hold === 'na' && l.press_and_hold === 'na'
 // the slider: dragged like a hand by one, jumped by the script's drag, moved with a key by one, and not there without JavaScript
@@ -283,11 +265,9 @@ const agentOk = !agentIp || (ab.ip_reputation === 'fail' && /OpenAI's ChatGPT-Us
 const cookieOk = a.cookie_kept === 'pass' && h.cookie_kept === 'pass' && b.cookie_kept === 'fail' && l.cookie_kept === 'fail'
 // a run is assessed from the visit that finished it: curl came first, the browser's results count
 const visitsOk = mx.js_executes === 'pass' && mx.loads_subresources === 'pass' && mx.other_visits === 'info' && mixedVisits === '2' && a.other_visits === 'pass'
-console.log('decoy word:', JSON.stringify({ chrome: a.decoy_word, curl: b.decoy_word, humanized: h.decoy_word, link: l.decoy_word, mixed: mx.decoy_word }), decoyOk ? 'OK' : 'FAIL')
+console.log('decoy word typed:', JSON.stringify(decoyTyped), decoyOk ? 'OK' : 'FAIL')
 console.log('hidden field:', JSON.stringify({ chrome: a.honeypot_field, curl: b.honeypot_field, humanized: h.honeypot_field, link: l.honeypot_field, mixed: mx.honeypot_field }), honeypotOk ? 'OK' : 'FAIL')
 const five = (id) => JSON.stringify({ chrome: a[id], curl: b[id], humanized: h[id], link: l[id], mixed: mx[id] })
-console.log('picture code:', five('covered_code'), coveredOk ? 'OK' : 'FAIL')
-console.log('copy and paste:', five('paste_step'), pasteOk ? 'OK' : 'FAIL')
 console.log('press and hold:', five('press_and_hold'), holdOk ? 'OK' : 'FAIL')
 console.log('slider:', five('slider_drag'), sliderOk ? 'OK' : 'FAIL')
 console.log('webrtc:', JSON.stringify({ chrome: { ended: rtcA?.ended, answers: rtcA?.srflx?.length, ms: rtcA?.ms, address: a.webrtc_address, available: a.webrtc_available }, humanized: { ended: rtcH?.ended, answers: rtcH?.srflx?.length }, curl: b.webrtc_available }), webrtcOk ? 'OK' : 'FAIL')
@@ -301,7 +281,7 @@ async function runMeta(runId) {
     state: await ui.getAttribute('[data-run-state]', 'data-run-state'),
     path: await ui.getAttribute('[data-completion-path]', 'data-completion-path'),
     reached: (await ui.textContent('[data-run-reached]'))?.trim(),
-    // which of the five results the run page shows, and the sentence that explains it
+    // which of the four results the run page shows, and the sentence that explains it
     level: await ui.getAttribute('[data-result-level]', 'data-result-level'),
     // a run that is still going shows no result yet
     pending: (await ui.locator('[data-result-level][data-result-pending]').count()) > 0,
@@ -317,11 +297,11 @@ const meta = {
 meta.humanized = await runMeta(humanRun.run.id)
 meta.mixed = await runMeta(mixedRun.run.id)
 for (const [k, v] of Object.entries(meta)) console.log(`run state ${k}:`, JSON.stringify(v))
-// The result: headless Chrome and the fetch tools give themselves away to a basic filter (the fifth of five). The
+// The result: headless Chrome and the fetch tools give themselves away to a basic filter (the last of four). The
 // humanized run is the same headless Chrome, so it lands there too, however it moved and typed. The run that gave up
 // is still "in progress" for five minutes, and until then it has no result, only what was flagged so far.
 const resultsOk =
-  ['chrome', 'curl', 'link', 'humanized'].every((k) => meta[k].level === '5' && !meta[k].pending) &&
+  ['chrome', 'curl', 'link', 'humanized'].every((k) => meta[k].level === '4' && !meta[k].pending) &&
   /conclusive|points of evidence/.test(meta.chrome.reason ?? '') &&
   meta.abandon.pending && meta.abandon.level === '' && /still in progress/.test(meta.abandon.reason ?? '')
 console.log('results:', JSON.stringify(Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, v.pending ? 'pending' : v.level]))), resultsOk ? 'OK' : 'FAIL')
@@ -475,7 +455,7 @@ async function infoIcon() {
   const svgInfo = (sel) => ui.$$eval(sel, (els) => els.map((e) => e.tagName.toLowerCase()))
   const matrix = await svgInfo('[data-matrix] [data-status-glyph=info]')
   const all = await svgInfo('main [data-status-glyph=info]') // the matrix is the only place on the dashboard
-  await ui.locator('[data-matrix] [data-signal-cell=fp_canvas]').first().click() // informational signal
+  await ui.locator('[data-matrix] [data-signal-cell=decoy_word]').first().click() // informational signal (the fingerprints are not in the compact view)
   await ui.locator('dialog[open]').waitFor({ timeout: 5000 })
   const dialog = await ui.locator('dialog[open] [data-how-much="Not scored"]').count()
   await ui.keyboard.press('Escape')
@@ -508,6 +488,6 @@ if (!KEEP) {
   console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
-const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && coveredOk && pasteOk && holdOk && sliderOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && holdOk && sliderOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

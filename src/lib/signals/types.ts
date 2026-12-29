@@ -33,6 +33,7 @@ export type SignalCategory =
   | 'consistency'
   | 'fingerprint'
   | 'behavior'
+  | 'challenge'
 
 export const CATEGORY_META: Record<SignalCategory, { label: string; blurb: string }> = {
   identity: {
@@ -57,11 +58,15 @@ export const CATEGORY_META: Record<SignalCategory, { label: string; blurb: strin
   },
   fingerprint: {
     label: 'Fingerprints',
-    blurb: 'Canvas / audio / WebGL / font fingerprints. Recorded so runs can be compared.',
+    blurb: 'Canvas, audio, WebGL and GPU fingerprints. Recorded so runs can be compared; none of them counts toward a result.',
   },
   behavior: {
     label: 'Behavior',
-    blurb: 'How the page was used: mouse, keyboard, scrolling, timing.',
+    blurb: 'How the visitor moved, clicked, typed and scrolled, read silently from whatever it did. Nothing here is asked of the visitor.',
+  },
+  challenge: {
+    label: 'Challenges',
+    blurb: 'What the page put in front of the visitor: a button to hold and a slider to drag, as sites show visitors they doubt, and two traps, a field and a word that are in the page\'s code but not on screen, which only a program reads.',
   },
 }
 
@@ -72,7 +77,7 @@ export const CATEGORY_META: Record<SignalCategory, { label: string; blurb: strin
  */
 export type Reach = 'basic' | 'common' | 'advanced' | 'beyond'
 
-/** The kinds of site, widest first. `beyond` is no site at all: checks only this benchmark runs. */
+/** The kinds of site, widest first. `beyond` is no site at all: readings only this benchmark takes, which are never scored. */
 export const REACH_ORDER: Reach[] = ['basic', 'common', 'advanced', 'beyond']
 
 export const REACH_META: Record<Reach, { label: string; short: string; who: string }> = {
@@ -94,7 +99,7 @@ export const REACH_META: Record<Reach, { label: string; short: string; who: stri
   beyond: {
     label: 'This benchmark only',
     short: 'Beyond',
-    who: 'Checks that go past what websites are known to run. They can show that a visitor is automated, but a site would not notice, so they never count against how sites would treat a run.',
+    who: 'Readings that go past what websites are known to check. They are kept for information and never count toward a result, which rests only on what sites do.',
   },
 }
 
@@ -147,10 +152,8 @@ export interface SignalContext {
    * `decoy`: whether the phrase was typed with the hidden decoy word; absent when nothing was typed.
    * `hidden`: what the submission put in the form's hidden field ('' for nothing); absent when no form
    * was submitted or the run predates the field.
-   * `picture`: which of the picture step's two codes was entered, the one the picture shows or the one
-   * in the text underneath; absent when nothing was typed or the run predates the step.
    */
-  completion: { method: string; via?: string; at: string; decoy?: boolean; hidden?: string; picture?: 'shown' | 'covered'; request: ServerRequestData | null } | null
+  completion: { method: string; via?: string; at: string; decoy?: boolean; hidden?: string; request: ServerRequestData | null } | null
   /** what each refused attempt put in the form's hidden field, for the attempts that recorded it */
   wrongHidden: string[]
   wrongCodes: number

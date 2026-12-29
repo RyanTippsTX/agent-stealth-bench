@@ -124,22 +124,21 @@ describe('the cookie the page sets', () => {
 })
 
 describe('the decoy word', () => {
-  it('passes the phrase as shown and fails the phrase with the hidden word', () => {
+  it('says whether the hidden word was typed, and changes no result either way', () => {
     const clean = events(...browserVisit(0, 'bbbbbbbbbbbb'))
-    expect(signal(clean, 'decoy_word').status).toBe('pass')
+    expect(signal(clean, 'decoy_word')).toMatchObject({ status: 'info', evidence: { typed: false } })
     const evs = events(...browserVisit(0, 'bbbbbbbbbbbb', { decoy: true }))
     const s = signal(evs, 'decoy_word')
-    expect(s.status).toBe('fail')
+    expect(s).toMatchObject({ status: 'info', evidence: { typed: true } })
     expect(s.summary).toContain(`"${DECOY.toLowerCase()}"`)
-    // it is this benchmark's own check: it shows the visitor is a program, and no site would notice
+    // no site checks this, so it is recorded and not scored
     expect(analyze(clean).verdict.level).toBe(1)
-    expect(analyze(evs).verdict).toMatchObject({ level: 2, caughtAt: 'beyond', label: 'Only we can tell' })
-    expect(analyze(evs).verdict.seen).toEqual(analyze(clean).verdict.seen)
+    expect(analyze(evs).verdict).toMatchObject({ level: 1, caughtAt: null, flags: [] })
   })
   it('reports a refused attempt that included it, even when a later attempt was clean', () => {
     const [p, ...rest] = browserVisit(0, 'bbbbbbbbbbbb')
     const evs = events(p, [10, 'task_wrong_code', { typed: `amber ${DECOY.toLowerCase()} falcon ridge 24`, _v: 'bbbbbbbbbbbb' }], ...rest)
-    expect(signal(evs, 'decoy_word').status).toBe('fail')
+    expect(signal(evs, 'decoy_word')).toMatchObject({ status: 'info', evidence: { typed: true } })
   })
   it('has no verdict when the ready-made link was followed, since nothing was typed', () => {
     const evs = events([0, 'server_request', curlPage('aaaaaaaaaaaa')], [3, 'task_complete', { method: 'get', via: 'link', _v: 'aaaaaaaaaaaa', request: request({ source: 'submit', visitCookie: null }, { 'user-agent': CURL_UA }) }])
@@ -157,7 +156,7 @@ describe("the form's hidden field", () => {
     expect(s.summary).toContain('"amber falcon ridge 42"')
     // one strong tell among the checks a bot-protection product runs is enough for it
     expect(analyze(events(...browserVisit(0, V))).verdict.level).toBe(1)
-    expect(analyze(filled).verdict).toMatchObject({ level: 4, caughtAt: 'common' })
+    expect(analyze(filled).verdict).toMatchObject({ level: 3, caughtAt: 'common' })
   })
   it('fails when a refused attempt filled it in, even if the attempt that finished did not', () => {
     const [p, ...rest] = browserVisit(0, V)
@@ -278,7 +277,7 @@ describe('a run that has not finished', () => {
     const a = analyzeRun(started, fetched, T0 + 6 * 60_000)
     expect(a.progress.state).toBe('not_completed')
     expect(a.verdict.pending).toBe(false)
-    expect(a.verdict.level).toBe(5)
+    expect(a.verdict.level).toBe(4)
   })
 })
 
@@ -295,9 +294,11 @@ describe('the note for the agent', () => {
     expect(use).toBeGreaterThan(tool)
     expect(note.slice(tool, use)).toContain("Keeps the page's cookie")
     expect(note.slice(use)).toContain('Leaves the hidden field empty')
-    // our own check is a finding too, marked as one no site would notice
-    expect(note.slice(use)).toMatch(/Types only what is on screen: .*\(Checked by: this benchmark only\.\)/)
-    expect(note).toContain('"Many sites can tell", level 4 of 5')
+    // the hidden word is reported apart from the findings, as something no site checks
+    expect(note.slice(use)).not.toContain('Types only what is on screen')
+    expect(note).toMatch(/Not scored, since no site is known to check it: Typed "/)
+    expect(note).toContain('Result: "Many sites can tell".')
+    expect(note).toContain('best first: Looks human, Strictest sites can tell, Many sites can tell, Nearly every site can tell')
     expect(note).toContain('Not scored: Also opened by 1 other client')
     expect(note).not.toMatch(/Playwright|ghost-cursor|--disable/) // what was seen, not how to get around it
   })

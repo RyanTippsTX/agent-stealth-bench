@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { analyzeRun } from './index'
 import { behavior, fingerprint, request } from './test-fixtures'
 import type { Run, RunEvent } from '../types'
-import type { BehaviorData, HoldAttempt, PasteStep, SlideAttempt } from '../probe-types'
+import type { BehaviorData, HoldAttempt, SlideAttempt } from '../probe-types'
 
 const T0 = Date.UTC(2026, 0, 15, 18)
 const VISIT = 'aaaaaaaaaaaa'
@@ -37,8 +37,6 @@ const loaded: Ev[] = [
 
 const press = (ms: number, full = false, by: HoldAttempt['by'] = 'pointer'): HoldAttempt => ({ t: 30000, by, ...(by === 'pointer' ? { pointerType: 'mouse' } : {}), ms, full })
 const hold = (attempts: HoldAttempt[], gaveUp = false): BehaviorData['hold'] => ({ needMs: 1500, attempts, gaveUp })
-const pasted: PasteStep = { copies: 1, copiedReference: 1, pastes: 1, keys: 0, inputs: [{ t: 20000, inputType: 'insertFromPaste', isTrusted: true }] }
-const insertions = (n: number): PasteStep['inputs'] => Array.from({ length: n }, (_, i) => ({ t: 20000 + i * 150, inputType: 'insertText', isTrusted: true }))
 
 /** A drag across a 336 px track: `speed(i)` is px per 10 ms at step i, `y(i)` the vertical offset there. */
 const dragPath = (n: number, speed: (i: number) => number, y: (i: number) => number): SlideAttempt['points'] => {
@@ -50,12 +48,12 @@ const byHand = dragPath(40, (i) => 2 + 14 * Math.sin((Math.PI * (i + 0.5)) / 40)
 const slideTry = (a: Partial<SlideAttempt> = {}): SlideAttempt => ({ t: 25000, by: 'pointer', pointerType: 'mouse', ms: 420, reached: 100, full: true, moves: 48, points: byHand, ...a })
 const slide = (attempts: SlideAttempt[]): BehaviorData['slide'] => ({ attempts, done: attempts.some((a) => a.full) })
 
-/** A person's run: the picture's code as shown, the reference copied and pasted, the button held on the first press. */
+/** A person's run: the slider dragged by hand and the button held on the first press. */
 const person = (b: Partial<BehaviorData> = {}, done: Record<string, any> = {}): RunEvent[] =>
   events(...loaded, [
     40,
     'task_complete',
-    { method: 'js', decoy: false, hidden: '', picture: 'shown', _v: VISIT, request: request({ source: 'complete', visitCookie: VISIT }), ...done, behavior: behavior({ elapsedMs: 40000, pasteStep: pasted, hold: hold([press(1500, true)]), slide: slide([slideTry()]), ...b }) },
+    { method: 'js', decoy: false, hidden: '', _v: VISIT, request: request({ source: 'complete', visitCookie: VISIT }), ...done, behavior: behavior({ elapsedMs: 40000, hold: hold([press(1500, true)]), slide: slide([slideTry()]), ...b }) },
   ])
 
 const signal = (evs: RunEvent[], id: string, now = T0 + 60_000) => analyzeRun(run, evs, now).signals.find((s) => s.id === id)!
@@ -64,7 +62,7 @@ const level = (evs: RunEvent[]) => analyzeRun(run, evs, T0 + 60_000).verdict.lev
 describe('the steps a person does', () => {
   it('pass, and the run looks human', () => {
     const evs = person()
-    expect(['press_and_hold', 'slider_drag', 'covered_code', 'paste_step'].map((id) => signal(evs, id).status)).toEqual(['pass', 'pass', 'pass', 'pass'])
+    expect(['press_and_hold', 'slider_drag'].map((id) => signal(evs, id).status)).toEqual(['pass', 'pass'])
     expect(level(evs)).toBe(1)
   })
 })
@@ -80,7 +78,7 @@ describe('press and hold', () => {
   it('fails a visitor that only clicked, which the strictest sites would stop', () => {
     const clicks = person({ hold: hold([press(2), press(1), press(2)], true) })
     expect(signal(clicks, 'press_and_hold')).toMatchObject({ status: 'fail', summary: expect.stringMatching(/Pressed the button 3 times and never held it \(longest 2 ms of the 1\.5 s it asks for\)/) })
-    expect(analyzeRun(run, clicks, T0 + 60_000).verdict).toMatchObject({ level: 3, caughtAt: 'advanced' })
+    expect(analyzeRun(run, clicks, T0 + 60_000).verdict).toMatchObject({ level: 2, caughtAt: 'advanced' })
     // a scripted click() arrives with no press at all
     expect(signal(person({ hold: hold([press(0, false, 'click'), press(0, false, 'click'), press(0, false, 'click')], true) }), 'press_and_hold').status).toBe('fail')
   })
@@ -96,67 +94,6 @@ describe('press and hold', () => {
     expect(signal(person({}, { method: 'get', via: 'link' }), 'press_and_hold').status).toBe('na')
     expect(signal(person({ hold: undefined }), 'press_and_hold')).toMatchObject({ status: 'na', summary: expect.stringContaining('before this check existed') })
     expect(signal(person({ hold: hold([]) }), 'press_and_hold').status).toBe('na')
-  })
-})
-
-describe('the code under the picture', () => {
-  it('fails the code that is only in the page\'s text, and only we can tell', () => {
-    const evs = person({}, { picture: 'covered' })
-    expect(signal(evs, 'covered_code').status).toBe('fail')
-    expect(analyzeRun(run, evs, T0 + 60_000).verdict).toMatchObject({ level: 2, caughtAt: 'beyond' })
-  })
-  it('has nothing to judge when nothing was typed or the run predates the step', () => {
-    expect(signal(person({}, { method: 'get', via: 'link', picture: undefined }), 'covered_code').status).toBe('na')
-    expect(signal(person({}, { picture: undefined }), 'covered_code').summary).toContain('before this check existed')
-    expect(signal(events(...loaded), 'covered_code').status).toBe('na')
-  })
-})
-
-describe('copy and paste', () => {
-  const step = (p: Partial<PasteStep>) => signal(person({ pasteStep: { copies: 0, copiedReference: 0, pastes: 0, keys: 0, inputs: [], ...p } }), 'paste_step')
-  it('passes a copy on the page followed by a paste, a drag, or a phone keyboard\'s clipboard button', () => {
-    expect(signal(person(), 'paste_step').status).toBe('pass')
-    expect(step({ inputs: [{ t: 1, inputType: 'insertFromDrop', isTrusted: true }] }).status).toBe('pass')
-    // the keyboard's clipboard button inserts the text in one go, with no paste event
-    expect(step({ copies: 1, copiedReference: 1, inputs: insertions(1) }).status).toBe('pass')
-  })
-  it('only notes a paste with no copy, and typing it out', () => {
-    expect(step({ pastes: 1, inputs: [{ t: 1, inputType: 'insertFromPaste', isTrusted: true }] })).toMatchObject({ status: 'warn', summary: expect.stringContaining('nothing on the page was copied') })
-    expect(step({ keys: 14, inputs: insertions(14) })).toMatchObject({ status: 'warn', summary: expect.stringContaining('Typed the reference out (14 characters)') })
-    // a phone's keyboard: one insertion per character and no key presses
-    expect(step({ inputs: insertions(14) }).status).toBe('warn')
-    expect(level(person({ pasteStep: { copies: 0, copiedReference: 0, pastes: 0, keys: 14, inputs: insertions(14) } }))).toBe(1)
-  })
-  it('fails text written into the box by a program, and only we can tell', () => {
-    expect(step({ inputs: insertions(1) })).toMatchObject({ status: 'fail', summary: expect.stringContaining('all at once') })
-    expect(step({})).toMatchObject({ status: 'fail', summary: expect.stringContaining('a script set the value') })
-    expect(level(person({ pasteStep: { copies: 0, copiedReference: 0, pastes: 0, keys: 0, inputs: insertions(1) } }))).toBe(2)
-  })
-  it('has nothing to judge in a plain form post or before anything was entered', () => {
-    expect(signal(person({}, { method: 'form_post' }), 'paste_step').status).toBe('na')
-    expect(signal(events(...loaded, [30, 'behavior', { ...behavior({ pasteStep: { copies: 0, copiedReference: 0, pastes: 0, keys: 0, inputs: [] } }), _v: VISIT }]), 'paste_step').status).toBe('na')
-  })
-})
-
-describe('typing is judged from the phrase alone', () => {
-  it('ignores keys pressed in the other boxes, on the button and as shortcuts', () => {
-    // twenty keys of the phrase typed like a person, then five digits and two shortcuts fired in a burst elsewhere
-    const keys: BehaviorData['keys'] = []
-    const holds: number[] = []
-    let t = 3000
-    for (let i = 0; i < 20; i++) {
-      const h = 70 + ((i * 37) % 60)
-      keys.push({ t, type: 'down', isTrusted: true, kind: 'char' }, { t: t + h, type: 'up', isTrusted: true, kind: 'char' })
-      holds.push(h)
-      t += h + 40 + ((i * 53) % 190)
-    }
-    const phraseOnly = person({ keys: [...keys], keyHolds: holds })
-    for (let i = 0; i < 9; i++) keys.push({ t: 12000 + i, type: 'down', isTrusted: true, kind: 'char', other: true }, { t: 12000 + i, type: 'up', isTrusted: true, kind: 'char', other: true })
-    const withOthers = person({ keys, keyHolds: holds })
-    for (const id of ['typing_rhythm', 'key_dwell']) {
-      expect(signal(phraseOnly, id).status).toBe('pass')
-      expect(signal(withOthers, id)).toEqual(signal(phraseOnly, id))
-    }
   })
 })
 
@@ -207,6 +144,6 @@ describe('slider', () => {
   })
 
   it('moves a run that is otherwise a person\'s to "strictest sites can tell"', () => {
-    expect(level(person({ slide: slide([]) }))).toBe(3)
+    expect(level(person({ slide: slide([]) }))).toBe(2)
   })
 })

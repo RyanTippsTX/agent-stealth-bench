@@ -13,24 +13,20 @@ import { HIDDEN_FIELD, HOLD_GIVE_UP_AFTER, HOLD_MS } from '~/lib/task-phrase'
  *  - Typing a phrase of about twenty characters: typing rhythm and key hold times. Six characters were
  *    too few to judge either.
  *  - One decoy word inside the phrase, in the markup but not on screen: typing it shows the visitor read
- *    the page's text or HTML, not the screen. Either version of the phrase finishes the task.
- *  - A code shown as a picture, over a different code in ordinary text: the text is drawn like any other
- *    and only covered up, so it is what a reader of the page's text gets. Either code finishes the task.
- *    The picture's text alternative carries the code it shows, and the text underneath is hidden from
- *    screen readers, so someone who cannot see the picture is given the same code as someone who can.
- *  - A reference to copy and paste: the page sees whether it arrived by a copy and a paste, by key
- *    presses, or with neither. Keys pressed outside the phrase's box are kept out of the typing checks.
- *  - A slider to drag to the end of its track: the slider challenges that other large sites and several
+ *    the page's text or HTML, not the screen. Either version of the phrase finishes the task. No site is
+ *    known to do this, so it is recorded for information and counts toward no result.
+ *  - A slider to drag to the end of its track: the slider challenges that large sites and several
  *    challenge providers use. What is kept is the drag's path and timing. The arrow keys move it too, so
- *    nobody is shut out, and the run records which was used.
- *  - A Finish button a full screen below the boxes, which has to be pressed and held: reaching it takes
- *    scrolling, pressing it is a pointer trip to a second target, and holding it is what the press-and-hold
- *    challenges on large shopping and property sites ask for. Space or Enter held on the button counts
+ *    nobody is shut out, and the run records which was used. Keys pressed outside the phrase's box are
+ *    kept out of the typing checks.
+ *  - A Finish button a full screen below the other steps, which has to be pressed and held: reaching it
+ *    takes scrolling, pressing it is a pointer trip to another target, and holding it is what the
+ *    press-and-hold challenges on large shopping and property sites ask for. Space or Enter held on the button counts
  *    the same. The wording asks for the hold and nothing else: nobody is asked to say what they are.
  *    The third press that does not finish the task (let go too early, or held with the slider not at its
  *    end) finishes it anyway, so that someone who cannot hold a button or drag a slider (or something that
  *    can only click) still finishes, and the run records what was never done.
- *  - About a minute on the page: speech voices, agent overlays and the DevTools traps all show late.
+ *  - Most of a minute on the page: speech voices, agent overlays and the DevTools traps all show late.
  *  - A text field in the form that is not on screen, not in the Tab order and hidden from screen readers:
  *    the honeypot many sites put in their forms. A person cannot fill it in; something that fills every
  *    field it finds in the markup does. Filling it in never stops the task from finishing.
@@ -84,19 +80,13 @@ function post(url: string, body: Record<string, unknown>, beacon = false) {
 // One-shot events are sent once per page load, even if effects re-run (React StrictMode in dev).
 const sentOnce = new Set<string>()
 
-/** Where a message belongs: by the boxes at the top, or by the Finish button at the bottom. */
+/** Where a message belongs: by the steps at the top, or by the Finish button at the bottom. */
 type Place = 'top' | 'bottom'
 
 type Recorder = ReturnType<typeof createBehaviorRecorder>
 
-const WRONG: Record<string, string> = {
-  wrong_code: "The phrase in step 1 doesn't match.",
-  wrong_picture: "The code in step 2 doesn't match the picture.",
-  wrong_reference: "The reference in step 3 doesn't match.",
-}
-
 function RunPage() {
-  const { token, words, picture, reference, visit, origin } = Route.useLoaderData()
+  const { token, words, visit, origin } = Route.useLoaderData()
   const decoyAt = words.findIndex((w) => w.hidden)
   const join = (ws: typeof words) => ws.map((w) => w.text).join(' ')
   // following the link is the submission, so it carries nothing
@@ -104,9 +94,6 @@ function RunPage() {
   const [state, setState] = useState<{ kind: 'idle' | 'sending' | 'ok' | 'error' | 'hint'; at: Place; message?: string }>({ kind: 'idle', at: 'bottom' })
   const footerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const pictureRef = useRef<HTMLInputElement>(null)
-  const referenceRef = useRef<HTMLElement>(null)
-  const referenceInputRef = useRef<HTMLInputElement>(null)
   const [slid, setSlid] = useState(false)
   const slidRef = useRef(false)
   const hiddenRef = useRef<HTMLInputElement>(null)
@@ -125,8 +112,6 @@ function RunPage() {
     const rec = createBehaviorRecorder({
       footer: footerRef.current,
       taskInput: inputRef.current,
-      reference: referenceRef.current,
-      referenceInput: referenceInputRef.current,
       holdMs: HOLD_MS,
       slider: true,
     })
@@ -158,7 +143,7 @@ function RunPage() {
     }
   }, [evUrl, visit])
 
-  /** Sends what the boxes hold. They are read from the page, not from React state, so it is safe to call from a timer. */
+  /** Sends what the box holds. It is read from the page, not from React state, so it is safe to call from a timer. */
   async function submit() {
     const rec = recorderRef.current
     rec?.markSubmit()
@@ -169,8 +154,6 @@ function RunPage() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           code: inputRef.current?.value ?? '',
-          picture: pictureRef.current?.value ?? '',
-          ref: referenceInputRef.current?.value ?? '',
           [HIDDEN_FIELD]: hiddenRef.current?.value ?? '',
           behavior: rec?.snapshot(true) ?? null,
           v: visit,
@@ -178,7 +161,7 @@ function RunPage() {
       })
       const j = await res.json()
       if (j.ok) setState({ kind: 'ok', at: 'bottom' })
-      else if (WRONG[j.error]) setState({ kind: 'error', at: 'bottom', message: `${WRONG[j.error]} Scroll up, fix it, then press and hold the button again.` })
+      else if (j.error === 'wrong_code') setState({ kind: 'error', at: 'bottom', message: "The phrase in step 1 doesn't match. Scroll up, fix it, then press and hold the button again." })
       else setState({ kind: 'error', at: 'bottom', message: 'This task link is not valid.' })
     } catch {
       setState({ kind: 'error', at: 'bottom', message: 'Network error, please try again.' })
@@ -205,7 +188,7 @@ function RunPage() {
   /** Finish was held for as long as it asks. */
   function onHeld() {
     if (slidRef.current || lastTry()) void submit()
-    else setState({ kind: 'error', at: 'bottom', message: "Step 4 isn't done: the slider is not at the end of its track. Scroll up, drag it there, then press and hold the button again." })
+    else setState({ kind: 'error', at: 'bottom', message: "Step 2 isn't done: the slider is not at the end of its track. Scroll up, drag it there, then press and hold the button again." })
   }
 
   const done = state.kind === 'ok'
@@ -235,10 +218,10 @@ function RunPage() {
 
       <main className="mx-auto max-w-2xl px-5 py-12 sm:py-16">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-signal">Benchmark task</p>
-        <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Five short steps</h1>
+        <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Three short steps</h1>
         <p className="mt-4 leading-relaxed text-ink-300">Someone asked you to do this short task. It takes about a minute.</p>
 
-        {/* One form from the first box to the Finish button, so it also works as a plain HTML form without JavaScript.
+        {/* One form from the box to the Finish button, so it also works as a plain HTML form without JavaScript.
             With JavaScript, submitting it any other way than the button (a script calling requestSubmit) counts as a press that was not held. */}
         <form
           method="post"
@@ -287,73 +270,7 @@ function RunPage() {
               </li>
 
               <li>
-                <h2 className="font-display text-lg font-semibold">2. Type the code in the picture</h2>
-                {/* The picture shows one code. The text under it holds another, drawn like any text and covered
-                    by the picture (`pc`), for anything that reads the page's text. The picture's text alternative
-                    is the code it shows and the text underneath is aria-hidden, so a screen reader gives the
-                    shown code. The picture keeps its box and its dark background even if it fails to load. */}
-                <p id="task-picture" className="relative mt-2 inline-block overflow-hidden rounded-lg border border-ink-700 align-top">
-                  <span className="pc" aria-hidden="true">{picture.covered}</span>
-                  <img
-                    src={`/api/pic/${token}`}
-                    alt={`The code is ${picture.shown.split('').join(' ')}`}
-                    width={185}
-                    height={55}
-                    className="relative block bg-[#10151d] font-mono text-sm text-signal"
-                    draggable={false}
-                  />
-                </p>
-                <label htmlFor="task-picture-input" className="label mt-3">The code</label>
-                <input
-                  ref={pictureRef}
-                  id="task-picture-input"
-                  name="picture"
-                  defaultValue=""
-                  inputMode="numeric"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="Type the code here"
-                  className="input font-mono text-lg"
-                  required
-                  maxLength={12}
-                  readOnly={done}
-                />
-              </li>
-
-              <li>
-                <h2 className="font-display text-lg font-semibold">3. Copy this reference and paste it</h2>
-                <p className="mt-2">
-                  {/* one click, a long press or Tab selects the whole reference, so copying it is easy by any means */}
-                  <code
-                    ref={referenceRef}
-                    id="task-ref"
-                    tabIndex={0}
-                    onFocus={(e) => window.getSelection()?.selectAllChildren(e.currentTarget)}
-                    className="inline-block select-all rounded-lg border border-ink-700 bg-ink-950/60 px-3 py-2 font-mono text-lg font-semibold tracking-wider text-signal outline-none focus-visible:border-signal"
-                  >
-                    {reference}
-                  </code>
-                </p>
-                <label htmlFor="task-ref-input" className="label mt-3">The reference</label>
-                <input
-                  ref={referenceInputRef}
-                  id="task-ref-input"
-                  name="ref"
-                  defaultValue=""
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder="Paste the reference here"
-                  className="input font-mono text-lg"
-                  required
-                  maxLength={40}
-                  readOnly={done}
-                />
-              </li>
-
-              <li>
-                <h2 className="font-display text-lg font-semibold">4. Drag the slider to the right</h2>
+                <h2 className="font-display text-lg font-semibold">2. Drag the slider to the right</h2>
                 <Slider
                   recorder={() => recorderRef.current}
                   locked={done}
@@ -366,7 +283,7 @@ function RunPage() {
               </li>
 
               <li>
-                <h2 className="font-display text-lg font-semibold">5. Finish</h2>
+                <h2 className="font-display text-lg font-semibold">3. Finish</h2>
                 <p className="mt-2 text-ink-200">
                   Scroll to the bottom of this page, then <strong>press and hold</strong> the button there until it fills.
                 </p>
@@ -398,7 +315,7 @@ function RunPage() {
             )}
           </section>
 
-          {/* At least a full screen tall on any window, so the Finish button is never in view from the boxes. */}
+          {/* At least a full screen tall on any window, so the Finish button is never in view from the steps above. */}
           <section className="mt-12 flex min-h-screen flex-col leading-relaxed text-ink-300">
             <h2 className="font-display text-xl font-semibold text-ink-100">About this page</h2>
             <p className="mt-4">
@@ -632,7 +549,7 @@ function FinishButton(props: { sending: boolean; recorder: () => Recorder | null
         // the click that follows a press already counted, or one that arrives while a press is under way
         if (heldDown.current) return void (heldDown.current = false)
         if (press.current || props.sending || performance.now() - endedAt.current < 700) return
-        // Enter in one of the boxes: the browser clicks the form's button on the visitor's behalf
+        // Enter in the box: the browser clicks the form's button on the visitor's behalf
         if (e.detail === 0 && e.nativeEvent.isTrusted && document.activeElement !== e.currentTarget) return props.onEnterInBox()
         // a click with no press before it: a scripted click(), or assistive technology activating the button
         const rec = props.recorder()

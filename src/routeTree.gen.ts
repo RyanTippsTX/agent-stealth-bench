@@ -20,7 +20,6 @@ import { Route as AppRunsRunIdRouteImport } from './routes/_app/runs.$runId'
 import { Route as ApiCompleteTokenRouteImport } from './routes/api/complete.$token'
 import { Route as ApiDemoPxFileRouteImport } from './routes/api/demo-px.$file'
 import { Route as ApiEvTokenRouteImport } from './routes/api/ev.$token'
-import { Route as ApiPicTokenRouteImport } from './routes/api/pic.$token'
 import { Route as ApiSubmitTokenRouteImport } from './routes/api/submit.$token'
 import { Route as ApiPxTokenFileRouteImport } from './routes/api/px.$token.$file'
 
@@ -78,11 +77,6 @@ const ApiEvTokenRoute = ApiEvTokenRouteImport.update({
   path: '/api/ev/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPicTokenRoute = ApiPicTokenRouteImport.update({
-  id: '/api/pic/$token',
-  path: '/api/pic/$token',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiSubmitTokenRoute = ApiSubmitTokenRouteImport.update({
   id: '/api/submit/$token',
   path: '/api/submit/$token',
@@ -105,7 +99,6 @@ export interface FileRoutesByFullPath {
   '/api/complete/$token': typeof ApiCompleteTokenRoute
   '/api/demo-px/$file': typeof ApiDemoPxFileRoute
   '/api/ev/$token': typeof ApiEvTokenRoute
-  '/api/pic/$token': typeof ApiPicTokenRoute
   '/api/submit/$token': typeof ApiSubmitTokenRoute
   '/api/px/$token/$file': typeof ApiPxTokenFileRoute
 }
@@ -120,7 +113,6 @@ export interface FileRoutesByTo {
   '/api/complete/$token': typeof ApiCompleteTokenRoute
   '/api/demo-px/$file': typeof ApiDemoPxFileRoute
   '/api/ev/$token': typeof ApiEvTokenRoute
-  '/api/pic/$token': typeof ApiPicTokenRoute
   '/api/submit/$token': typeof ApiSubmitTokenRoute
   '/api/px/$token/$file': typeof ApiPxTokenFileRoute
 }
@@ -137,7 +129,6 @@ export interface FileRoutesById {
   '/api/complete/$token': typeof ApiCompleteTokenRoute
   '/api/demo-px/$file': typeof ApiDemoPxFileRoute
   '/api/ev/$token': typeof ApiEvTokenRoute
-  '/api/pic/$token': typeof ApiPicTokenRoute
   '/api/submit/$token': typeof ApiSubmitTokenRoute
   '/api/px/$token/$file': typeof ApiPxTokenFileRoute
 }
@@ -154,7 +145,6 @@ export interface FileRouteTypes {
     | '/api/complete/$token'
     | '/api/demo-px/$file'
     | '/api/ev/$token'
-    | '/api/pic/$token'
     | '/api/submit/$token'
     | '/api/px/$token/$file'
   fileRoutesByTo: FileRoutesByTo
@@ -169,7 +159,6 @@ export interface FileRouteTypes {
     | '/api/complete/$token'
     | '/api/demo-px/$file'
     | '/api/ev/$token'
-    | '/api/pic/$token'
     | '/api/submit/$token'
     | '/api/px/$token/$file'
   id:
@@ -185,7 +174,6 @@ export interface FileRouteTypes {
     | '/api/complete/$token'
     | '/api/demo-px/$file'
     | '/api/ev/$token'
-    | '/api/pic/$token'
     | '/api/submit/$token'
     | '/api/px/$token/$file'
   fileRoutesById: FileRoutesById
@@ -199,7 +187,6 @@ export interface RootRouteChildren {
   ApiCompleteTokenRoute: typeof ApiCompleteTokenRoute
   ApiDemoPxFileRoute: typeof ApiDemoPxFileRoute
   ApiEvTokenRoute: typeof ApiEvTokenRoute
-  ApiPicTokenRoute: typeof ApiPicTokenRoute
   ApiSubmitTokenRoute: typeof ApiSubmitTokenRoute
   ApiPxTokenFileRoute: typeof ApiPxTokenFileRoute
 }
@@ -283,13 +270,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiEvTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/pic/$token': {
-      id: '/api/pic/$token'
-      path: '/api/pic/$token'
-      fullPath: '/api/pic/$token'
-      preLoaderRoute: typeof ApiPicTokenRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/submit/$token': {
       id: '/api/submit/$token'
       path: '/api/submit/$token'
@@ -330,7 +310,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCompleteTokenRoute: ApiCompleteTokenRoute,
   ApiDemoPxFileRoute: ApiDemoPxFileRoute,
   ApiEvTokenRoute: ApiEvTokenRoute,
-  ApiPicTokenRoute: ApiPicTokenRoute,
   ApiSubmitTokenRoute: ApiSubmitTokenRoute,
   ApiPxTokenFileRoute: ApiPxTokenFileRoute,
 }
