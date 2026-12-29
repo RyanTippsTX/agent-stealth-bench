@@ -9,7 +9,7 @@ The same three labels as in [`advanced-signals.md`](advanced-signals.md) are use
 | | Result | What it means | When a run gets it |
 |---|---|---|---|
 | 1 | Looks human | Nothing measured here sets it apart from a person. | No kind of site saw enough, and none of the benchmark's own checks failed |
-| 2 | Only we can tell | It gave itself away only on a check that websites are not known to run. | No kind of site saw enough, but a check that only this benchmark runs failed. Today there is one such check: typing a word that is in the page's markup and never shown on screen (`decoy_word`) |
+| 2 | Only we can tell | It gave itself away only on a check that websites are not known to run. | No kind of site saw enough, but a check that only this benchmark runs failed. There are three: typing a word that is in the page's markup and never shown on screen (`decoy_word`), entering the code in the text under a picture instead of the code the picture shows (`covered_code`), and a reference that a program wrote into its box when the page asked for a copy and a paste (`paste_step`) |
 | 3 | Strictest sites can tell | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
 | 4 | Many sites can tell | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
 | 5 | Nearly every site can tell | Virtually every site that checks at all would know. | Even a basic filter saw enough |
@@ -24,10 +24,10 @@ Every signal carries a `reach`, which says who runs a check like it.
 |---|---|---|
 | `basic` | Nearly every site that checks: a firewall rule or a free bot filter is enough | 11: what the request says about itself (`ua_bot_keyword`, `ua_headless`, the `hdr_accept*` headers, `hdr_shape`), `ip_reputation`, `js_executes`, `cookie_kept`, `webdriver`, `headless_js` |
 | `common` | Sites with bot protection: what bot-management products check | 33: `web_bot_auth`, `hdr_sec_fetch`, `hdr_client_hints`, the TLS checks, `loads_subresources`, `http_version`, the browser-against-itself checks (`ua_js_vs_http`, `platform_consistency`, `touch_vs_ua`, `timezone_vs_ip`, `locale_consistency`, `ip_consistency`, `scope_consistency`), what automation leaves in the page (`automation_globals`, `cdp_detected`, `native_tamper`, `plugins`, `languages_empty`, `window_chrome`, `permissions_quirk`, `webgl_renderer`, `window_geometry`, `hardware`), the canvas, audio, WebGL and font fingerprints, `event_trust`, `mouse_presence`, `typing_rhythm`, `key_dwell`, `honeypot_field` |
-| `advanced` | The strictest sites only | 16: the browser against its operating system (`tz_offset`, `js_engine`, `gpu_vs_os`, `fonts_vs_os`, `voices_vs_os`, `chrome_build`, `media_devices`), `webrtc_address`, `webrtc_available`, how input moves in detail (`mouse_path`, `click_precision`, `pointer_press`, `scroll_behavior`, `task_timing`, `focus_visibility`), `agent_ui` |
-| `beyond` | This benchmark only: no site is known to run it | 3: `decoy_word`, and the unscored `other_visits` and `fp_gpu_math` |
+| `advanced` | The strictest sites only | 17: the browser against its operating system (`tz_offset`, `js_engine`, `gpu_vs_os`, `fonts_vs_os`, `voices_vs_os`, `chrome_build`, `media_devices`), `webrtc_address`, `webrtc_available`, how input moves in detail (`mouse_path`, `click_precision`, `pointer_press`, `scroll_behavior`, `task_timing`, `focus_visibility`), `agent_ui`, and the press-and-hold challenge (`press_and_hold`) |
+| `beyond` | This benchmark only: no site is known to run it | 5: `decoy_word`, `covered_code`, `paste_step`, and the unscored `other_visits` and `fp_gpu_math` |
 
-Each kind of site is taken to run its own checks and every wider kind's. So a site with bot protection sees the 44 basic and common checks, and the strictest sites see 60.
+Each kind of site is taken to run its own checks and every wider kind's. So a site with bot protection sees the 44 basic and common checks, and the strictest sites see 61.
 
 ## How the evidence adds up
 
@@ -78,6 +78,8 @@ Eight runs on the deployed app in December 2026: three by a person, five by agen
 | Browser Use cloud agent | 6 | 4 Many sites can tell | `mouse_presence`, `typing_rhythm` |
 | Claude in Chrome | 6 | 4 Many sites can tell | `typing_rhythm`, `key_dwell` |
 
+**These eight runs were made on the earlier task:** type the phrase, scroll down, press Finish. The task has since gained three steps (a code in a picture, a reference to copy and paste, and a Finish button that has to be held), described under [What the task gained afterwards](#what-the-task-gained-afterwards). None of the eight has been repeated on it, so the table says nothing about `press_and_hold`, `covered_code` or `paste_step`.
+
 **The browsers were clean and the input was not.** Across the four agents, none of the basic and common checks on the request and the browser failed, and one warned (a window with no browser frame around the page). They were real Chrome builds with no automation flags and no signature, and none arrived from an address known as a data center's or a vendor's. Every one was caught on how it typed and clicked. Stealth work has gone into the fingerprint; the input still comes from a program.
 
 **Two typing checks had missed real agents, and were fixed.**
@@ -94,7 +96,27 @@ Eight runs on the deployed app in December 2026: three by a person, five by agen
 
 **The GPU arithmetic signature is not a device identifier.** `fp_gpu_math` gave the same value in Chrome and Safari on the Mac and in Safari on the iPhone, and different values in the headless and cloud browsers. It stays unscored.
 
+## What the task gained afterwards
+
+Three steps were added after the runs above. Each was **measured** with scripts in Chrome 159 (the end-to-end tests) and with no real agent yet.
+
+**Press and hold to finish (`press_and_hold`, advanced, weight 4).** The Finish button has to be held for 1.5 s, with a pointer or with Space or Enter, and fills while it is held. This is the first check here that is a challenge and not a silent reading. Press-and-hold challenges are shown by some large shopping, ticketing and property sites to visitors they are already unsure of (general knowledge of those sites, not read from a vendor's documentation for this note; what they measure during the hold is not public). Only the hold itself is judged here. A stock Playwright `click()` presses and releases at once: three of them were recorded as presses of under 1 ms each, and the check failed. `mouse.down()`, a wait and `mouse.up()` passed, and so did Space held on the focused button and a touch held in Chrome's phone emulation. Only real input starts a hold: an event a script dispatches is ignored and reaches the button as a bare click.
+
+A real challenge leaves a visitor who cannot hold stuck. Here the third press that is let go too early finishes the task, so the rest of the run is still recorded, and the check fails. A run that fails this and nothing else gets result 3.
+
+**A code in a picture, over a different code in the text (`covered_code`, beyond, weight 4).** The picture is an SVG drawn from shapes, served as its own file, so neither code is in it as text. Underneath it the markup holds a second code as ordinary text, at full size and full opacity, with the picture drawn on top. In Chrome 159 `innerText` and `textContent` returned the code underneath, `elementFromPoint` at the text's position returned the picture, the selection skipped the text, and the accessibility tree held only the picture's code. The page accepts both, and the stored run says which was entered. This differs from the decoy word in one way that matters: the decoy is hidden by its own style (zero size, transparent), which a careful reader of the markup can check, while this text looks visible until one asks what is drawn over it.
+
+**A reference to copy and paste (`paste_step`, beyond, weight 3).** The page counts copies whose selection held the reference, pastes into the box, key presses in the box, and the box's input events. A copy on the page followed by a paste passes. Typing the reference out only warns, because a person can. So does a paste with no copy on the page before it. Text that arrives all at once with no copy, paste or key press fails: Playwright's `fill()` produced exactly that (one `insertText` event).
+
+**Typing is now judged from the phrase's box alone.** The recorder used to time every key pressed on the page. With a second box to type in, shortcuts for copy and paste, and a key that can be held on the button, those keys are recorded and marked, and left out of `typing_rhythm` and `key_dwell`. A paste counts toward the phrase only when it went into the phrase's box.
+
 ## Judgment calls to review
+
+- **`press_and_hold` is with the strictest sites, at weight 4.** The challenge is one vendor's style of escalation, shown to visitors a site is already unsure of, so a visitor who looks ordinary would seldom meet it. Putting it with sites that have bot protection would say that many sites stop a tool that cannot hold a button, which is more than is known. At weight 4 one fail is enough alone for the strictest sites.
+- **The task finishes without a hold on the third short press.** A real challenge does not. The alternative, a run that never finishes, loses the readings that come with the submission (the hidden field, the decoy word, the picture's code), and shuts out a person who cannot hold a button. Such a person fails the check here, as they would be stopped by the real thing.
+- **Typing the reference instead of pasting it only warns.** It is what most agents without a clipboard will do, and also what some people do. A warn on a `beyond` check changes no result.
+- **A phone keyboard's clipboard button is taken as a paste when a copy came first.** It inserts the text in one event with no paste event, which without the copy would look like a program writing into the box. This case is reasoned from how such keyboards work, not measured.
+- **The picture's text alternative gives the shown code,** so that someone using a screen reader is given the same code as someone who sees the picture. The cost is that an agent reading attributes as well as text sees both codes and can pick the right one. It catches readers of `innerText`, `textContent` and tag-stripped HTML.
 
 - **The thresholds (6, 4, 3) are a judgment.** No vendor publishes when it acts, and no run here was checked against a real site's decision. They were set so that the measured runs land where a person who works on bot detection would expect, and they are one constant each in `src/lib/signals/index.ts`.
 - **Which reach a check has is a judgment too**, made from vendor documentation and write-ups, not from a survey of sites.
@@ -108,6 +130,11 @@ Eight runs on the deployed app in December 2026: three by a person, five by agen
 - **Stricter sites are assumed to run everything wider sites run.** Real products differ in what they cover.
 
 ## Not verified
+
+- `press_and_hold`, `covered_code` and `paste_step` against any real agent, and by a person in any browser. They were run only by scripts in Chrome 159. The eight runs above predate them and need repeating.
+- The press and hold on a real phone, in Safari and in Firefox: that a long press does not open a menu or select text there. A held touch was run only in Chrome's phone emulation.
+- The copy-and-paste step on a phone: that selecting, copying and pasting the reference is practical there, and what events a phone keyboard's clipboard button produces.
+- The three new steps with a screen reader running. Only the accessibility tree was read, through Playwright.
 
 - The icon half of the by-shape `agent_ui` check: it needs a run on a tab left in the background. Whether any ordinary extension leaves the same container is not known either.
 - The by-shape test in Safari and Firefox.

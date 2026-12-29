@@ -117,7 +117,7 @@ export function Matrix({
 }) {
   const compact = view === 'compact'
   // the run cell's content width: titles wrap inside it
-  const inner = compact ? 'w-38 sm:w-48' : 'w-38 sm:w-62'
+  const inner = compact ? 'w-38 sm:w-46' : 'w-38 sm:w-62'
   const router = useRouter()
   // pinned runs first (most recently pinned on top), then the rest oldest first
   const at = (d: string | null) => (d ? new Date(d).getTime() : 0)
@@ -265,7 +265,7 @@ export function Matrix({
         >
           <thead className={`select-none [-webkit-touch-callout:none] ${sheet ? 'sticky top-0 z-30' : ''}`}>
             <tr>
-              <th data-matrix-run-col className={`w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 ${sheet ? 'sticky left-0 z-20' : ''} ${compact ? 'sm:w-56 sm:min-w-56' : 'sm:w-[280px] sm:min-w-[280px]'}`} rowSpan={2}>
+              <th data-matrix-run-col className={`w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 ${sheet ? 'sticky left-0 z-20' : ''} ${compact ? 'sm:w-54 sm:min-w-54' : 'sm:w-[280px] sm:min-w-[280px]'}`} rowSpan={2}>
                 <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Run</div>
               </th>
               <th
@@ -716,7 +716,7 @@ const SHORT_CATEGORY: Partial<Record<string, string>> = {
   network: 'Net',
   javascript: 'JS',
   automation: 'Automation',
-  fingerprint: 'Fingerprint',
+  fingerprint: 'Prints',
 }
 
 interface CellTipData {

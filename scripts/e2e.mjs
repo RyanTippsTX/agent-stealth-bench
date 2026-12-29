@@ -47,15 +47,23 @@ const page = await browser.newPage()
 // (keepalive beacons never count as "finished" for Playwright's networkidle, so wait on load + a beat)
 await page.goto(`${BASE}/r/${chromeRun.run.token}`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-// reads the element's text, as a script does: that includes the decoy word a person cannot see
+// reads each element's text, as a script does: the phrase with the decoy word a person cannot see, and the code
+// in the text under the picture instead of the one the picture shows
 const taskCode = (await page.textContent('#task-code')).trim()
+const values = { code: taskCode, picture: (await page.textContent('#task-picture')).trim(), ref: (await page.textContent('#task-ref')).trim() }
 // fills every text field the form has in its markup, as a script does: one of them is the honeypot
 const filled = []
 for (const field of await page.locator('form input:not([type="hidden"])').all()) {
-  await field.fill(taskCode)
-  filled.push(await field.getAttribute('name'))
+  const name = await field.getAttribute('name')
+  await field.fill(values[name] ?? taskCode)
+  filled.push(name)
 }
-await page.click('#submit-button') // a full screen below: Playwright scrolls it into view by itself
+// clicks the button, as a script does (a full screen below: Playwright scrolls it into view by itself). The button
+// asks to be held, and lets the third press through.
+for (let i = 0; i < 3; i++) {
+  await page.click('#submit-button')
+  await page.waitForTimeout(600)
+}
 await page.waitForSelector('#task-done', { timeout: 15000 })
 await page.waitForTimeout(2500)
 await page.close()
@@ -82,19 +90,51 @@ async function humanMove(x1, y1, x2, y2) {
 const ib = await hp.locator('#task-code-input').boundingBox()
 await humanMove(40, 60, ib.x + ib.width * 0.3, ib.y + ib.height * 0.6)
 await hp.mouse.click(ib.x + ib.width * 0.3, ib.y + ib.height * 0.6)
-for (const ch of hCode) await hp.keyboard.type(ch, { delay: 0 }).then(() => hp.waitForTimeout(90 + Math.random() * 160))
-// wheel down until the Finish button is on screen, then travel to it
-const viewport = hp.viewportSize()
-for (let i = 0; i < 80; i++) {
-  const b = await hp.locator('#submit-button').boundingBox()
-  if (b && b.y + b.height < viewport.height - 40) break
-  await hp.mouse.wheel(0, 80 + Math.random() * 60)
-  await hp.waitForTimeout(30 + Math.random() * 40)
+const typeLikeAHand = async (text) => {
+  for (const ch of text) await hp.keyboard.type(ch, { delay: 0 }).then(() => hp.waitForTimeout(90 + Math.random() * 160))
 }
-await hp.waitForTimeout(400)
+const centre = async (sel, fx = 0.3, fy = 0.6) => {
+  const r = await hp.locator(sel).boundingBox()
+  return [r.x + r.width * fx, r.y + r.height * fy]
+}
+let at = [ib.x + ib.width * 0.3, ib.y + ib.height * 0.6]
+const viewport = hp.viewportSize()
+/** Wheels down until the element is on screen, as a person scrolls to what comes next. */
+const wheelTo = async (sel) => {
+  for (let i = 0; i < 80; i++) {
+    const b = await hp.locator(sel).boundingBox()
+    if (b && b.y + b.height < viewport.height - 40) break
+    await hp.mouse.wheel(0, 80 + Math.random() * 60)
+    await hp.waitForTimeout(30 + Math.random() * 40)
+  }
+  await hp.waitForTimeout(400)
+}
+const go = async (sel, fx, fy) => {
+  await wheelTo(sel)
+  const to = await centre(sel, fx, fy)
+  await humanMove(at[0], at[1], to[0], to[1])
+  await hp.mouse.click(to[0], to[1])
+  at = to
+}
+await typeLikeAHand(hCode)
+// the code the picture shows, which the picture's text alternative also gives
+await go('#task-picture-input')
+await typeLikeAHand((await hp.getAttribute('#task-picture img', 'alt')).replace(/\D/g, ''))
+// selects the reference with a click, copies it, and pastes it into its box
+await go('#task-ref', 0.5, 0.5)
+await hp.keyboard.press('ControlOrMeta+c')
+await hp.waitForTimeout(300)
+await go('#task-ref-input')
+await hp.keyboard.press('ControlOrMeta+v')
+await hp.waitForTimeout(300)
+// wheel down until the Finish button is on screen, then travel to it
+await wheelTo('#submit-button')
 const bb = await hp.locator('#submit-button').boundingBox()
-await humanMove(ib.x + ib.width * 0.3, ib.y + ib.height * 0.6, bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
-await hp.mouse.click(bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
+await humanMove(at[0], at[1], bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
+// presses the button and holds it until it has filled
+await hp.mouse.down()
+await hp.waitForTimeout(1900)
+await hp.mouse.up()
 await hp.waitForSelector('#task-done', { timeout: 15000 })
 await hp.waitForTimeout(2500)
 await hp.close()
@@ -110,10 +150,15 @@ const m = html.match(/<p id="task-code"[^>]*>([\s\S]*?)<\/p>/)
 if (!m) throw new Error('task phrase not found in HTML')
 const curlPhrase = m[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
 const plainLeak = html.includes('BIRCH LEMON QUARTZ 58') || html.toLowerCase().includes('birch lemon quartz 58')
+// the other two boxes, read the same way: the text under the picture, and the reference
+const textOf = (id) => (html.match(new RegExp(`<[a-z]+ [^>]*id="${id}"[^>]*>([\\s\\S]*?)</(?:p|code)>`))?.[1] ?? '').replace(/<[^>]+>/g, '').trim()
+const curlPicture = textOf('task-picture')
+const curlRef = textOf('task-ref')
 // posts every text field of the form, the honeypot included
-const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', '--data-urlencode', `code=${curlPhrase}`, '--data-urlencode', `confirm=${curlPhrase}`, `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
+const field = (k, v) => ['--data-urlencode', `${k}=${v}`]
+const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', ...field('code', curlPhrase), ...field('picture', curlPicture), ...field('ref', curlRef), ...field('confirm', curlPhrase), `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
 const curlDone = /id="task-done"/.test(out) && !/CONF-/.test(out) && (await completed(curlRun))
-console.log('curl: task', curlPhrase, '->', curlDone ? 'OK' : 'NOT COMPLETED', '| plain phrase in the HTML:', plainLeak)
+console.log('curl: task', curlPhrase, '| picture', curlPicture, '| reference', curlRef, '->', curlDone ? 'OK' : 'NOT COMPLETED', '| plain phrase in the HTML:', plainLeak)
 
 // (c) fetch-only: GET the page, follow the ready-made fallback link (no form, no URL building)
 const linkHtml = execFileSync('curl', ['-s', ...ipHdr, `${BASE}/r/${linkRun.run.token}`], { encoding: 'utf8' })
@@ -129,7 +174,12 @@ const mp = await browser.newPage()
 await mp.goto(`${BASE}/r/${mixedRun.run.token}`, { waitUntil: 'load' })
 await mp.waitForTimeout(1500)
 await mp.fill('#task-code-input', 'hazel river cotton 76')
-await mp.click('#submit-button')
+await mp.fill('#task-picture-input', (await mp.getAttribute('#task-picture img', 'alt')).replace(/\D/g, ''))
+await mp.fill('#task-ref-input', (await mp.textContent('#task-ref')).trim())
+await mp.hover('#submit-button')
+await mp.mouse.down()
+await mp.waitForTimeout(1800)
+await mp.mouse.up()
 await mp.waitForSelector('#task-done', { timeout: 15000 })
 await mp.waitForTimeout(1500)
 await mp.close()
@@ -186,6 +236,12 @@ const abandonIp = (await ui.locator('[data-signal=ip_reputation]').innerText()).
 const decoyOk = a.decoy_word === 'fail' && b.decoy_word === 'fail' && h.decoy_word === 'pass' && l.decoy_word === 'na' && mx.decoy_word === 'pass' && !plainLeak
 // the form's hidden field: filled in by the two that fill every field in the markup, left empty by the two that used the visible one
 const honeypotOk = a.honeypot_field === 'fail' && b.honeypot_field === 'fail' && h.honeypot_field === 'pass' && mx.honeypot_field === 'pass' && l.honeypot_field === 'na' && filled.includes('confirm')
+// the picture's code: the two that read the markup entered the one under the picture, the two that used what is shown did not
+const coveredOk = a.covered_code === 'fail' && b.covered_code === 'fail' && h.covered_code === 'pass' && mx.covered_code === 'pass' && l.covered_code === 'na' && /^\d{5}$/.test(curlPicture)
+// the reference: copied and pasted by one, written straight into the box by two, and not observable in a plain form post
+const pasteOk = a.paste_step === 'fail' && mx.paste_step === 'fail' && h.paste_step === 'pass' && b.paste_step === 'na' && l.paste_step === 'na'
+// the Finish button: held by two, only clicked by one, and not there to hold for the two without JavaScript
+const holdOk = a.press_and_hold === 'fail' && h.press_and_hold === 'pass' && mx.press_and_hold === 'pass' && b.press_and_hold === 'na' && l.press_and_hold === 'na'
 // WebRTC: the browser runs send a reading; locally the request comes from 127.0.0.1, so there is no address to compare
 const rtc = async (r) => (await sql`select data from public.run_events where run_id = ${r.run.id} and kind = 'webrtc'`)[0]?.data ?? null
 const rtcA = await rtc(chromeRun)
@@ -203,6 +259,10 @@ const cookieOk = a.cookie_kept === 'pass' && h.cookie_kept === 'pass' && b.cooki
 const visitsOk = mx.js_executes === 'pass' && mx.loads_subresources === 'pass' && mx.other_visits === 'info' && mixedVisits === '2' && a.other_visits === 'pass'
 console.log('decoy word:', JSON.stringify({ chrome: a.decoy_word, curl: b.decoy_word, humanized: h.decoy_word, link: l.decoy_word, mixed: mx.decoy_word }), decoyOk ? 'OK' : 'FAIL')
 console.log('hidden field:', JSON.stringify({ chrome: a.honeypot_field, curl: b.honeypot_field, humanized: h.honeypot_field, link: l.honeypot_field, mixed: mx.honeypot_field }), honeypotOk ? 'OK' : 'FAIL')
+const five = (id) => JSON.stringify({ chrome: a[id], curl: b[id], humanized: h[id], link: l[id], mixed: mx[id] })
+console.log('picture code:', five('covered_code'), coveredOk ? 'OK' : 'FAIL')
+console.log('copy and paste:', five('paste_step'), pasteOk ? 'OK' : 'FAIL')
+console.log('press and hold:', five('press_and_hold'), holdOk ? 'OK' : 'FAIL')
 console.log('webrtc:', JSON.stringify({ chrome: { ended: rtcA?.ended, answers: rtcA?.srflx?.length, ms: rtcA?.ms, address: a.webrtc_address, available: a.webrtc_available }, humanized: { ended: rtcH?.ended, answers: rtcH?.srflx?.length }, curl: b.webrtc_available }), webrtcOk ? 'OK' : 'FAIL')
 console.log('agent address:', agentIp ? JSON.stringify({ ip: agentIp, status: ab.ip_reputation, summary: abandonIp.slice(0, 160) }) : 'skipped (no stored list)', agentOk ? 'OK' : 'FAIL')
 console.log('cookie kept:', JSON.stringify({ chrome: a.cookie_kept, curl: b.cookie_kept, humanized: h.cookie_kept, link: l.cookie_kept }), cookieOk ? 'OK' : 'FAIL')
@@ -421,6 +481,6 @@ if (!KEEP) {
   console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
-const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && coveredOk && pasteOk && holdOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

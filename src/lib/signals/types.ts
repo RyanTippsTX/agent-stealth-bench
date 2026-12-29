@@ -147,8 +147,10 @@ export interface SignalContext {
    * `decoy`: whether the phrase was typed with the hidden decoy word; absent when nothing was typed.
    * `hidden`: what the submission put in the form's hidden field ('' for nothing); absent when no form
    * was submitted or the run predates the field.
+   * `picture`: which of the picture step's two codes was entered, the one the picture shows or the one
+   * in the text underneath; absent when nothing was typed or the run predates the step.
    */
-  completion: { method: string; via?: string; at: string; decoy?: boolean; hidden?: string; request: ServerRequestData | null } | null
+  completion: { method: string; via?: string; at: string; decoy?: boolean; hidden?: string; picture?: 'shown' | 'covered'; request: ServerRequestData | null } | null
   /** what each refused attempt put in the form's hidden field, for the attempts that recorded it */
   wrongHidden: string[]
   wrongCodes: number

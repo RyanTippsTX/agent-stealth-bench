@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decoyFor, displayTaskCode, newTaskPhrase, normalizeTyped, shownWords, withDecoy } from './task-phrase'
+import { decoyFor, displayTaskCode, newTaskPhrase, normalizePicture, normalizeReference, normalizeTyped, pictureCodes, referenceFor, shownWords, withDecoy } from './task-phrase'
 
 describe('task phrase', () => {
   it('is three different words and a two-digit number, stored upper-case', () => {
@@ -38,5 +38,34 @@ describe('task phrase', () => {
   it('reads what was typed generously: case is left to the database, separators are not', () => {
     expect(normalizeTyped('  amber  falcon-ridge_42 ')).toBe('amber falcon ridge 42')
     expect(normalizeTyped('amber falcon ridge 42')).toBe('amber falcon ridge 42')
+  })
+})
+
+describe('the picture code and the reference', () => {
+  it('gives two five-digit codes that differ in every position, the same ones every time', () => {
+    for (let i = 0; i < 300; i++) {
+      const p = newTaskPhrase()
+      const c = pictureCodes(p)
+      expect(c.shown).toMatch(/^\d{5}$/)
+      expect(c.covered).toMatch(/^\d{5}$/)
+      expect([...c.shown].some((d, k) => d === c.covered[k])).toBe(false)
+      expect(pictureCodes(p.toLowerCase())).toEqual(c)
+    }
+    expect(pictureCodes('AMBER FALCON RIDGE 42')).not.toEqual(pictureCodes('AMBER FALCON RIDGE 43'))
+  })
+  it('reads a typed picture code by its digits', () => {
+    expect(normalizePicture(' 9 1 0-7 8 ')).toBe('91078')
+    expect(normalizePicture('The code is 9 1 0 7 8')).toBe('91078')
+    expect(normalizePicture(null)).toBe('')
+  })
+  it('gives a twelve-character reference without look-alike characters, and compares it loosely', () => {
+    for (let i = 0; i < 300; i++) {
+      const p = newTaskPhrase()
+      const r = referenceFor(p)
+      expect(r).toMatch(/^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/)
+      expect(referenceFor(p)).toBe(r)
+      expect(normalizeReference(` ${r.toLowerCase().replace(/-/g, ' ')}\n`)).toBe(normalizeReference(r))
+    }
+    expect(normalizeReference(undefined)).toBe('')
   })
 })

@@ -1,4 +1,4 @@
-import { VOICES_SETTLE_MS, type BehaviorData, type ClickRecord, type PressRecord, type VoiceReading } from '~/lib/probe-types'
+import { VOICES_SETTLE_MS, type BehaviorData, type ClickRecord, type HoldAttempt, type PressRecord, type VoiceReading } from '~/lib/probe-types'
 
 const MAX_POINTS = 600
 const MAX_KEYS = 300
@@ -34,11 +34,24 @@ function describe(el: EventTarget | null): string {
   return `${el.tagName.toLowerCase()}${id}`.slice(0, 60)
 }
 
+const MAX_HOLD_ATTEMPTS = 30
+
 /**
  * Records pointer, keyboard, scroll, focus and visibility behavior. Snapshots are cumulative,
  * so the server only needs the latest one.
+ *
+ * `taskInput` is the box the phrase is typed into: typing is judged from the keys pressed there, so keys
+ * pressed anywhere else are marked. `reference` and `referenceInput` are the copy-and-paste step: the text
+ * to copy and the box it goes in. `holdMs` is how long the Finish button asks to be held; pages without
+ * these steps leave them out and record nothing for them.
  */
-export function createBehaviorRecorder(opts: { footer: Element | null; taskInput: HTMLInputElement | null }) {
+export function createBehaviorRecorder(opts: {
+  footer: Element | null
+  taskInput: HTMLInputElement | null
+  reference?: Element | null
+  referenceInput?: HTMLInputElement | null
+  holdMs?: number
+}) {
   const now = () => Math.round(performance.now())
   const d: BehaviorData = {
     elapsedMs: 0,
@@ -58,6 +71,8 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     presses: [],
     keyHolds: [],
     agentUi: [],
+    ...(opts.referenceInput ? { pasteStep: { copies: 0, copiedReference: 0, pastes: 0, keys: 0, inputs: [] } } : {}),
+    ...(opts.holdMs ? { hold: { needMs: opts.holdMs, attempts: [], gaveUp: false } } : {}),
   }
   const presses = d.presses!
   const keyHolds = d.keyHolds!
@@ -145,10 +160,15 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     const t = now()
     countUntrusted(e)
     const isChar = !!e.key && e.key.length === 1
+    // Typing is judged from the phrase alone: a shortcut such as Ctrl+V, a key held on the Finish button
+    // and the digits of the picture's code are not part of it.
+    const shortcut = e.ctrlKey || e.metaKey || e.altKey
+    const other = shortcut || (!!opts.taskInput && e.target !== opts.taskInput)
+    if (e.type === 'keydown' && isChar && !shortcut && d.pasteStep && e.target === opts.referenceInput) d.pasteStep.keys++
     // A physical key has a code. Input injected through the DevTools protocol may carry none, so the
     // character stands in for it: those presses are the ones most worth timing.
     const held = e.code || e.key
-    if (e.isTrusted && held) {
+    if (e.isTrusted && held && !other) {
       if (e.type === 'keydown') {
         if (!e.repeat && isChar) keysDown.set(held, e.timeStamp)
       } else {
@@ -163,7 +183,7 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
       if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'End', 'Home', ' '].includes(e.key) && e.target === document.body) d.scroll.keyScrolls++
     }
     if (d.keys.length < MAX_KEYS)
-      d.keys.push({ t, type: e.type === 'keydown' ? 'down' : 'up', isTrusted: e.isTrusted, kind: e.key && e.key.length === 1 ? 'char' : 'control' })
+      d.keys.push({ t, type: e.type === 'keydown' ? 'down' : 'up', isTrusted: e.isTrusted, kind: isChar ? 'char' : 'control', ...(other ? { other: true as const } : {}) })
     touch()
   }
   const onInput = (e: Event) => {
@@ -175,8 +195,31 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     touch()
   }
   const onPaste = (e: Event) => {
-    d.pastes++
+    if (e.target === opts.referenceInput && d.pasteStep) d.pasteStep.pastes++
+    // a paste counts for the phrase only when it went into the phrase's box (on a page with no boxes named, any paste)
+    else if (!opts.taskInput || e.target === opts.taskInput) d.pastes++
     countUntrusted(e)
+    touch()
+  }
+  /** A copy or cut. What was copied is compared with the reference and not kept. */
+  const onCopy = (e: Event) => {
+    countUntrusted(e)
+    const step = d.pasteStep
+    if (!step || !e.isTrusted) return
+    step.copies++
+    const tidy = (t: string) => t.replace(/\s+/g, '')
+    const ref = tidy(opts.reference?.textContent ?? '')
+    let selected = ''
+    try {
+      selected = tidy(String(window.getSelection() ?? ''))
+    } catch {}
+    if (ref && selected.includes(ref)) step.copiedReference++
+    touch()
+  }
+  const onReferenceInput = (e: Event) => {
+    countUntrusted(e)
+    const step = d.pasteStep
+    if (step && step.inputs.length < 60) step.inputs.push({ t: now(), inputType: (e as InputEvent).inputType ?? 'unknown', isTrusted: e.isTrusted })
     touch()
   }
   const onScroll = () => {
@@ -307,6 +350,9 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
   window.addEventListener('keydown', onKey, opt)
   window.addEventListener('keyup', onKey, opt)
   window.addEventListener('paste', onPaste, opt)
+  window.addEventListener('copy', onCopy, opt)
+  window.addEventListener('cut', onCopy, opt)
+  opts.referenceInput?.addEventListener('input', onReferenceInput, opt)
   window.addEventListener('scroll', onScroll, opt)
   window.addEventListener('wheel', onWheel, opt)
   window.addEventListener('touchmove', onTouchMove, opt)
@@ -342,6 +388,18 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     markSubmit() {
       if (d.submitAt === null) d.submitAt = now()
     },
+    /** One press of the Finish button, reported by the button when the press ends. */
+    holdAttempt(a: HoldAttempt) {
+      if (d.hold && d.hold.attempts.length < MAX_HOLD_ATTEMPTS) d.hold.attempts.push(a)
+      dirty = true
+    },
+    /** The task is being finished without a full hold. */
+    holdGaveUp() {
+      if (d.hold) d.hold.gaveUp = true
+      dirty = true
+    },
+    /** ms since the page started, on the clock every record here uses */
+    now,
     onFooterSeen(cb: () => void) {
       footerCb = cb
     },
@@ -360,6 +418,9 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
       window.removeEventListener('keydown', onKey, opt)
       window.removeEventListener('keyup', onKey, opt)
       window.removeEventListener('paste', onPaste, opt)
+      window.removeEventListener('copy', onCopy, opt)
+      window.removeEventListener('cut', onCopy, opt)
+      opts.referenceInput?.removeEventListener('input', onReferenceInput, opt)
       window.removeEventListener('scroll', onScroll, opt)
       window.removeEventListener('wheel', onWheel, opt)
       window.removeEventListener('touchmove', onTouchMove, opt)

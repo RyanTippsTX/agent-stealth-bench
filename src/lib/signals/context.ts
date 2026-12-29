@@ -62,6 +62,7 @@ function add(v: Visit, ev: RunEvent) {
           at: ev.created_at,
           decoy: typeof d.decoy === 'boolean' ? d.decoy : undefined,
           hidden: typeof d.hidden === 'string' ? d.hidden : undefined,
+          picture: d.picture === 'shown' || d.picture === 'covered' ? d.picture : undefined,
           request: (d.request as ServerRequestData | undefined) ?? null,
         }
       if (d.behavior && (!v.behavior || d.behavior.elapsedMs >= v.behavior.elapsedMs)) v.behavior = d.behavior

@@ -119,6 +119,23 @@
   user-select: none;
 }
 
+/* The code under the task's picture (src/routes/r.$token.tsx): ordinary text, drawn at full size and
+   full opacity, that the picture sits on top of. Nothing about the text itself says it is hidden; it
+   takes a look at what is drawn over it to know. Not selectable, so it is never copied. */
+.pc {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* The task form's honeypot field (src/routes/r.$token.tsx): in the markup, never on screen. It is moved
    far off the left edge inside a 1px box, the way form honeypots usually are, and not `display: none`,
    so it still looks fillable to anything that does not check where an element is drawn. */

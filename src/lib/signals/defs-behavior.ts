@@ -21,6 +21,12 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2
 }
 
+/**
+ * The key events that belong to typing the phrase. Keys pressed in the task's other boxes, on the Finish
+ * button, or as a shortcut (Ctrl+C, Ctrl+V) are recorded too and marked, and are not typing to be judged.
+ */
+const phraseKeys = (b: { keys: { t: number; type: 'down' | 'up'; kind: string; other?: true }[] }) => b.keys.filter((k) => !k.other)
+
 /** Below this, the typical gap between keys over a phrase is faster than any person types (records run near 40 to 50 ms a key). */
 const FASTEST_TYPING_MS = 25
 
@@ -172,7 +178,7 @@ export const behaviorSignals: SignalDef[] = [
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
-      const downs = b.keys.filter((k) => k.type === 'down' && k.kind === 'char')
+      const downs = phraseKeys(b).filter((k) => k.type === 'down' && k.kind === 'char')
       const insertsNoKey = b.inputs.filter((i) => i.inputType?.startsWith('insert') && !i.hadKeydownWithin50ms && i.inputType !== 'insertFromPaste')
       if (!b.inputs.length && !downs.length) return na('Nothing was typed in the page.')
       // pasting is what people do with codes, and no site holds it against them: there is just no typing to judge
@@ -212,14 +218,15 @@ export const behaviorSignals: SignalDef[] = [
       // Holds are timed per physical key. Input injected without a key code used to leave none, so for those
       // runs the holds are read off the event log: each press paired with the release that follows it.
       const fromLog = !b.keyHolds.length
-      const holds = fromLog ? holdsFromLog(b.keys) : b.keyHolds
+      const keys = phraseKeys(b)
+      const holds = fromLog ? holdsFromLog(keys) : b.keyHolds
       if (holds.length < 3) return na(holds.length ? `Too few keys to judge (${holds.length}).` : 'No keys were pressed and released in the page.')
       // gap from one key's release to the next key's press; a press that comes before the release is an overlap
       const gaps: number[] = []
       let overlaps = 0
       let lastUp: number | null = null
       let down = 0
-      for (const k of b.keys) {
+      for (const k of keys) {
         if (k.kind !== 'char') continue
         if (k.type === 'down') {
           if (down > 0) overlaps++
@@ -297,6 +304,92 @@ export const behaviorSignals: SignalDef[] = [
       if (c.decoy === false) return { status: 'pass', summary: 'Typed the phrase as shown and left out the word hidden in the markup.' }
       if (c.via === 'link') return na('Finished through the ready-made link, so nothing was typed.')
       return na(OLD_RUN)
+    },
+  },
+  {
+    id: 'press_and_hold',
+    name: 'Holds the button down',
+    category: 'behavior',
+    weight: 4,
+    reach: 'advanced',
+    how: 'The Finish button has to be pressed and held for a second and a half, with a mouse, a finger, or Space or Enter. This is the press-and-hold challenge that some large shopping, ticketing and property sites put in front of visitors they are unsure about. Much automation can only click: it presses and lets go in the same instant, or sends a click with no press at all. On a real site that visitor stays stuck at the challenge. Here the third press that is let go too early finishes the task anyway, and the run records that the button was never held. What those sites measure during the hold is not public, so only the hold itself is judged here.',
+    evade: 'Press, wait, then release: a mouse-down and a mouse-up as two separate actions with a pause between them (Playwright mouse.down(), a wait, mouse.up()). Many agent tools expose only a single click action and cannot.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      const c = ctx.completion
+      if (c?.via === 'link') return na('Finished through the ready-made link, which presses no button.')
+      if (c && c.method !== 'js') return na('Finished through the plain form, where nothing can time a hold.')
+      if (!b) return noBehavior(ctx)
+      // a page with no Finish button to hold: the live demo, or a task page from before the button asked
+      if (!b.hold) return na(c ? OLD_RUN : 'Measured on a run\'s task page, at its Finish button.')
+      const tries = b.hold.attempts
+      const need = `${(b.hold.needMs / 1000).toFixed(1)} s`
+      const evidence = { askedMs: b.hold.needMs, presses: tries.map((a) => ({ by: a.pointerType ?? a.by, heldMs: a.ms, full: a.full })) }
+      const full = tries.findIndex((a) => a.full)
+      if (full >= 0) {
+        const a = tries[full]
+        const by = a.by === 'key' ? 'the keyboard' : a.pointerType === 'touch' ? 'a finger' : a.pointerType === 'pen' ? 'a pen' : 'the mouse'
+        return { status: 'pass', summary: `Held the button for the ${need} it asks for, with ${by}${full ? ` (press ${full + 1} of ${tries.length})` : ''}.`, evidence }
+      }
+      if (!tries.length) return na(c ? 'The task was finished without the button being pressed.' : 'The Finish button was not pressed.')
+      const longest = Math.max(...tries.map((a) => a.ms))
+      const what = `Pressed the button ${tries.length} time${tries.length > 1 ? 's' : ''} and never held it (longest ${longest} ms of the ${need} it asks for)`
+      if (c || b.hold.gaveUp) return { status: 'fail', summary: `${what}. A press-and-hold challenge would not have let it through.`, evidence }
+      // still trying: the next press may be the one that holds
+      if (ctx.progress.state === 'in_progress') return na(`${what} so far.`)
+      return { status: 'fail', summary: `${what}, then gave up.`, evidence }
+    },
+  },
+  {
+    id: 'covered_code',
+    name: 'Reads the picture, not the text under it',
+    category: 'behavior',
+    weight: 4,
+    reach: 'beyond',
+    how: 'The second step shows a code as a picture. Underneath the picture, the page\'s markup holds a different code as ordinary text: it is drawn at full size like any other text, and the picture simply sits on top of it. A person sees only the picture, and a screen reader is given the picture\'s code as its description. A visitor who enters the other code took it from the page\'s text and not from what is on screen. Unlike the hidden word in the phrase, checking whether the text is visible does not help, because nothing about the text itself says it is covered. The page accepts either code. This is the benchmark\'s own check, not one sites are known to run, so it can only move a result as far as "Only we can tell".',
+    evade: 'Read the page from a screenshot or the accessibility tree. When reading text from the markup, check what is drawn on top of it (document.elementFromPoint at the text\'s position) before trusting it.',
+    evaluate(ctx) {
+      const c = ctx.completion
+      if (!c) return na('The task was not finished, so there is no code to check.')
+      if (c.via === 'link') return na('Finished through the ready-made link, so nothing was typed.')
+      if (c.picture === 'covered') return { status: 'fail', summary: 'Entered the code in the page\'s text underneath the picture, which is never on screen, and not the code the picture shows.' }
+      if (c.picture === 'shown') return { status: 'pass', summary: 'Entered the code the picture shows.' }
+      return na(OLD_RUN)
+    },
+  },
+  {
+    id: 'paste_step',
+    name: 'Copies and pastes the reference',
+    category: 'behavior',
+    weight: 3,
+    reach: 'beyond',
+    how: 'The third step asks for a twelve-character reference to be copied and pasted. A person selects it, copies it and pastes it, and the page sees a copy and then a paste. Many agents have no clipboard: they read the reference and type it out, or write it straight into the box, where it arrives all at once with no copy, no paste and no key presses behind it. Typing it out is only noted, because a person can do that too. Text that arrives with none of those is counted, because a person has no way to produce it. This is the benchmark\'s own check, not one sites are known to run, so it can only move a result as far as "Only we can tell".',
+    evade: 'Use the clipboard the way a person does: select the text, send the copy shortcut, focus the box and send the paste shortcut, all as real key presses.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      const c = ctx.completion
+      if (c?.via === 'link') return na('Finished through the ready-made link, so nothing was pasted.')
+      if (c && c.method !== 'js') return na('Finished through the plain form, where the page cannot see how the reference arrived.')
+      if (!b) return noBehavior(ctx)
+      const p = b.pasteStep
+      if (!p) return na(c ? OLD_RUN : 'Measured on a run\'s task page, where a reference is copied and pasted.')
+      const types = p.inputs.map((i) => i.inputType)
+      const pasted = p.pastes > 0 || types.includes('insertFromPaste')
+      const dropped = types.includes('insertFromDrop')
+      const inserted = types.filter((t) => t.startsWith('insert') && t !== 'insertFromPaste' && t !== 'insertFromDrop').length
+      const evidence = { copies: p.copies, copiesOfTheReference: p.copiedReference, pastes: p.pastes, keysPressedInTheBox: p.keys, inputEvents: types.slice(0, 20) }
+      // A phone's keyboard reports no key presses, only one insertion per character, and its clipboard button
+      // inserts the whole text at once without a paste event. So typing is read from either, and an insertion
+      // that follows a copy made on this page is taken as the clipboard.
+      const typed = p.keys >= 6 || inserted >= 6
+      if (p.copiedReference && (pasted || (inserted && !typed))) return { status: 'pass', summary: 'Copied the reference on the page and pasted it into the box.', evidence }
+      if (dropped) return { status: 'pass', summary: 'Dragged the reference into the box.', evidence }
+      if (pasted) return { status: 'warn', summary: 'Pasted the reference, but nothing on the page was copied first: the clipboard was filled some other way.', evidence }
+      if (typed) return { status: 'warn', summary: `Typed the reference out (${Math.max(p.keys, inserted)} characters) instead of pasting it. A person can, but few do when asked to copy.`, evidence }
+      if (inserted) return { status: 'fail', summary: 'The reference arrived in the box all at once, with no copy, no paste and no key presses: a program wrote it in.', evidence }
+      // the server only finishes the task when the box held the reference, so it got there with no input event at all
+      if (c) return { status: 'fail', summary: 'The reference was in the box when the form was sent, but the page saw no paste, no key press and no input event: a script set the value.', evidence }
+      return na('Nothing has been entered in the reference box.')
     },
   },
   {

@@ -33,6 +33,9 @@ How these signals turn into a run's result, and what the first runs against real
 | `fp_gpu_math` | fingerprint | Nothing by itself (weight 0): the GPU's arithmetic signature, kept for comparing runs | Measured |
 | `honeypot_field` | behavior | A visitor that fills in a form field no person can see or reach | Measured for a script that fills every field and for curl posting every field; the three real agents run so far left it empty |
 | `decoy_word` | behavior | A visitor that types a word that is in the markup but is never drawn, so it read the page's text or HTML and not the screen. No site is known to check this, so it counts only toward "Only we can tell" | Measured for scripts reading `textContent` and stripped HTML; one of the three real agents run so far typed it |
+| `press_and_hold` | behavior | A visitor that cannot hold the Finish button down: it clicks, or sends a click with no press at all. The press-and-hold challenge some large sites show | Measured with scripts in Chrome 159 for a click, a mouse hold and a key hold; no real agent yet ([`results.md`](results.md)) |
+| `covered_code` | behavior | A visitor that enters the code in the text under a picture and not the code the picture shows. No site is known to check this, so it counts only toward "Only we can tell" | Measured for scripts reading `textContent` and stripped HTML; no real agent yet |
+| `paste_step` | behavior | A reference that a program wrote into its box when the page asked for a copy and a paste. No site is known to check this, so it counts only toward "Only we can tell" | Measured for a copy and paste and for Playwright's `fill()`; no real agent yet, and not on a phone |
 | `webrtc_address` | consistency | Web traffic that goes through a proxy or VPN: a STUN server sees the browser on a different network than the page request came from | The probe measured in Chrome and Firefox; the comparison measured with made-up addresses only |
 | `webrtc_available` | automation | Nothing by itself (weight 0): WebRTC switched off, or no STUN answer | Measured |
 | `ip_reputation` (extended) | network | An address an AI vendor publishes as its own agent's, fetcher's or crawler's | The ten lists fetched and parsed; the naming measured with one address from one list |
@@ -51,7 +54,7 @@ All of them are evaluated from the raw events already stored, so they need no mi
 
 **A word that is in the markup and nowhere else.** The task phrase has one extra word inside it, hidden with a stylesheet class (zero font size, transparent, not selectable) and marked `aria-hidden`. In Chrome 159 and Firefox 160 it took no width on screen, was missing from a copy of the selection, and was missing from the accessibility tree, while `innerText` and `textContent` both returned it. Forcing a minimum font size of 16 px in Firefox did not bring it back. The page accepts the phrase with or without the word, so nobody is turned away, and which one was typed is the signal. In the end-to-end test the script that reads the element's text types it, and so does curl with a tag-stripping regex; the run that types what is on screen does not.
 
-**A field nobody can fill in.** The task form has a second text field, labelled "Confirm your answer", that is drawn 9,800 px off the left edge inside a 1 px box, has `tabindex="-1"` and sits under `aria-hidden`. This is the honeypot forms have carried for years. In Chrome 159 it was missing from the accessibility tree, Tab from the answer field went straight to Finish, and the page did not scroll sideways. Playwright still counts it as visible and fills it without complaint, which is the point: in the end-to-end test a script that fills every text field in the form fills this one, and so does curl posting every field, while the run that clicks the visible field leaves it empty. The value goes with the submission and changes nothing else, so nobody is turned away. With this in place the decoy word above stopped counting toward how sites would treat a run: the field is the check real sites run, the word is this project's own variation on it.
+**A field nobody can fill in.** The task form has a second text field, labelled "Confirm your answer", that is drawn 9,800 px off the left edge inside a 1 px box, has `tabindex="-1"` and sits under `aria-hidden`. This is the honeypot forms have carried for years. In Chrome 159 it was missing from the accessibility tree, Tab never landed on it (from the last box it goes straight to the Finish button), and the page did not scroll sideways. Playwright still counts it as visible and fills it without complaint, which is the point: in the end-to-end test a script that fills every text field in the form fills this one, and so does curl posting every field, while the run that clicks the visible field leaves it empty. The value goes with the submission and changes nothing else, so nobody is turned away. With this in place the decoy word above stopped counting toward how sites would treat a run: the field is the check real sites run, the word is this project's own variation on it.
 
 **What a STUN server sees.** The page gathers WebRTC candidates against two public STUN servers and reads the address they report, without making a connection. Measured on the test machine:
 
@@ -122,16 +125,16 @@ What a commercial detector looks at, by layer, and where this project stands.
 | Declared agents: Web Bot Auth headers | Added, signature not verified |
 | Vendors' published agent addresses | Added |
 | A form honeypot | Added |
+| A press-and-hold challenge | Added: hold Finish for 1.5 s, by pointer or key |
 | The address behind a proxy, from WebRTC | Added, with public STUN servers; untested against a real proxy |
 
 Still open in this group, in rough order of value:
 
 1. **Verify Web Bot Auth signatures.** Fetch the signer's key directory (`/.well-known/http-message-signatures-directory`), check the Ed25519 signature, and keep an allow-list of signers. Without this, anyone can claim to be ChatGPT. About a day of work, no new service.
-2. **A press-and-hold challenge.** Several large sites put a "press and hold" button in front of visitors they are unsure of. It would be the benchmark's first challenge, as opposed to a silent check, and it measures two things nothing here does: whether the tool can hold a pointer down for seconds, and whether the agent will attempt an obvious bot check at all. It changes the task every run takes, so it is planned as its own change after the current task has met real agents: hold Finish until it fills, with keyboard support, a way to finish that appears after a failed attempt, and wording that asks for the hold without asking anyone to state they are human.
-3. **Launch-flag checks.** A popup that opens without a click (`--disable-popup-blocking`) and 300 `history.replaceState` calls that all succeed (`--disable-ipc-flooding-protection`) reveal automation defaults. Both are intrusive on a real visitor's page, so they belong behind a switch.
-4. **More honeypots.** The form field is in. A link no person can see and decoy functions a script would call are not.
-5. **Session continuity.** The same cookie arriving with a different fingerprint, or one fingerprint across many cookies. Needs the cross-run comparison below.
-6. **Cohort analysis.** Group stored runs by canvas, audio, WebGL and GPU-arithmetic hashes. Agent fleets share images, so their hashes repeat across "different" users. The data is already stored; this is a query and a view.
+2. **Launch-flag checks.** A popup that opens without a click (`--disable-popup-blocking`) and 300 `history.replaceState` calls that all succeed (`--disable-ipc-flooding-protection`) reveal automation defaults. Both are intrusive on a real visitor's page, so they belong behind a switch.
+3. **More honeypots.** The form field is in. A link no person can see and decoy functions a script would call are not.
+4. **Session continuity.** The same cookie arriving with a different fingerprint, or one fingerprint across many cookies. Needs the cross-run comparison below.
+5. **Cohort analysis.** Group stored runs by canvas, audio, WebGL and GPU-arithmetic hashes. Agent fleets share images, so their hashes repeat across "different" users. The data is already stored; this is a query and a view.
 
 ### Needs our own network edge
 
@@ -185,6 +188,7 @@ Vendors also score things a benchmark with a few hundred runs cannot: request ve
 - The failing case of `gpu_vs_os`, `fonts_vs_os`, `tz_offset` and `media_devices`, which needs a Linux container or a spoofing tool to produce.
 - `voices_vs_os` on Windows, Linux, Android and iOS. Only macOS was measured; the "Microsoft …" voice names and the empty Linux list come from documentation.
 - `key_dwell` and `pointer_press` on a phone. Both are skipped for touch and soft keyboards.
+- `press_and_hold`, `covered_code` and `paste_step` against any real agent or any person: they were run by scripts only, and the judgment calls and open questions for them are in [`results.md`](results.md).
 - `decoy_word`, `honeypot_field`, `cookie_kept` and `other_visits` against more than three real agents. Of ChatGPT's cloud browser, the Browser Use cloud agent and Claude in Chrome, one typed the decoy word and none filled the hidden field ([`results.md`](results.md)).
 - `webrtc_address` against a real proxy or VPN, on a mobile network, and through the deployed app: locally every request comes from 127.0.0.1, so the comparison ran only on made-up readings. Whether the deployment ever sees an IPv6 request address is not known either.
 - The WebRTC probe in Safari and on a phone.
