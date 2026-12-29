@@ -14,7 +14,7 @@ import { behaviorSignals } from './defs-behavior'
 import { webrtcSignals } from './defs-webrtc'
 import type { RunProgress } from '../run-progress'
 import { classifyObserved, type ObservedClient } from '../tiers'
-import { CATEGORY_META, REACH_ORDER, type EvaluatedSignal, type Reach, type SignalCategory, type SignalDef, type VisitSummary } from './types'
+import { CATEGORY_META, REACH_META, REACH_ORDER, type EvaluatedSignal, type Reach, type SignalCategory, type SignalDef, type VisitSummary } from './types'
 
 export * from './types'
 
@@ -215,6 +215,33 @@ export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
   }
   // no site would act on what it saw
   return done(1, null, [])
+}
+
+const points = (n: number) => `${n} point${n === 1 ? '' : 's'}`
+
+/**
+ * The stealth score's arithmetic for one run, as two lines to show: where it starts and why, and what
+ * was taken off and why. Null without a score.
+ */
+export function scoreWorking(v: Pick<Verdict, 'level' | 'score' | 'caughtAt' | 'seen'>): { start: number; startWhy: string; lost: number; lostWhy: string } | null {
+  if (v.level === null || v.score === null) return null
+  const start = STEALTH_BAND[v.level][1]
+  const lost = start - v.score
+  const total = v.seen.advanced
+  if (v.caughtAt === null) {
+    // the share of what the strictest sites act on is the share of this range that is taken off
+    const share = `${Math.round((total / CAUGHT_AT.advanced) * 100)}%`
+    const [lo, hi] = STEALTH_BAND[v.level]
+    const lostWhy = total ? `${points(total)} flagged: ${share} of the ${CAUGHT_AT.advanced} the strictest sites act on, so ${share} of this ${hi + 1 - lo}-point range` : 'Nothing was flagged'
+    return { start, startWhy: 'No kind of site would act', lost, lostWhy }
+  }
+  const over = Math.max(0, total - CAUGHT_AT[v.caughtAt])
+  return {
+    start,
+    startWhy: `Caught by ${REACH_META[v.caughtAt].label.replace(/^./, (c: string) => c.toLowerCase())}`,
+    lost,
+    lostWhy: over ? `${points(over)} flagged beyond what it took to be caught. Each further point costs a little less` : 'Nothing flagged beyond what it took to be caught',
+  }
 }
 
 export const RESULT_PENDING = 'In progress'

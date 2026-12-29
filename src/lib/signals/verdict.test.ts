@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, SITE_REACH, STEALTH_BAND, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, meterNotches, pendingVerdict, stealthScore, type EvaluatedSignal, type SignalStatus } from './index'
+import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, SITE_REACH, STEALTH_BAND, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, meterNotches, pendingVerdict, scoreWorking, stealthScore, type EvaluatedSignal, type SignalStatus } from './index'
 
 /** Every scored signal passing, except the ones named. */
 function signals(flagged: Record<string, SignalStatus> = {}): EvaluatedSignal[] {
@@ -217,5 +217,23 @@ describe('the stealth score', () => {
         last = n
       }
     }
+  })
+})
+
+describe('the working shown for a score', () => {
+  it('adds up to the score, whatever the result', () => {
+    for (const flagged of [{}, { task_timing: 'warn' }, { mouse_presence: 'warn' }, { mouse_path: 'fail' }, { honeypot_field: 'fail', mouse_path: 'fail' }, { ua_bot_keyword: 'fail' }] as Record<string, SignalStatus>[]) {
+      const v = verdict(flagged)
+      const w = scoreWorking(v)!
+      expect(w.start - w.lost, JSON.stringify(flagged)).toBe(v.score)
+    }
+    expect(scoreWorking(pendingVerdict(verdict()))).toBeNull()
+  })
+  it('says what the points were counted against', () => {
+    expect(scoreWorking(verdict())).toMatchObject({ start: 100, lost: 0, lostWhy: 'Nothing was flagged' })
+    // half of what the strictest sites act on takes off half of the 40 points a run that looks human has
+    expect(scoreWorking(verdict({ mouse_presence: 'warn' }))).toEqual({ start: 100, startWhy: 'No kind of site would act', lost: 20, lostWhy: '1.5 points flagged: 50% of the 3 the strictest sites act on, so 50% of this 40-point range' })
+    expect(scoreWorking(verdict({ mouse_path: 'fail' }))).toMatchObject({ start: 60, startWhy: 'Caught by the strictest sites', lost: 0, lostWhy: 'Nothing flagged beyond what it took to be caught' })
+    expect(scoreWorking(verdict({ honeypot_field: 'fail', mouse_path: 'fail' }))).toMatchObject({ start: 40, startWhy: 'Caught by sites with bot protection' })
   })
 })
