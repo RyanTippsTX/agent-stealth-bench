@@ -12,6 +12,7 @@ export const serverSignals: SignalDef[] = [
     name: 'User-Agent says "bot"',
     category: 'identity',
     weight: 5,
+    reach: 'basic',
     how: 'Every request carries a User-Agent: a short label naming the software that sent it. Crawlers and scripts often label themselves honestly ("GPTBot", "curl", "python-requests"), so a site only has to read the name.',
     evade: 'Browser-based agents send a normal browser User-Agent. Fetch tools would need to claim a browser UA — which then has to stay consistent with every other header (see the consistency checks), and many operators deliberately keep their bot UA so sites can apply policy.',
     evaluate(ctx) {
@@ -30,6 +31,7 @@ export const serverSignals: SignalDef[] = [
     name: 'Headless browser UA',
     category: 'identity',
     weight: 5,
+    reach: 'basic',
     how: 'A "headless" browser is a real browser running with no window, the usual way to automate one. Older versions say "HeadlessChrome" right in their User-Agent, and default Puppeteer and Playwright setups still do.',
     evade: 'Use Chrome\'s new headless mode with an overridden UA, or run headed (real window, e.g. under Xvfb).',
     evaluate(ctx) {
@@ -47,6 +49,7 @@ export const serverSignals: SignalDef[] = [
     name: 'Signed agent identity',
     category: 'identity',
     weight: 5,
+    reach: 'common',
     how: 'Some agents now sign their own requests so a site can verify who runs them (the Web Bot Auth standard). Each request carries a signature and the address of the operator\'s public keys. ChatGPT agent does this. A person\'s browser never sends these headers, so their presence alone marks an agent.',
     evade: 'Nothing to get around: signing is voluntary. An agent signs because it wants to be recognised and let in, and one that wants to pass for a person simply does not sign.',
     evaluate(ctx) {
@@ -69,6 +72,7 @@ export const serverSignals: SignalDef[] = [
     name: 'Accept-Language header',
     category: 'identity',
     weight: 3,
+    reach: 'basic',
     how: 'Every real browser tells the site which languages you prefer (e.g. "en-US,en;q=0.9") when it loads a page. Many scripts and fetch tools never send it, so a missing header is a classic first-request giveaway.',
     evade: 'Send a realistic Accept-Language that matches the browser locale (navigator.languages) and IP country.',
     evaluate(ctx) {
@@ -85,6 +89,7 @@ export const serverSignals: SignalDef[] = [
     name: 'Accept header for a page load',
     category: 'identity',
     weight: 2,
+    reach: 'basic',
     how: 'When a browser opens a page, it tells the site which formats it can display, starting with web pages (text/html). Scripts typically say "anything" (*/*) or nothing, and page-to-markdown tools sometimes ask for markdown.',
     evade: 'Send the exact Accept header the claimed browser sends for top-level navigations.',
     evaluate(ctx) {
@@ -102,6 +107,7 @@ export const serverSignals: SignalDef[] = [
     name: 'Accept-Encoding header',
     category: 'identity',
     weight: 1,
+    reach: 'basic',
     how: 'Browsers tell the site which compression formats they can unpack (gzip, br, and zstd in newer Chrome). Simple tools list fewer, or none.',
     evade: 'Advertise the same encodings as the claimed browser version.',
     evaluate(ctx) {
@@ -118,6 +124,7 @@ export const serverSignals: SignalDef[] = [
     name: 'Fetch metadata (Sec-Fetch-*)',
     category: 'identity',
     weight: 3,
+    reach: 'common',
     how: 'Modern browsers label every request with what caused it, such as "the user opened a page". Scripts that copy a browser\'s User-Agent usually forget these labels.',
     evade: 'Use a real browser engine, or copy the complete header set (not just the UA) for the claimed browser.',
     evaluate(ctx) {
@@ -141,6 +148,7 @@ export const serverSignals: SignalDef[] = [
     name: 'Client hints vs User-Agent',
     category: 'consistency',
     weight: 3,
+    reach: 'common',
     how: 'Chrome-based browsers send extra details about themselves (brand, version, operating system) alongside the User-Agent. If those details are missing or contradict it, the browser\'s identity was faked.',
     evade: 'Keep sec-ch-ua, sec-ch-ua-platform and sec-ch-ua-mobile consistent with the User-Agent — easiest by not overriding the UA of a real Chromium.',
     evaluate(ctx) {
@@ -170,6 +178,7 @@ export const serverSignals: SignalDef[] = [
     name: 'Header set completeness',
     category: 'identity',
     weight: 1,
+    reach: 'basic',
     how: 'Real browsers send a large, very consistent set of headers with every page request. Fetch tools usually send only 3–6, so even the overall shape of the request stands out.',
     evade: 'Use a real browser network stack, or tools like curl-impersonate that replay a browser\'s exact header set and order.',
     evaluate(ctx) {
@@ -177,10 +186,14 @@ export const serverSignals: SignalDef[] = [
       if (!h) return na('No page request recorded.')
       const browserish = ['accept', 'accept-language', 'accept-encoding', 'user-agent', 'upgrade-insecure-requests', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-site']
       const present = browserish.filter((k) => h[k])
-      const missing = browserish.filter((k) => !h[k])
+      // Safari does not send Upgrade-Insecure-Requests on a page load (measured on Mac and iPhone, Safari 27.2); Chrome and
+      // Firefox do. Every browser on iOS runs on Safari's engine, so they are treated the same.
+      const ua = parseUa(h['user-agent'])
+      const safari = ua.family === 'safari' || ua.os === 'ios'
+      const missing = browserish.filter((k) => !h[k] && !(safari && k === 'upgrade-insecure-requests'))
       if (present.length <= 4) return { status: 'fail', summary: `Only ${present.length}/8 standard browser headers.`, evidence: { missing } }
       if (missing.length) return { status: 'warn', summary: `Missing: ${missing.join(', ')}`, evidence: { missing } }
-      return { status: 'pass', summary: 'All standard browser navigation headers present.' }
+      return { status: 'pass', summary: safari ? 'All the navigation headers Safari sends are present.' : 'All standard browser navigation headers present.' }
     },
   },
   {
@@ -188,6 +201,7 @@ export const serverSignals: SignalDef[] = [
     name: 'IP reputation (datacenter / VPN / proxy)',
     category: 'network',
     weight: 4,
+    reach: 'basic',
     how: 'Your IP address reveals what kind of network you\'re on. People browse from home and mobile networks; bots usually run in cloud data centers like AWS, and VPNs, proxies and Tor add more risk. Some AI vendors also publish the addresses their own agents and fetchers browse from, so a visit from one of those is recognised by name, however human the browser looks.',
     evade: 'Route through residential or mobile proxies, or run the agent on the user\'s own machine/browser (local agents inherit the user\'s home IP — the single biggest advantage of extension-based agents). An agent a vendor hosts browses from that vendor\'s published addresses and cannot change them.',
     evaluate(ctx) {
@@ -231,6 +245,7 @@ export const serverSignals: SignalDef[] = [
     name: 'TLS fingerprint (JA4/JA3)',
     category: 'network',
     weight: 0,
+    reach: 'common',
     how: 'Before any page is requested, the client and server set up an encrypted connection, and the way a client does that identifies its software. A "Chrome" that connects like a Python script is caught before it asks for anything.',
     evade: 'Use a real browser, or libraries that impersonate a browser\'s TLS stack (curl-impersonate, curl_cffi, tls-client, uTLS).',
     evaluate(ctx) {
@@ -250,6 +265,7 @@ export const serverSignals: SignalDef[] = [
     name: 'TLS handshake matches the browser',
     category: 'consistency',
     weight: 4,
+    reach: 'common',
     how: 'The encrypted connection is set up before any header is sent, and each browser does it in its own recognisable way. A client that calls itself Safari but connects the way Chrome does, or the way a Python script does, was caught before it asked for the page.',
     evade: 'Use a real browser, or a library that copies a browser\'s handshake byte for byte (curl-impersonate, curl_cffi, uTLS). Those copy Chrome well enough to pass, which is why this is one signal among many.',
     evaluate(ctx) {

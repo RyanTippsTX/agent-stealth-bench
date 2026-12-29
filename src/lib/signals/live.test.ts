@@ -25,7 +25,7 @@ describe('analyzeLive', () => {
     for (const k of ['accept-language', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-site', 'sec-ch-ua', 'upgrade-insecure-requests']) delete page.headers[k]
     const a = analyzeLive({ ...empty, page }, Date.now())
     expect(a.signals.find((s) => s.id === 'ua_bot_keyword')?.status).toBe('fail')
-    expect(a.risk.score).toBeGreaterThanOrEqual(60)
+    expect(a.verdict).toMatchObject({ level: 5, caughtAt: 'basic' })
   })
 
   it('treats the demo beacon as the JS beacon and compares it with the page request', () => {

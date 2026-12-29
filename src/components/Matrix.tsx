@@ -2,10 +2,11 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { RISK_BANDS, riskBand, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type RiskScore, type SignalStatus } from '~/lib/signals'
+import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
 import { setRunPlacement, updateRun, type DashboardRun } from '~/server/data.functions'
-import { RiskBadge, RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
+import { RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
+import { ResultBadge, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
 import { runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { useDeleteRun } from './DeleteRunButton'
@@ -149,7 +150,7 @@ export function Matrix({
   useEffect(() => {
     if (!tip?.touch) return
     const away = (e: PointerEvent) => {
-      if (!(e.target as Element).closest?.('[data-signal-cell], [data-signal-header], [data-category-band], [data-risk-header], [data-risk-cell], [data-cell-tip]')) {
+      if (!(e.target as Element).closest?.('[data-signal-cell], [data-signal-header], [data-category-band], [data-result-header], [data-result-cell], [data-cell-tip]')) {
         setTip(null)
         setHover(NO_HOVER)
       }
@@ -268,16 +269,16 @@ export function Matrix({
                 <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Run</div>
               </th>
               <th
-                className="cursor-default border-b border-ink-700 bg-ink-900 px-2 text-xs font-semibold uppercase tracking-wider text-ink-400 hover:text-ink-200"
+                className="cursor-default border-b border-ink-700 bg-ink-900 px-1.5 text-xs font-semibold uppercase tracking-wider text-ink-400 hover:text-ink-200"
                 rowSpan={2}
-                data-risk-header
-                {...hoverTip(RISK_HEAD_TIP)}
+                data-result-header
+                {...hoverTip(RESULT_HEAD_TIP)}
                 onClick={(e) => {
                   // touch: tap shows the explanation, tap again hides it
-                  if (touched(e) && !preview(e, RISK_HEAD_TIP, NO_HOVER)) setTip(null)
+                  if (touched(e) && !preview(e, RESULT_HEAD_TIP, NO_HOVER)) setTip(null)
                 }}
               >
-                Risk
+                Caught by
               </th>
               {cats.map((c) => {
                 const on = c.signals.some((s) => s.id === hl.col)
@@ -364,7 +365,7 @@ export function Matrix({
               const byId = new Map(run.analysis.signals.map((s) => [s.id, s]))
               const rowOn = hl.row === run.id
               const title = run.title
-              const riskTip = { key: `risk:${run.id}`, name: 'Bot risk score', summary: run.analysis.risk.label, wide: true, body: <RiskCellBody risk={run.analysis.risk} /> }
+              const resultTip = { key: `result:${run.id}`, name: 'Who can tell it is a bot', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} /> }
               return (
                 <tr key={run.id} data-run-row={run.id} data-pinned={run.pinned_at ? '' : undefined} className="group/row">
                   <td
@@ -388,14 +389,14 @@ export function Matrix({
                   <td
                     data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
-                    data-risk-cell
-                    className={`cursor-default border-b border-ink-800 px-2 text-center align-middle ${rowOn ? HL.line : ''}`}
-                    {...hoverTip(riskTip)}
+                    data-result-cell
+                    className={`cursor-default border-b border-ink-800 px-1.5 text-center align-middle ${rowOn ? HL.line : ''}`}
+                    {...hoverTip(resultTip)}
                     onClick={(e) => {
-                      if (touched(e) && !preview(e, riskTip, { row: run.id, col: null })) setTip(null)
+                      if (touched(e) && !preview(e, resultTip, { row: run.id, col: null })) setTip(null)
                     }}
                   >
-                    <RiskBadge score={run.analysis.risk.score} label={run.analysis.risk.label} nativeTitle={false} />
+                    <ResultBadge verdict={run.analysis.verdict} nativeTitle={false} />
                   </td>
                   {cats.flatMap((c) =>
                     c.signals.map((s, i) => {
@@ -712,6 +713,7 @@ function RunTitle({
 /** Category names short enough for a band over two narrow columns. */
 const SHORT_CATEGORY: Partial<Record<string, string>> = {
   identity: 'Identity',
+  network: 'Net',
   javascript: 'JS',
   automation: 'Automation',
   fingerprint: 'Fingerprint',
@@ -731,58 +733,44 @@ interface CellTipData {
   summary: string
   /** a category band: the signals under it */
   list?: { id: string; name: string }[]
-  /** custom content instead of `summary` (the risk score cards) */
+  /** custom content instead of `summary` (the result cards) */
   body?: React.ReactNode
-  /** a little wider, for the risk cards */
+  /** a little wider, for the result cards */
   wide?: boolean
 }
 
-const TONE_TEXT = { pass: 'text-pass', warn: 'text-warn', fail: 'text-fail' } as const
-
-/** The Risk column header's card: what the score estimates, then what each band would mean on a typical site. */
-function RiskHeadBody() {
+/** The result column header's card: what the column says, then the five results. */
+function ResultHeadBody() {
   return (
-    <div data-risk-explainer>
-      <p className="mt-0.5 text-ink-300">
-        How bot defenses on a typical website would likely treat each run, from 0 (a person) to 100 (an obvious bot).
-      </p>
-      <ul className="mt-2 space-y-1.5">
-        {RISK_BANDS.map((b) => (
-          <li key={b.label} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-2">
-            <span className={`font-mono ${TONE_TEXT[b.tone]}`}>
-              {b.from}–{b.to}
-            </span>
-            <span>
-              <span className="font-medium text-ink-100">{b.label}</span>
-              <span className="block text-ink-400">{b.meaning}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 text-ink-500">
-        Each signal counts by how much real sites rely on it. One decisive tell, like "bot" in the User-Agent, puts it at 60 or more.
-      </p>
+    <div data-result-explainer>
+      <p className="mt-0.5 text-ink-300">Who would be able to tell that each run was a bot: an estimate of how sites would treat it, from the checks it failed.</p>
+      <div className="mt-2">
+        <ResultScale />
+      </div>
+      <p className="mt-2 text-ink-500">A check counts only for the kind of site that runs one like it, so one clear tell is never averaged away by the checks that passed.</p>
     </div>
   )
 }
 
-/** A run's risk cell card: its band, what a typical site would do, and the tells that cost the most. */
-function RiskCellBody({ risk }: { risk: RiskScore }) {
-  const band = riskBand(risk.score)
-  if (!band) return <p className="mt-0.5 text-ink-300">No score yet: nothing has been observed for this run.</p>
-  const top = risk.contributions.slice(0, 3)
+/** A run's result cell card: its level, what that means, and the tells that put it there. */
+function ResultCellBody({ verdict }: { verdict: Verdict }) {
+  if (verdict.level === null) return <p className="mt-0.5 text-ink-300">No result yet: nothing has been observed for this run.</p>
+  const tone = TONE_STYLE[verdictTone(verdict)]
+  const top = (verdict.deciding.length ? verdict.deciding : verdict.flags).slice(0, 4)
+  const more = (verdict.deciding.length ? verdict.deciding : verdict.flags).length - top.length
   return (
-    <div data-risk-detail>
+    <div data-result-detail>
       <p className="mt-0.5">
-        <span className={`font-mono font-medium ${TONE_TEXT[band.tone]}`}>{risk.score}</span>
-        <span className="text-ink-500">/100</span>
+        <span className={`font-mono font-medium ${tone.text}`}>{verdict.level}</span>
+        <span className="text-ink-500">/5</span>
         <span className="mx-1.5 text-ink-600">·</span>
-        <span className={`font-medium ${TONE_TEXT[band.tone]}`}>{band.label}</span>
+        <span className={`font-medium ${tone.text}`}>{verdict.label}</span>
       </p>
-      <p className="mt-0.5 text-ink-300">{band.meaning}</p>
+      <p className="mt-0.5 text-ink-300">{verdict.meaning}</p>
+      <p className="mt-2 text-ink-400">{resultReason(verdict)}</p>
       {top.length > 0 && (
         <>
-          <div className="mt-2 text-[10px] font-medium uppercase tracking-wider text-ink-500">Biggest tells</div>
+          <div className="mt-2 text-[10px] font-medium uppercase tracking-wider text-ink-500">{verdict.deciding.length ? 'What decided it' : 'Small tells'}</div>
           <ul className="mt-0.5 space-y-0.5">
             {top.map((c) => (
               <li key={c.id} className="flex justify-between gap-3">
@@ -790,6 +778,7 @@ function RiskCellBody({ risk }: { risk: RiskScore }) {
                 <span className={`shrink-0 font-mono ${STATUS_STYLE[c.status].text}`}>+{c.points}</span>
               </li>
             ))}
+            {more > 0 && <li className="text-ink-500">and {more} more</li>}
           </ul>
         </>
       )}
@@ -797,7 +786,7 @@ function RiskCellBody({ risk }: { risk: RiskScore }) {
   )
 }
 
-const RISK_HEAD_TIP = { key: 'risk:head', name: 'Bot risk score', summary: 'How other sites would likely treat each run', wide: true, body: <RiskHeadBody /> }
+const RESULT_HEAD_TIP = { key: 'result:head', name: 'Who can tell it is a bot', summary: 'How other sites would likely treat each run', wide: true, body: <ResultHeadBody /> }
 
 /**
  * Hover card for a matrix cell, shown at once (no native title delay): the signal, this run's verdict and

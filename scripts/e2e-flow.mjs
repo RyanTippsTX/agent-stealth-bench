@@ -387,7 +387,7 @@ await other.close()
 await page.goto(`${BASE}/signals`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
 check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 63, String(await page.locator('[data-signal]').count()))
-check('/signals: live demo still scores this session', !!(await page.getAttribute('[data-risk-score]', 'data-risk-score')))
+check('/signals: live demo still gives this session a result', !!(await page.getAttribute('[data-result-panel] [data-result-level]', 'data-result-level')))
 
 // 16. Removed pages
 check('/login is gone', (await fetch(`${BASE}/login`)).status === 404)

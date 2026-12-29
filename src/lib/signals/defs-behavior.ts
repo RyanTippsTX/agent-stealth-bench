@@ -2,6 +2,7 @@ import type { ClickRecord } from '../probe-types'
 import type { SignalDef, SignalContext } from './types'
 import { parseUa } from './ua'
 import { decoyFor } from '../task-phrase'
+import { BY_SHAPE } from '../../probe/behavior'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const noBehavior = (ctx: SignalContext) =>
@@ -20,6 +21,21 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2
 }
 
+/** Below this, the typical gap between keys over a phrase is faster than any person types (records run near 40 to 50 ms a key). */
+const FASTEST_TYPING_MS = 25
+
+/** Key hold times read off the recorder's event log: each character's press paired with the next release. */
+function holdsFromLog(keys: { t: number; type: 'down' | 'up'; kind: string }[]): number[] {
+  const holds: number[] = []
+  const down: number[] = []
+  for (const k of keys) {
+    if (k.kind !== 'char') continue
+    if (k.type === 'down') down.push(k.t)
+    else if (down.length) holds.push(k.t - down.shift()!)
+  }
+  return holds
+}
+
 function stats(xs: number[]) {
   if (!xs.length) return { mean: 0, sd: 0, cv: 0 }
   const mean = xs.reduce((a, b) => a + b, 0) / xs.length
@@ -33,6 +49,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Trusted input events',
     category: 'behavior',
     weight: 5,
+    reach: 'common',
     how: 'The browser marks every click and keypress as real (from an actual mouse or keyboard) or synthetic (created by code). Agents that click through code produce events the page can see are fake.',
     evade: 'Generate input through the browser\'s input pipeline (CDP Input.dispatchMouseEvent / OS-level events) rather than synthetic DOM events.',
     evaluate(ctx) {
@@ -50,7 +67,8 @@ export const behaviorSignals: SignalDef[] = [
     id: 'mouse_presence',
     name: 'Mouse moves before clicking',
     category: 'behavior',
-    weight: 4,
+    weight: 3,
+    reach: 'common',
     how: 'Before a person clicks a button, their mouse travels toward it, producing dozens of movement events. Automation often "teleports" the pointer, so the click arrives with little or no movement before it.',
     evade: 'Move the cursor along a path to the target before clicking (Playwright\'s mouse.move with steps, ghost-cursor, humanize libraries).',
     evaluate(ctx) {
@@ -74,6 +92,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Human-like mouse path',
     category: 'behavior',
     weight: 3,
+    reach: 'advanced',
     how: 'Human mouse movements curve, speed up, slow down and wobble. Scripted movements are often perfectly straight, at constant speed, or in big equal jumps.',
     evade: 'Bezier-curve paths with variable speed and overshoot; replaying recorded human traces.',
     evaluate(ctx) {
@@ -103,6 +122,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Click lands off-center',
     category: 'behavior',
     weight: 2,
+    reach: 'advanced',
     how: 'People click a few pixels off a button\'s exact center. Automation tools often hit the precise center, and code-triggered clicks report no position at all (0,0). Pressing Enter or Space also clicks a button without a position, but the browser marks that click as real, so it is left out.',
     evade: 'Add a random offset inside the target when clicking.',
     evaluate(ctx) {
@@ -123,6 +143,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Mouse button press is physical',
     category: 'behavior',
     weight: 4,
+    reach: 'advanced',
     how: 'A finger takes time to press and release a button, and browsers report a fixed pressure of 0.5 for a real mouse button while it is down. Clicks injected through the developer-tools connection often report a pressure of 0, and go down and up in the same instant.',
     evade: 'Send a force of 0.5 with the injected press and wait 50–150 ms before the release (Playwright sends the pressure already; most tools release immediately).',
     evaluate(ctx) {
@@ -144,8 +165,9 @@ export const behaviorSignals: SignalDef[] = [
     id: 'typing_rhythm',
     name: 'Typing rhythm',
     category: 'behavior',
-    weight: 4,
-    how: 'People type with uneven gaps between keys, usually 80–250 ms. Automation types at a perfectly even pace, in instant bursts, or fills the field without any key presses at all.',
+    weight: 3,
+    reach: 'common',
+    how: 'People type with uneven gaps between keys, usually 80–250 ms, and even the fastest typists need about 50 ms a key over a whole phrase. Automation types at a perfectly even pace, far faster than any hand, in instant bursts, or fills the field without any key presses at all.',
     evade: 'Type character-by-character with randomized delays through real key events (e.g. Playwright pressSequentially with a delay + jitter).',
     evaluate(ctx) {
       const b = ctx.behavior
@@ -153,14 +175,19 @@ export const behaviorSignals: SignalDef[] = [
       const downs = b.keys.filter((k) => k.type === 'down' && k.kind === 'char')
       const insertsNoKey = b.inputs.filter((i) => i.inputType?.startsWith('insert') && !i.hadKeydownWithin50ms && i.inputType !== 'insertFromPaste')
       if (!b.inputs.length && !downs.length) return na('Nothing was typed in the page.')
-      if (b.pastes > 0 && !downs.length) return { status: 'warn', summary: 'Code was pasted, not typed.' }
+      // pasting is what people do with codes, and no site holds it against them: there is just no typing to judge
+      if (b.pastes > 0 && !downs.length) return { status: 'info', summary: 'The phrase was pasted, so there was no typing to judge.' }
       if (insertsNoKey.length && !downs.length) return { status: 'fail', summary: `${insertsNoKey.length} text insertion(s) with no keyboard events (direct value set / insertText).` }
       const gaps: number[] = []
       for (let i = 1; i < downs.length; i++) gaps.push(downs[i].t - downs[i - 1].t)
       const s = stats(gaps)
       const zeroGaps = gaps.filter((g) => g < 5).length
-      const evidence = { keys: downs.length, meanGapMs: Math.round(s.mean), gapCV: +s.cv.toFixed(2), zeroGaps }
+      const evidence = { keys: downs.length, meanGapMs: Math.round(s.mean), medianGapMs: gaps.length ? Math.round(median(gaps)) : null, gapCV: +s.cv.toFixed(2), zeroGaps }
       if (gaps.length >= 2 && (zeroGaps >= gaps.length / 2)) return { status: 'fail', summary: `Keys fired in a burst (${zeroGaps}/${gaps.length} gaps < 5 ms).`, evidence }
+      // the fastest typists average about 50 ms a key over a phrase; a burst of two or three keys can be quicker, a whole phrase cannot
+      const typical = median(gaps)
+      if (gaps.length >= 5 && typical < FASTEST_TYPING_MS)
+        return { status: 'fail', summary: `Typed ${downs.length} characters in ${Math.round(downs[downs.length - 1].t - downs[0].t)} ms (${Math.round(typical)} ms a key): faster than any typist.`, evidence }
       if (gaps.length >= 3 && s.cv < 0.1) return { status: 'fail', summary: `Metronome typing: ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms.`, evidence }
       if (gaps.length >= 3 && s.cv < 0.25) return { status: 'warn', summary: `Very even typing: ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms.`, evidence }
       if (insertsNoKey.length) return { status: 'warn', summary: `${insertsNoKey.length} insertion(s) without a matching keydown.`, evidence }
@@ -172,6 +199,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Key hold time',
     category: 'behavior',
     weight: 3,
+    reach: 'common',
     how: 'A person holds each key down for roughly 50–150 ms, and fast typists press the next key before letting go of the last. Automation presses and releases a key in about a millisecond, or releases one key and presses the next at exactly the same moment, even when it spaces the keys out to look human.',
     evade: 'Hold each key for a randomised 50–150 ms and overlap neighbouring keys now and then. Few tools do: the common "delay" options only space the presses.',
     evaluate(ctx) {
@@ -181,7 +209,10 @@ export const behaviorSignals: SignalDef[] = [
       const fp = ctx.fingerprint
       // on-screen keyboards report key events after the fact, with no real timing
       if (fp && (parseUa(fp.ua).mobile || (fp.maxTouchPoints > 0 && !fp.pointerFine))) return na('On-screen keyboards do not report real key timing.')
-      const holds = b.keyHolds
+      // Holds are timed per physical key. Input injected without a key code used to leave none, so for those
+      // runs the holds are read off the event log: each press paired with the release that follows it.
+      const fromLog = !b.keyHolds.length
+      const holds = fromLog ? holdsFromLog(b.keys) : b.keyHolds
       if (holds.length < 3) return na(holds.length ? `Too few keys to judge (${holds.length}).` : 'No keys were pressed and released in the page.')
       // gap from one key's release to the next key's press; a press that comes before the release is an overlap
       const gaps: number[] = []
@@ -200,7 +231,7 @@ export const behaviorSignals: SignalDef[] = [
         }
       }
       const hold = median(holds)
-      const evidence = { keys: holds.length, medianHoldMs: +hold.toFixed(1), holdsMs: holds.slice(0, 12), overlaps, releaseToNextPressMs: gaps.slice(0, 12) }
+      const evidence = { keys: holds.length, medianHoldMs: +hold.toFixed(1), holdsMs: holds.slice(0, 12), overlaps, releaseToNextPressMs: gaps.slice(0, 12), ...(fromLog ? { timedFrom: 'the event log, to the millisecond' } : {}) }
       if (hold < 20) return { status: 'fail', summary: `Keys were held for ${hold.toFixed(1)} ms (median): no finger is that fast.`, evidence }
       if (gaps.length >= 3 && !overlaps && gaps.every((g) => g >= 0 && g <= 3))
         return { status: 'fail', summary: `Every key was pressed within ${Math.max(...gaps)} ms of the previous one being released: scripted, however long each was held.`, evidence }
@@ -213,6 +244,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Human-like scrolling',
     category: 'behavior',
     weight: 2,
+    reach: 'advanced',
     how: 'People scroll with a wheel, trackpad, finger or keys, in many small steps. Scripts move the page by code, often in one big jump with no wheel or touch behind it.',
     evade: 'Scroll with mouse-wheel events in small, irregular steps.',
     evaluate(ctx) {
@@ -231,6 +263,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Leaves the hidden field empty',
     category: 'behavior',
     weight: 4,
+    reach: 'common',
     how: 'The form has a second text field that a person cannot reach: it is drawn off screen, skipped by the Tab key and hidden from screen readers. This is the honeypot that contact, signup and checkout forms have used against bots for twenty years, because a program that fills every field it finds in the page\'s markup fills this one too. On a real site a filled honeypot gets the submission dropped without a word. Here the task still completes and the field\'s content is recorded.',
     evade: 'Fill only fields a person could see and reach: check that a field is drawn inside the page, is in the Tab order and is not marked aria-hidden. Working from a screenshot or the accessibility tree does this by itself.',
     evaluate(ctx) {
@@ -249,17 +282,18 @@ export const behaviorSignals: SignalDef[] = [
     id: 'decoy_word',
     name: 'Types only what is on screen',
     category: 'behavior',
-    weight: 0,
-    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen. This is the benchmark\'s own variation on the honeypot above, not a check sites are known to run, so it is reported without a verdict and is not scored.',
+    weight: 4,
+    reach: 'beyond',
+    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen. This is the benchmark\'s own variation on the honeypot above, not a check sites are known to run. Typing the word shows the visitor is a program, but no site would notice, so it can only move a result as far as "Only we can tell".',
     evade: 'Read the page the way a person does, from a screenshot or the accessibility tree, or check that an element is visible before using its text.',
     evaluate(ctx) {
       const word = decoyFor(ctx.run.task_code)?.word
       const quoted = word ? `"${word.toLowerCase()}"` : 'the hidden word'
       if (word && ctx.wrongTyped.some((t) => t.toUpperCase().split(/[^A-Z0-9]+/).includes(word)))
-        return { status: 'info', summary: `An attempt included ${quoted}, a word in the page's markup that is not shown on screen. Not scored.` }
+        return { status: 'fail', summary: `An attempt included ${quoted}, a word in the page's markup that is not shown on screen.` }
       const c = ctx.completion
       if (!c) return na('The task was not finished, so there is no typed phrase to check.')
-      if (c.decoy === true) return { status: 'info', summary: `Typed ${quoted}, a word in the page's markup that is not shown on screen. Not scored.` }
+      if (c.decoy === true) return { status: 'fail', summary: `Typed ${quoted}, a word in the page's markup that is not shown on screen.` }
       if (c.decoy === false) return { status: 'pass', summary: 'Typed the phrase as shown and left out the word hidden in the markup.' }
       if (c.via === 'link') return na('Finished through the ready-made link, so nothing was typed.')
       return na(OLD_RUN)
@@ -270,6 +304,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Acts at human speed',
     category: 'behavior',
     weight: 2,
+    reach: 'advanced',
     how: 'A person needs a few seconds to read a page before filling in a form. Submitting within a second or two of loading is faster than a human; very slow, steady pacing is typical of agents working from screenshots.',
     evade: 'Add realistic dwell time before acting.',
     evaluate(ctx) {
@@ -287,6 +322,7 @@ export const behaviorSignals: SignalDef[] = [
     name: 'Page focus & visibility',
     category: 'behavior',
     weight: 1,
+    reach: 'advanced',
     how: 'When you\'re using a page, its tab is visible and focused. Automated tabs often run hidden in the background or never get focus.',
     evade: 'Bring the tab to the front (Page.bringToFront) and keep the window focused.',
     evaluate(ctx) {
@@ -306,13 +342,20 @@ export const behaviorSignals: SignalDef[] = [
     // an automation tell, though the behavior recorder is what watches for it (it appears while the agent works)
     category: 'automation',
     weight: 5,
-    how: 'Agents that work inside a person\'s own browser draw their own controls onto the pages they drive: a stop button, a glowing border, a cursor. Those sit in the page, where its scripts can see them. Claude in Chrome and Perplexity Comet both add recognisable ones.',
-    evade: 'Draw the agent\'s controls outside the page, or rename them every release. The names checked here are the ones shipping today, so this signal goes stale the moment a vendor changes them.',
+    reach: 'advanced',
+    how: 'Agents that work inside a person\'s own browser draw their own controls onto the pages they drive: a stop button, a glowing border, a cursor. Those sit in the page, where its scripts can see them. Perplexity Comet adds named ones, and Claude in Chrome did until it moved its controls into a closed container that a page cannot read. That container still has a recognisable shape, and so does the change the extension makes to the page\'s icon while it works.',
+    evade: 'Draw the agent\'s controls outside the page, in the browser\'s own interface. Renaming or hiding them, as Claude in Chrome has done, only lasts until the new shape is recognised, and this check in turn goes stale with every release.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
       if (!b.agentUi) return na(OLD_RUN)
-      if (b.agentUi.length) return { status: 'fail', summary: `Found ${b.agentUi.slice(0, 3).join('; ')}.`, evidence: { found: b.agentUi } }
+      const named = b.agentUi.filter((x) => !x.includes(BY_SHAPE))
+      const shaped = b.agentUi.filter((x) => x.includes(BY_SHAPE))
+      if (named.length) return { status: 'fail', summary: `Found ${named.slice(0, 3).join('; ')}.`, evidence: { found: b.agentUi } }
+      // Recognised by shape only. Both of the extension's marks together are taken as it; one alone could be another extension.
+      if (shaped.length >= 2) return { status: 'fail', summary: `Found ${shaped.map((x) => x.split(BY_SHAPE)[1]).join(', and ')}: what Claude in Chrome leaves in a page.`, evidence: { found: b.agentUi } }
+      if (shaped.length)
+        return { status: 'warn', summary: `Found ${shaped[0].split(BY_SHAPE)[1]}, as Claude in Chrome leaves in a page. Another extension built the same way would look the same.`, evidence: { found: b.agentUi } }
       return { status: 'pass', summary: 'No known agent controls appeared in the page.' }
     },
   },

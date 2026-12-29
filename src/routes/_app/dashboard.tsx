@@ -85,7 +85,7 @@ function Dashboard() {
             <div className="rounded-2xl border border-dashed border-ink-600 px-6 py-12 text-center" data-empty-runs>
               <p className="font-medium text-ink-200">No runs yet</p>
               <p className="mx-auto mt-1 max-w-md text-sm text-ink-500">
-                Test an agent above. Each run shows up here, scored on {SIGNALS.length} signals that websites use to tell bots from people.
+                Test an agent above. Each run shows up here, checked against {SIGNALS.length} signals that websites use to tell bots from people.
               </p>
             </div>
           )}
@@ -275,7 +275,7 @@ function Archive({ runs }: { runs: DashboardRun[] }) {
               <th className={`${th} hidden sm:table-cell`}>Status</th>
               <th className={th}>Created</th>
               <th className={`${th} hidden md:table-cell`}>Detected as</th>
-              <th className={`${th} text-right`}>Risk</th>
+              <th className={`${th} text-right`}>Result</th>
               <th aria-label="Actions" />
             </tr>
           </thead>
@@ -304,7 +304,7 @@ function ArchivedRun({ run }: { run: DashboardRun }) {
   const router = useRouter()
   const place = useServerFn(setRunPlacement)
   const { open: openDelete, dialog } = useDeleteRun(run, () => router.invalidate())
-  const { risk, observed, progress } = run.analysis
+  const { verdict, observed, progress } = run.analysis
   const detected = observed ? TIER_META[observed.tier].label.replace(/^Detected (\w)/, (_, c: string) => c.toUpperCase()) : '—'
   const td = 'py-2 pr-8 text-xs whitespace-nowrap text-ink-500'
   return (
@@ -319,8 +319,8 @@ function ArchivedRun({ run }: { run: DashboardRun }) {
         {runTime(run.created_at)}
       </td>
       <td className={`${td} hidden md:table-cell`}>{detected}</td>
-      <td className={`${td} text-right font-mono`}>
-        {risk.score ?? '—'}
+      <td className={`${td} text-right`} title={verdict.level === null ? undefined : verdict.meaning}>
+        {verdict.level === null ? '—' : verdict.label}
       </td>
       <td className="py-2 text-right">
         <RowMenu

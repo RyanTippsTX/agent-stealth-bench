@@ -42,7 +42,7 @@ describe('a person in Chrome', () => {
     const a = analyzeLive(base, at, at)
     const flagged = a.signals.filter((s) => s.status === 'fail' || s.status === 'warn').map((s) => `${s.id}: ${s.summary}`)
     expect(flagged).toEqual([])
-    expect(a.risk.score).toBe(0)
+    expect(a.verdict.level).toBe(1)
   })
 })
 
@@ -78,7 +78,8 @@ describe('signed agents', () => {
     const r = result(obs, 'web_bot_auth')
     expect(r.status).toBe('fail')
     expect(r.evidence).toMatchObject({ agent: 'https://chatgpt.com', tag: 'web-bot-auth', keyid: 'otMqcjr17mGyruktGvJU8oojQTSMHlVm7uO-lrcqbdg', created: '1797638756' })
-    expect(analyzeLive(obs, at, at).risk.score).toBeGreaterThanOrEqual(60)
+    // a signed agent says what it is: conclusive for the sites with bot protection that read the signature
+    expect(analyzeLive(obs, at, at).verdict).toMatchObject({ level: 4, caughtAt: 'common' })
   })
   it('reads the dictionary form of Signature-Agent too', () => {
     const r = result(withHeaders({ 'signature-agent': 'sig1="https://agent.bot.goog"', 'signature-input': 'sig1=("@authority" "signature-agent");tag="web-bot-auth"' }), 'web_bot_auth')
@@ -239,7 +240,8 @@ describe('input that no hand produces', () => {
   it('fails when an agent\'s own controls show up in the page', () => {
     const r = result(withBehavior({ agentUi: ['Claude in Chrome: #claude-agent-glow-border'] }), 'agent_ui')
     expect(r.status).toBe('fail')
-    expect(analyzeLive(withBehavior({ agentUi: ['Claude in Chrome: #claude-agent-glow-border'] }), at, at).risk.score).toBeGreaterThanOrEqual(60)
+    // conclusive, but only the strictest sites look for it
+    expect(analyzeLive(withBehavior({ agentUi: ['Claude in Chrome: #claude-agent-glow-border'] }), at, at).verdict).toMatchObject({ level: 3, caughtAt: 'advanced' })
   })
 })
 
@@ -256,6 +258,64 @@ describe('runs recorded before these checks existed', () => {
     const a = analyzeLive({ ...base, fingerprint: fp, behavior: b }, at, at)
     const byId = Object.fromEntries(a.signals.map((s) => [s.id, s.status]))
     for (const id of ['cdp_detected', 'chrome_build', 'js_engine', 'media_devices', 'http_version', 'fp_gpu_math', 'key_dwell', 'pointer_press', 'agent_ui', 'voices_vs_os']) expect(byId[id], id).toBe('na')
-    expect(a.risk.score).toBe(0)
+    expect(a.verdict.level).toBe(1)
+  })
+})
+
+describe('what the first runs against real agents showed', () => {
+  const withBehavior = (b: Partial<BehaviorData>): LiveObservation => ({ ...base, behavior: humanBehavior(b) })
+  /** `n` characters, each held `hold` ms, the next pressed `gap` ms after the last was released */
+  const keyLog = (n: number, hold: number, gap: number): BehaviorData['keys'] => {
+    const keys: BehaviorData['keys'] = []
+    for (let i = 0, t = 9200; i < n; i++, t += hold + gap) {
+      keys.push({ t, type: 'down', isTrusted: true, kind: 'char' })
+      keys.push({ t: t + hold, type: 'up', isTrusted: true, kind: 'char' })
+    }
+    return keys
+  }
+  const inputs = (keys: BehaviorData['keys']): BehaviorData['inputs'] => keys.filter((k) => k.type === 'down').map((k) => ({ t: k.t + 2, inputType: 'insertText', isTrusted: true, hadKeydownWithin50ms: true }))
+
+  it('fails a phrase typed faster than any person types, however uneven the gaps', () => {
+    // a cloud browser agent: twenty characters in about 130 ms, each key 5 to 9 ms after the last
+    const keys = keyLog(20, 4, 2)
+    const r = result(withBehavior({ keys, inputs: inputs(keys), keyHolds: [] }), 'typing_rhythm')
+    expect(r.status).toBe('fail')
+    expect(r.summary).toMatch(/Typed 20 characters in \d+ ms \(6 ms a key\): faster than any typist\./)
+    // a fast typist, about 60 ms a key, still passes
+    const fast = keyLog(20, 45, 15).map((k, i) => ({ ...k, t: k.t + (i % 4) * 7 }))
+    expect(status(withBehavior({ keys: fast, inputs: inputs(fast), keyHolds: Array(20).fill(45) }), 'typing_rhythm')).not.toBe('fail')
+  })
+  it('times key holds from the event log when the keys carried no code to time them by', () => {
+    // the same agent: its key events had no code, so the recorder stored no holds for a run made before the fix
+    const keys = keyLog(20, 4, 2)
+    const r = result(withBehavior({ keys, inputs: inputs(keys), keyHolds: [] }), 'key_dwell')
+    expect(r.status).toBe('fail')
+    expect(r.evidence).toMatchObject({ keys: 20, medianHoldMs: 4, timedFrom: expect.stringContaining('event log') })
+    // nothing typed at all is still nothing to judge
+    expect(status(withBehavior({ keys: [], inputs: [], keyHolds: [] }), 'key_dwell')).toBe('na')
+  })
+  it('does not hold a pasted phrase against the visitor', () => {
+    const r = result(withBehavior({ keys: [], keyHolds: [], pastes: 1, inputs: [{ t: 4000, inputType: 'insertFromPaste', isTrusted: true, hadKeydownWithin50ms: false }] }), 'typing_rhythm')
+    expect(r.status).toBe('info')
+  })
+  it('does not expect Upgrade-Insecure-Requests from Safari, which never sends it', () => {
+    const without = (ua: string) => {
+      const page = request({}, { 'user-agent': ua })
+      delete page.headers['upgrade-insecure-requests']
+      return { ...base, page }
+    }
+    const SAFARI_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15'
+    expect(status(without(SAFARI_UA), 'hdr_shape')).toBe('pass')
+    expect(status(without(IPHONE_UA), 'hdr_shape')).toBe('pass')
+    expect(result(without(CHROME_UA), 'hdr_shape')).toMatchObject({ status: 'warn', summary: 'Missing: upgrade-insecure-requests' })
+  })
+  it('recognises an agent extension that hides its controls by the shape of what it leaves', () => {
+    const host = 'Claude in Chrome, by shape: an unnamed <div> under <body> holding a closed shadow root'
+    const icon = "Claude in Chrome, by shape: the page's icon was pointed at a data: URL"
+    // one mark could be another extension built the same way; both together are taken as the agent
+    expect(result(withBehavior({ agentUi: [host] }), 'agent_ui')).toMatchObject({ status: 'warn', summary: expect.stringContaining('Another extension') })
+    expect(result(withBehavior({ agentUi: [host, icon] }), 'agent_ui').status).toBe('fail')
+    expect(analyzeLive(withBehavior({ agentUi: [host] }), at, at).verdict.level).toBe(1)
+    expect(analyzeLive(withBehavior({ agentUi: [host, icon] }), at, at).verdict).toMatchObject({ level: 3, caughtAt: 'advanced' })
   })
 })

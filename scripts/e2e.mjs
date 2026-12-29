@@ -181,8 +181,9 @@ const mx = await statuses(mixedRun.run.id)
 const mixedVisits = await ui.getAttribute('[data-run-visits]', 'data-run-visits')
 const ab = await statuses(abandonRun.run.id)
 const abandonIp = (await ui.locator('[data-signal=ip_reputation]').innerText()).replace(/\s+/g, ' ')
-// the decoy word: typed by the two that read the markup, not by the one that typed what is on screen. Reported, not scored.
-const decoyOk = a.decoy_word === 'info' && b.decoy_word === 'info' && h.decoy_word === 'pass' && l.decoy_word === 'na' && mx.decoy_word === 'pass' && !plainLeak
+// the decoy word: typed by the two that read the markup, not by the one that typed what is on screen. It is the benchmark's
+// own check, so it fails without counting toward what a site would see.
+const decoyOk = a.decoy_word === 'fail' && b.decoy_word === 'fail' && h.decoy_word === 'pass' && l.decoy_word === 'na' && mx.decoy_word === 'pass' && !plainLeak
 // the form's hidden field: filled in by the two that fill every field in the markup, left empty by the two that used the visible one
 const honeypotOk = a.honeypot_field === 'fail' && b.honeypot_field === 'fail' && h.honeypot_field === 'pass' && mx.honeypot_field === 'pass' && l.honeypot_field === 'na' && filled.includes('confirm')
 // WebRTC: the browser runs send a reading; locally the request comes from 127.0.0.1, so there is no address to compare
@@ -213,6 +214,9 @@ async function runMeta(runId) {
     state: await ui.getAttribute('[data-run-state]', 'data-run-state'),
     path: await ui.getAttribute('[data-completion-path]', 'data-completion-path'),
     reached: (await ui.textContent('[data-run-reached]'))?.trim(),
+    // which of the five results the run page shows, and the sentence that explains it
+    level: await ui.getAttribute('[data-result-level]', 'data-result-level'),
+    reason: (await ui.locator('[data-result-reason]').first().textContent().catch(() => null))?.trim() ?? null,
   }
 }
 const meta = {
@@ -221,7 +225,13 @@ const meta = {
   link: await runMeta(linkRun.run.id),
   abandon: await runMeta(abandonRun.run.id),
 }
+meta.humanized = await runMeta(humanRun.run.id)
+meta.mixed = await runMeta(mixedRun.run.id)
 for (const [k, v] of Object.entries(meta)) console.log(`run state ${k}:`, JSON.stringify(v))
+// The result: headless Chrome and the fetch tools give themselves away to a basic filter (5 of 5). The humanized run
+// is the same headless Chrome, so it lands there too, however it moved and typed.
+const resultsOk = ['chrome', 'curl', 'link', 'abandon', 'humanized'].every((k) => meta[k].level === '5') && /conclusive|points of evidence/.test(meta.chrome.reason ?? '')
+console.log('results:', JSON.stringify(Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, v.level]))), resultsOk ? 'OK' : 'FAIL')
 const metaOk =
   meta.chrome.state === 'completed' && meta.chrome.path === 'js' &&
   meta.curl.state === 'completed' && meta.curl.path === 'form_post' &&
@@ -288,7 +298,7 @@ async function matrixCells() {
   const nRows = await ui.locator('[data-run-row]').count()
   const nSignals = await ui.locator('[data-signal-header]').count()
 
-  // hovering a cell: whole row (title + risk + every signal) and whole column (header + every row), one crossing
+  // hovering a cell: whole row (title + result + every signal) and whole column (header + every row), one crossing
   await cell.hover()
   const tip = ui.locator('[data-cell-tip]')
   const hoverCard = (await tip.count()) === 1 && /Click for details/.test(await tip.innerText()) && (await cell.getAttribute('title')) === null
@@ -405,6 +415,6 @@ if (!KEEP) {
   console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
-const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

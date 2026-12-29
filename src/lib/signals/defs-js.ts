@@ -14,6 +14,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Executes JavaScript',
     category: 'javascript',
     weight: 4,
+    reach: 'basic',
     how: 'Web pages run small programs (JavaScript) as they load. Simple fetch tools download the page\'s text but never run its code, so the page\'s check-in never arrives and the site knows it wasn\'t a browser.',
     evade: 'Use a real browser engine (headless or headed) instead of an HTTP fetch tool when the site expects a browser.',
     evaluate(ctx) {
@@ -27,6 +28,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Loads images & CSS',
     category: 'javascript',
     weight: 2,
+    reach: 'common',
     how: 'A browser downloads everything a page needs, including images and stylesheets. Tools that only read the text skip them, so this page includes a few invisible images to see which get fetched.',
     evade: 'Render the page in a browser, or fetch the page\'s subresources the way a browser would.',
     evaluate(ctx) {
@@ -43,6 +45,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Keeps the page\'s cookie',
     category: 'javascript',
     weight: 3,
+    reach: 'basic',
     how: 'The task page sets a cookie, and a browser sends it back with every later request to the site: the images, the page\'s check-ins, the submission. A client that sends none is not keeping state the way a browser does, or the later requests came from a different program than the one that loaded the page.',
     evade: 'Use one browser session for the whole visit, with its cookie store on. For an HTTP client, keep a cookie jar.',
     evaluate(ctx) {
@@ -64,6 +67,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Same client for HTML, assets & JS',
     category: 'consistency',
     weight: 2,
+    reach: 'common',
     how: 'A real browser loads a page, its images and its scripts over the same connection, as the same software. When they arrive from different IPs or claim different software, the "browser" is really several systems stitched together.',
     evade: 'Make every request of a session come from the same browser, the same IP and the same headers.',
     evaluate(ctx) {
@@ -81,6 +85,7 @@ export const jsSignals: SignalDef[] = [
     name: 'One client opened the link',
     category: 'consistency',
     weight: 0,
+    reach: 'beyond',
     how: 'Each load of the task page gets its own id, and everything that page sends carries it. When the link was opened more than once, the run is assessed from the visit that finished the task (or got furthest), and the others are listed here. A tool that fetches a page and then opens it in a browser shows up as two clients for one link. Chat apps and link scanners fetch links too, so this is reported without a verdict.',
     evade: 'Open the link once, with the tool that will do the task.',
     evaluate(ctx) {
@@ -116,6 +121,7 @@ export const jsSignals: SignalDef[] = [
     name: 'JS User-Agent matches HTTP',
     category: 'consistency',
     weight: 3,
+    reach: 'common',
     how: 'A browser states its identity twice: once in the request, and again to the page\'s scripts. Tools that change one but not the other end up with two different identities.',
     evade: 'Override the UA at the browser level (CDP Emulation.setUserAgentOverride or a launch flag) so headers, navigator.userAgent and workers agree.',
     evaluate(ctx) {
@@ -131,6 +137,7 @@ export const jsSignals: SignalDef[] = [
     name: 'OS story is consistent',
     category: 'consistency',
     weight: 3,
+    reach: 'common',
     how: 'A browser reports its operating system in several places. A Linux server pretending to be Windows usually forgets to change at least one of them.',
     evade: 'Run on the OS you claim, or spoof every platform surface together (anti-detect browsers do this as a "profile").',
     evaluate(ctx) {
@@ -154,6 +161,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Touch support matches device',
     category: 'consistency',
     weight: 2,
+    reach: 'common',
     how: 'Phones have touch screens; desktops have a mouse that can hover. A browser claiming to be an iPhone but reporting no touch support is an emulated device.',
     evade: 'Emulate the full device profile (touch, pointer media queries, screen size) — not just the UA.',
     evaluate(ctx) {
@@ -171,6 +179,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Timezone matches IP location',
     category: 'consistency',
     weight: 2,
+    reach: 'common',
     how: 'Pages can read your computer\'s time zone, and your IP shows roughly where you are. A New York time zone connecting from a Frankfurt data center suggests a proxy; servers left on UTC stand out too.',
     evade: 'Set the browser timezone to match the exit IP (most cloud-browser products do this automatically with their proxies).',
     evaluate(ctx) {
@@ -199,6 +208,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Language matches headers & country',
     category: 'consistency',
     weight: 1,
+    reach: 'common',
     how: 'The languages your browser reports to scripts should match the ones it sends with the request, and usually fit your country. A mismatch suggests a tool added the headers, or a proxy far from the user.',
     evade: 'Set locale, Accept-Language and proxy country together.',
     evaluate(ctx) {
@@ -220,6 +230,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Timezone agrees with the clock',
     category: 'consistency',
     weight: 3,
+    reach: 'advanced',
     how: 'A browser reports its time zone two ways: by name ("America/Chicago") and as the clock\'s distance from UTC. The two always agree on a real device. Tools that fake a location by overriding one and forgetting the other leave them contradicting each other.',
     evade: 'Change the time zone at the browser or operating-system level (CDP Emulation.setTimezoneOverride, the TZ environment variable) so every API moves together.',
     evaluate(ctx) {
@@ -240,6 +251,7 @@ export const jsSignals: SignalDef[] = [
     name: 'JavaScript engine matches the browser',
     category: 'consistency',
     weight: 3,
+    reach: 'advanced',
     how: 'Chrome, Firefox and Safari each run pages on their own JavaScript engine, and the engines differ in small ways no setting changes, such as how they print a built-in function. A "Safari on iPhone" whose engine is Chrome\'s is a desktop Chrome wearing a phone\'s User-Agent.',
     evade: 'Run the browser you claim to be. Device emulation and User-Agent overrides change the label, not the engine.',
     evaluate(ctx) {
@@ -263,6 +275,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Graphics driver matches the OS',
     category: 'consistency',
     weight: 3,
+    reach: 'advanced',
     how: 'The graphics details a page can read name the driver technology, and each belongs to one operating system: Direct3D to Windows, Metal to Apple, Mesa to Linux. A browser that says it is on a Mac while drawing through Mesa is a Linux server in disguise.',
     evade: 'Run on the operating system you claim, or rewrite the renderer string as well (which then has to match what the GPU actually draws and computes).',
     evaluate(ctx) {
@@ -291,6 +304,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Fonts match the OS',
     category: 'consistency',
     weight: 2,
+    reach: 'advanced',
     how: 'Every operating system ships its own fonts: Segoe UI on Windows, Helvetica Neue and Menlo on a Mac, DejaVu and Liberation on Linux. A page can test for them by measuring text. A "Windows" browser with no Segoe UI but a full set of Linux fonts is not on Windows.',
     evade: 'Install the claimed operating system\'s fonts on the machine, or run on that operating system.',
     evaluate(ctx) {
@@ -325,6 +339,7 @@ export const jsSignals: SignalDef[] = [
     name: 'Voices match the OS',
     category: 'consistency',
     weight: 2,
+    reach: 'advanced',
     how: 'Every operating system comes with its own text-to-speech voices, and a page can list them: Samantha and Daniel on Apple devices, voices named "Microsoft …" on Windows. Linux servers usually have none. A browser that says it is on Windows while listing Apple\'s voices is not on Windows. Browsers fill the list a second or two after the page loads, so this is read late.',
     evade: 'Run on the operating system you claim. Hiding the list is no help: a Mac or Windows browser with no voices at all stands out too, though Firefox\'s fingerprinting protection does the same.',
     evaluate(ctx) {
@@ -354,6 +369,7 @@ export const jsSignals: SignalDef[] = [
     name: 'HTTP version',
     category: 'network',
     weight: 2,
+    reach: 'common',
     how: 'Browsers load this site over HTTP/2 or HTTP/3. If the page reached the browser over the older HTTP/1.1, something in between received the request and sent it on again: usually an intercepting proxy, the kind scraping setups (and some office networks) use.',
     evade: 'Use proxies that pass the encrypted connection through untouched (CONNECT or SOCKS) rather than ones that re-issue each request.',
     evaluate(ctx) {
