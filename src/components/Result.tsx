@@ -2,7 +2,7 @@
  * A run's result: which of the four it got, and what put it there. Shared by the matrix, the
  * run page and the live /signals page, so the same words explain it everywhere.
  */
-import { CAUGHT_AT, CONCLUSIVE_WEIGHT, RESULT_UNFINISHED, REACH_META, RESULT_LEVELS, SITE_REACH, resultLevel, type Flag, type ResultTone, type SiteReach, type Verdict } from '~/lib/signals'
+import { CAUGHT_AT, CONCLUSIVE_WEIGHT, RESULT_UNFINISHED, REACH_META, RESULT_LEVELS, RISK_BAND, SITE_REACH, resultLevel, type Flag, type ResultTone, type SiteReach, type Verdict } from '~/lib/signals'
 
 export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: string; bar: string }> = {
   pass: { text: 'text-pass', border: 'border-pass/40', bar: 'bg-pass' },
@@ -15,13 +15,12 @@ export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: str
 export const verdictTone = (v: Pick<Verdict, 'level'>): ResultTone | 'none' => (v.level === null ? 'none' : resultLevel(v.level).tone)
 
 /**
- * Four bars, and more is better, as on a signal or battery indicator: all four for a run that looks human,
- * one for a run nearly every site can tell is a bot. A bar is lost for each kind of site that would catch
- * the run. None lit means there is no result yet.
+ * Bot risk as four bars, and more is worse: one green bar for a run that looks human, and a bar more for
+ * each kind of site that would catch it, up to four red ones. None lit means there is no result yet.
  */
 export function ResultMeter({ verdict, className = '' }: { verdict: Pick<Verdict, 'level'>; className?: string }) {
   const tone = TONE_STYLE[verdictTone(verdict)]
-  const lit = verdict.level === null ? 0 : RESULT_LEVELS.length + 1 - verdict.level
+  const lit = verdict.level ?? 0
   return (
     <span className={`inline-flex gap-0.5 ${className}`} aria-hidden="true" data-result-meter={lit}>
       {RESULT_LEVELS.map((r, i) => (
@@ -45,25 +44,34 @@ export function ResultBadge({
   if (size === 'lg')
     return (
       <div className={`rounded-2xl border ${tone.border} px-5 py-4`} data-result-level={verdict.level ?? ''} data-result-pending={verdict.pending ? '' : undefined}>
-        <div className="text-xs uppercase tracking-wider text-ink-400">Result</div>
-        <div className={`mt-1 font-display text-2xl leading-tight font-semibold ${tone.text}`}>{verdict.label}</div>
+        <div className="text-xs uppercase tracking-wider text-ink-400">Bot risk</div>
+        <div className="mt-1 flex items-baseline gap-1.5">
+          <span className={`font-display text-4xl leading-none font-semibold tabular-nums ${tone.text}`} data-result-score={verdict.score ?? ''}>
+            {verdict.score ?? '—'}
+          </span>
+          {verdict.score !== null && <span className="text-sm text-ink-500">of 100</span>}
+        </div>
         <ResultMeter verdict={verdict} className="mt-3 flex w-full" />
-        <div className="mt-3 text-sm text-ink-300">{verdict.meaning}</div>
+        <div className={`mt-3 font-medium ${tone.text}`}>{verdict.label}</div>
+        <div className="mt-1 text-sm text-ink-300">{verdict.meaning}</div>
       </div>
     )
+  // no result: an empty box. The pill beside the run's title says why.
+  if (verdict.score === null)
+    return (
+      <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs ${tone.text} ${tone.border}`} title={nativeTitle ? verdict.label : undefined} data-result-level="" data-result-pending={verdict.pending ? '' : undefined}>
+        —
+      </span>
+    )
   return (
-    <span
-      className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs whitespace-nowrap ${tone.text} ${tone.border} ${verdict.pending ? 'animate-pulse' : ''}`}
-      title={nativeTitle ? verdict.label : undefined}
-      data-result-level={verdict.level ?? ''}
-      data-result-pending={verdict.pending ? '' : undefined}
-    >
-      {verdict.pending ? 'Running' : verdict.level === null ? '—' : resultLevel(verdict.level).short}
+    <span className="inline-flex w-9 flex-col items-stretch gap-1" title={nativeTitle ? `Bot risk ${verdict.score} of 100: ${verdict.label}` : undefined} data-result-level={verdict.level ?? ''} data-result-score={verdict.score}>
+      <span className={`text-center font-mono text-sm leading-none font-semibold tabular-nums ${tone.text}`}>{verdict.score}</span>
+      <ResultMeter verdict={verdict} className="flex" />
     </span>
   )
 }
 
-/** The four results, best first: the matrix column's legend and the "how is this worked out" lists. */
+/** The four results, lowest risk first, each with its range of scores: the matrix column's legend and the "how is this worked out" lists. */
 export function ResultScale({ current }: { current?: number | null }) {
   return (
     <ul className="space-y-1.5" data-result-scale>
@@ -71,7 +79,7 @@ export function ResultScale({ current }: { current?: number | null }) {
         <li key={r.level} className={`grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 ${current != null && current !== r.level ? 'opacity-60' : ''}`} data-level={r.level}>
           <ResultMeter verdict={r} className="mt-[0.45em] flex" />
           <span>
-            <span className="font-medium text-ink-100">{r.label}</span>
+            <span className="font-medium text-ink-100">{r.label}</span> <span className="font-mono text-ink-500">{RISK_BAND[r.level].join('–')}</span>
             <span className="block text-ink-400">{r.meaning}</span>
           </span>
         </li>
@@ -88,8 +96,10 @@ export function ResultMethod({ className = '' }: { className?: string }) {
       A fail counts the check's weight (1–5) and a warn half. A kind of site catches a visitor once the checks it runs add up
       to enough: {CAUGHT_AT.basic} for a basic filter, {CAUGHT_AT.common} for a site with bot protection, {CAUGHT_AT.advanced} for the strictest
       sites. One conclusive tell (weight {CONCLUSIVE_WEIGHT}) is enough at any of them. The result is the widest kind of site that would catch the
-      visit, so passing most checks never averages a clear tell away. A few readings no site is known to take are shown for information and
-      never counted.
+      visit, so passing most checks never averages a clear tell away. The result sets the range the bot risk falls in, and how much was
+      flagged sets where: a run nobody would act on is placed by how close it came, and a run that was caught by how much was flagged beyond
+      what it took. The number says more was flagged, not how much likelier a block is. A few readings no site is known to take are shown for
+      information and never counted.
     </p>
   )
 }

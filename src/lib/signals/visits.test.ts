@@ -297,8 +297,8 @@ describe('the note for the agent', () => {
     // the hidden word is reported apart from the findings, as something no site checks
     expect(note.slice(use)).not.toContain('Types only what is on screen')
     expect(note).toMatch(/Not scored, since no site is known to check it: Typed "/)
-    expect(note).toContain('Result: "Many sites can tell".')
-    expect(note).toContain('best first: Looks human, Strictest sites can tell, Many sites can tell, Nearly every site can tell')
+    expect(note).toMatch(/Result: bot risk 6\d of 100, "Many sites can tell"\./)
+    expect(note).toContain('Lower is better. The four results and their ranges: Looks human 0–39, Strictest sites can tell 40–59, Many sites can tell 60–79, Nearly every site can tell 80–100')
     expect(note).toContain('Not scored: Also opened by 1 other client')
     expect(note).not.toMatch(/Playwright|ghost-cursor|--disable/) // what was seen, not how to get around it
   })

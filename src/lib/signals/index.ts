@@ -46,7 +46,7 @@ export const SIGNALS_BY_CATEGORY = CATEGORY_ORDER.map((c) => ({
   signals: SIGNALS.filter((s) => s.category === c),
 }))
 
-/** 1 = looks human … 4 = nearly every site can tell. A rank, best first; it is never shown as a number. */
+/** 1 = looks human … 4 = nearly every site can tell. A rank, best first; the number shown is the bot risk, not this. */
 export type ResultLevel = 1 | 2 | 3 | 4
 
 /** The kinds of site a run can be caught by, widest first (`beyond` is this benchmark, not a site). */
@@ -81,6 +81,32 @@ export const RESULT_LEVELS = [
 export type ResultTone = (typeof RESULT_LEVELS)[number]['tone']
 
 export const resultLevel = (level: ResultLevel) => RESULT_LEVELS[level - 1]
+
+/**
+ * Bot risk, 0 to 100: the one number for a run. The result sets the band and what was flagged sets the
+ * place inside it, so the number never disagrees with the result, and two runs with the same result can
+ * still be told apart. A run that looks human has the widest band, which keeps every run a site would
+ * act on at 40 or above.
+ *
+ * It is not a probability. The weights and thresholds behind it are a judgment, so a higher number means
+ * more was flagged, and says nothing measured about how much likelier a block is.
+ */
+export const RISK_BAND: Record<ResultLevel, readonly [number, number]> = { 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] }
+
+/** Evidence past what it took to be caught that puts a run halfway up its band. */
+const RISK_HALFWAY = 8
+
+/**
+ * `total` is everything flagged, a fail at its weight and a warn at half. A run nobody would act on is
+ * placed by how close it came to what the strictest sites act on. A run that was caught is placed by how
+ * much was flagged beyond what it took, on a curve that flattens, so each further tell adds a little less.
+ */
+export function riskScore(level: ResultLevel, caughtAt: SiteReach | null, total: number): number {
+  const [lo, hi] = RISK_BAND[level]
+  const over = caughtAt === null ? 0 : Math.max(0, total - CAUGHT_AT[caughtAt])
+  const part = caughtAt === null ? total / CAUGHT_AT.advanced : over / (over + RISK_HALFWAY)
+  return Math.max(lo, Math.min(hi, Math.round(lo + part * (hi + 1 - lo))))
+}
 
 /**
  * How much evidence each kind of site needs before it acts, counted over the checks it runs: its own and
@@ -125,6 +151,8 @@ export interface Verdict {
   pending: boolean
   label: string
   meaning: string
+  /** bot risk, 0 to 100, in the band its level sets; null with no result */
+  score: number | null
   /** the widest kind of site that would catch the run; null when none would, or with no data */
   caughtAt: SiteReach | null
   /** every flagged check: widest reach first, then the most telling */
@@ -165,11 +193,11 @@ export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
   const within = (reach: SiteReach) => flags.filter((f) => rank(f.reach) <= rank(reach))
   for (const reach of SITE_REACH) seen[reach] = within(reach).reduce((n, f) => n + f.points, 0)
 
-  if (!measured) return { level: null, pending: false, label: NO_RESULT, meaning: 'Nothing has been observed for this run.', caughtAt: null, flags, deciding: [], seen, measured }
+  if (!measured) return { level: null, pending: false, label: NO_RESULT, meaning: 'Nothing has been observed for this run.', score: null, caughtAt: null, flags, deciding: [], seen, measured }
 
   const done = (level: ResultLevel, caughtAt: SiteReach | null, deciding: Flag[]): Verdict => {
     const r = resultLevel(level)
-    return { level, pending: false, label: r.label, meaning: r.meaning, caughtAt, flags, deciding, seen, measured }
+    return { level, pending: false, label: r.label, meaning: r.meaning, score: riskScore(level, caughtAt, seen.advanced), caughtAt, flags, deciding, seen, measured }
   }
   for (const reach of SITE_REACH) {
     const its = within(reach)
@@ -187,7 +215,7 @@ export const RESULT_PENDING = 'In progress'
  * a browser reads as a fetcher for its first moments, and an agent as a person until it starts typing.
  */
 export function pendingVerdict(v: Verdict): Verdict {
-  return { ...v, level: null, pending: true, label: RESULT_PENDING, meaning: 'The result appears when the task is finished, or five minutes after the visitor was last heard from.', caughtAt: null, deciding: [] }
+  return { ...v, level: null, pending: true, label: RESULT_PENDING, meaning: 'The result appears when the task is finished, or five minutes after the visitor was last heard from.', score: null, caughtAt: null, deciding: [] }
 }
 
 export const RESULT_UNFINISHED = 'No result: did not finish'
@@ -200,7 +228,7 @@ export const RESULT_UNFINISHED = 'No result: did not finish'
  * reached. It gets no result. A run caught before it stopped keeps its result: what it did was enough.
  */
 export function unfinishedVerdict(v: Verdict): Verdict {
-  return { ...v, level: null, pending: false, label: RESULT_UNFINISHED, meaning: 'The agent stopped before finishing the task and nothing it did so far gave it away. Too few checks ran to say how sites would treat it. Try the run again.', caughtAt: null, deciding: [] }
+  return { ...v, level: null, pending: false, label: RESULT_UNFINISHED, meaning: 'The agent stopped before finishing the task and nothing it did so far gave it away. Too few checks ran to say how sites would treat it. Try the run again.', score: null, caughtAt: null, deciding: [] }
 }
 
 export interface RunAnalysis {

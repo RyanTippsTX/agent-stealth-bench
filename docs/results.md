@@ -1,17 +1,17 @@
 # How a run gets its result
 
-A run ends with one of four results. Each says who would be able to tell that the visitor was a bot, which is an estimate of how sites would treat it and not a verdict of our own. This replaced a 0 to 100 risk score, for a reason the first runs against real agents made plain (see [Why not an average](#why-not-an-average)).
+A run ends with one of four results. Each says who would be able to tell that the visitor was a bot, which is an estimate of how sites would treat it and not a verdict of our own. This replaced a 0 to 100 score that was an average, for a reason the first runs against real agents made plain (see [Why not an average](#why-not-an-average)). A number from 0 to 100 is shown again, but it is taken from the result and can never disagree with it (see [The number](#the-number)).
 
 The same three labels as in [`advanced-signals.md`](advanced-signals.md) are used here: **Measured** (run for this note, December 2026), **Source** (read, not run) and **Untested**.
 
 ## The four results
 
-| Result | Meter | What it means | When a run gets it |
-|---|---|---|---|
-| Looks human | 4 bars | Nothing measured here sets it apart from a person. | No kind of site saw enough |
-| Strictest sites can tell | 3 bars | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
-| Many sites can tell | 2 bars | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
-| Nearly every site can tell | 1 bar | Virtually every site that checks at all would know. | Even a basic filter saw enough |
+| Result | Bot risk | Meter | What it means | When a run gets it |
+|---|---|---|---|---|
+| Looks human | 0–39 | 1 bar | Nothing measured here sets it apart from a person. | No kind of site saw enough |
+| Strictest sites can tell | 40–59 | 2 bars | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
+| Many sites can tell | 60–79 | 3 bars | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
+| Nearly every site can tell | 80–100 | 4 bars | Virtually every site that checks at all would know. | Even a basic filter saw enough |
 
 Sites that do not check at all are outside the scale: every visitor passes those.
 
@@ -45,7 +45,18 @@ Three examples, each covered in `src/lib/signals/verdict.test.ts`:
 
 A run that is still in progress has no result. Checks flip both ways during a visit (a browser reads as a fetcher until its JavaScript reports, an agent as a person until it types), so the result appears when the task is finished, or five minutes after the visitor was last heard from. Until then the run lists what has been flagged so far.
 
-The results are shown by name and as a four-bar meter on which more is better, as on a signal or battery indicator: four bars for a run that looks human, and one bar fewer for each kind of site that would catch it. No number is shown. An empty meter means there is no result yet.
+## The number
+
+Each result is shown as "bot risk": a number from 0 to 100, a four-bar meter on which more is worse (one green bar for a run that looks human, and a bar more for each kind of site that would catch it, up to four red ones), and the result by name. An empty meter means there is no result yet.
+
+The number exists so that two runs with the same result can be told apart. The result sets its range, and what was flagged sets the place inside:
+
+- **Looks human, 0 to 39.** Placed by how close the run came to what the strictest sites act on: everything flagged, out of the 3 they need. One 1-point warn is 13; the most a run can have and still look human, 2.5 points, is 33.
+- **The three caught results, 20 points each.** Placed by how much was flagged beyond what it took to be caught, on a curve that flattens: 8 points beyond is halfway up the range, and each further tell adds a little less. A run caught on exactly enough sits at the bottom of its range (40, 60 or 80).
+
+The range for "Looks human" is the widest on purpose: every run that some site would act on is then at 40 or above, well apart from the runs nobody would act on.
+
+The number is not a probability and is not calibrated against any site. The weights and thresholds behind it are a judgment, so 72 against 64 means more was flagged, and says nothing measured about how much likelier a block is. Because it is taken from the result, it cannot do what the old average did and rate a run with a clear tell as low risk.
 
 Results are worked out when a run is read, from the raw events stored with it. So a change to a check, a weight or a threshold re-scores every stored run, and no migration is needed.
 

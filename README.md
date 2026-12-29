@@ -4,7 +4,7 @@
 
 Click **Test my agent**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a short task: type a phrase, drag a slider, scroll down, then press and hold Finish. Meanwhile the page records the same signals a bot-detection system would use.
 
-**Dashboard** (`/dashboard`) is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and one of four results, from "Looks human" to "Nearly every site can tell". Beside each run's title a pill gives its state: "Waiting for visit", "In progress", "Didn't finish" or "Page error"; a finished run has none. A waiting run never expires. The page checks for its visit for an hour after it was created or its prompt was last copied, and for 15 minutes after the page is opened, so coming back to it later still picks the visit up. "Caught by" stays empty until there is a result. The task lets every agent finish (the third try at the phrase, the slider or the hold goes through), so "Didn't finish" means the agent quit or the page broke, and the run is worth redoing. The run says which: the page hit an error, the agent read the page without using the form or the link, it opened the page and did nothing more, or it stopped at step 1, 2 or 3. Such a run keeps a result only if it was caught before it stopped. The matrix has a compact view, which fits every scored check on one screen and leaves out the fingerprints (they count toward no result), and a detailed view with every column named. A finished run with something flagged also offers its findings as a short note to paste to your agent; the task page itself never shows a result, so an agent learns how it did only if you pass it on. **Signals** (`/signals`) explains every signal and runs the live ones on your own session. **Fingerprint** (`/fingerprint`) is a demo of recognising one device across different browsers.
+**Dashboard** (`/dashboard`) is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and one of four results, from "Looks human" to "Nearly every site can tell". Beside each run's title a pill gives its state: "Waiting for visit", "In progress", "Completed", "Didn't finish" or "Page error". A waiting run never expires. The page checks for its visit for an hour after it was created or its prompt was last copied, and for 15 minutes after the page is opened, so coming back to it later still picks the visit up. "Bot risk" stays empty until there is a result. The task lets every agent finish (the third try at the phrase, the slider or the hold goes through), so "Didn't finish" means the agent quit or the page broke, and the run is worth redoing. The run says which: the page hit an error, the agent read the page without using the form or the link, it opened the page and did nothing more, or it stopped at step 1, 2 or 3. Such a run keeps a result only if it was caught before it stopped. The matrix has a compact view, which fits every scored check on one screen and leaves out the fingerprints (they count toward no result), and a detailed view with every column named. A finished run with something flagged also offers its findings as a short note to paste to your agent; the task page itself never shows a result, so an agent learns how it did only if you pass it on. **Signals** (`/signals`) explains every signal and runs the live ones on your own session. **Fingerprint** (`/fingerprint`) is a demo of recognising one device across different browsers.
 
 Built for a Supabase hackathon. The docs:
 
@@ -100,14 +100,16 @@ If it needs new raw data, add the field in `src/probe/*` and to `src/lib/probe-t
 
 ## Results
 
-A run gets one of four results. Each says who would be able to tell that the visitor was a bot. They are shown by name and as a four-bar meter on which more is better:
+A run gets a bot risk from 0 to 100, lower being better, and one of four results that says who would be able to tell that the visitor was a bot. The result sets the range the number falls in, and how much was flagged sets where in it, so the two never disagree. They are shown as the number, a four-bar meter on which more is worse, and the result by name:
 
-| Result | Meter | Who would catch it |
-|---|---|---|
-| Looks human | 4 bars | Nobody |
-| Strictest sites can tell | 3 bars | Sites with the most advanced bot detection |
-| Many sites can tell | 2 bars | Sites with bot protection |
-| Nearly every site can tell | 1 bar | Any site that checks at all |
+| Result | Bot risk | Meter | Who would catch it |
+|---|---|---|---|
+| Looks human | 0–39 | 1 bar, green | Nobody |
+| Strictest sites can tell | 40–59 | 2 bars, amber | Sites with the most advanced bot detection |
+| Many sites can tell | 60–79 | 3 bars, orange | Sites with bot protection |
+| Nearly every site can tell | 80–100 | 4 bars, red | Any site that checks at all |
+
+The number is for telling apart two runs with the same result. It is not a probability: a higher one means more was flagged.
 
 Each signal has a weight from 1 to 5 and a `reach`: whether nearly every site that checks runs a check like it (`basic`), sites with bot protection do (`common`), or only the strictest sites do (`advanced`). A fail counts the weight and a warn half. A kind of site acts once the checks it runs add up to enough: 6 for a basic filter, 4 for a site with bot protection, 3 for the strictest sites. One weight-5 fail, such as a bot User-Agent, `webdriver=true` or synthetic events, is enough alone. The result is the widest kind of site that would act. A few readings that no site is known to take (`beyond`) are shown for information and never scored.
 

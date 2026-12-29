@@ -225,8 +225,7 @@ export function RunPrompt({ prompt, runId, waiting, tall = false }: { prompt: st
           aria-multiline
           aria-labelledby="run-prompt-label"
           tabIndex={0}
-          onFocus={selectAll}
-          className={`${tall ? 'h-48' : 'h-22'} min-h-14 resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 select-all [overflow-wrap:anywhere] focus:border-signal focus:outline-none`}
+          className={`${tall ? 'h-48' : 'h-22'} min-h-14 resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 [overflow-wrap:anywhere] focus:border-signal focus:outline-none`}
           data-prompt-text
         >
           {/* keeps the first lines clear of the Copy button */}

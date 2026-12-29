@@ -23,6 +23,8 @@
   --color-fail: #f87171;
   /* between warn and fail: the third of the four results */
   --color-serious: #fb923c;
+  /* a run worth redoing: apart from the four result colors */
+  --color-redo: #c4b5fd;
   --color-info: #93c5fd;
 
   /* a bottom drawer opening */

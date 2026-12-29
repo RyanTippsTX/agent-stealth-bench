@@ -211,7 +211,10 @@ check('run page: prompt and notes are visible fields', (await page.textContent('
 await page.click('[data-copy-prompt]')
 check('run page copies the prompt', (await clipboard()) === r2.prompt)
 await page.click('[data-prompt-text]', { position: { x: 30, y: 50 } })
-check('clicking the prompt selects all of it', (await page.evaluate(() => getSelection()?.toString().trim())) === r2.prompt.trim())
+const afterClick = await page.evaluate(() => getSelection()?.toString() ?? '')
+await page.dblclick('[data-prompt-text]', { position: { x: 60, y: 18 } }) // a word on the first line
+const afterDouble = await page.evaluate(() => getSelection()?.toString().trim() ?? '')
+check('clicking the prompt selects nothing, and a part of it can be selected alone', afterClick === '' && afterDouble.length > 0 && afterDouble.length < r2.prompt.trim().length && r2.prompt.includes(afterDouble), JSON.stringify({ afterClick, afterDouble }))
 check('run page: no pencil, no side delete button; a ⋯ menu instead', (await page.locator('[data-row-menu]').count()) === 1 && (await page.locator('[data-run-aside] [data-delete-run]').count()) === 0)
 await page.click('[data-row-menu]')
 check('run page ⋯ menu: Rename and Delete only', (await page.locator('[data-row-menu-list] [role=menuitem]').allInnerTexts()).join() === 'Rename,Delete run…')
@@ -346,6 +349,15 @@ check('revisits, pixels and re-submits record nothing', (await events()) === bef
 await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
 await page.waitForTimeout(800)
 check('dashboard shows the run completed, without Copy prompt', (await page.getAttribute(`[data-run-row="${r2.id}"] [data-run-state]`, 'data-run-state')) === 'completed' && (await page.locator(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`).count()) === 0)
+const doneRow = {
+  pill: await page.innerText(`[data-run-row="${r2.id}"] [data-run-state]`),
+  score: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-score]`, 'data-result-score')),
+  level: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-level]`, 'data-result-level')),
+  bars: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-meter]`, 'data-result-meter')),
+  head: (await page.innerText('[data-result-header]')).trim().toLowerCase(),
+}
+const band = { 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] }[doneRow.level]
+check('a finished run has a "Completed" pill, and a bot risk number in the range its result sets, with a bar per level', doneRow.pill === 'Completed' && doneRow.head === 'bot risk' && !!band && doneRow.score >= band[0] && doneRow.score <= band[1] && doneRow.bars === doneRow.level, JSON.stringify(doneRow))
 await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
 await page.waitForSelector('[data-prompt-text]')
 check('run page: notes kept after reload', (await page.inputValue('[data-run-notes-input]')).endsWith('Edited with the keyboard'))

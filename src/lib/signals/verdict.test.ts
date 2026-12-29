@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, SITE_REACH, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, pendingVerdict, type EvaluatedSignal, type SignalStatus } from './index'
+import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, RISK_BAND, SITE_REACH, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, pendingVerdict, riskScore, type EvaluatedSignal, type SignalStatus } from './index'
 
 /** Every scored signal passing, except the ones named. */
 function signals(flagged: Record<string, SignalStatus> = {}): EvaluatedSignal[] {
@@ -161,5 +161,46 @@ describe('what one fail is enough for', () => {
     expect(alone('hdr_accept')).toBe(null)
     expect(alone('decoy_word')).toBe(null) // no site runs it, so it is not scored
     expect(alone('fp_canvas')).toBe(null) // not scored
+  })
+})
+
+describe('bot risk, the number', () => {
+  const score = (flagged: Record<string, SignalStatus> = {}) => verdict(flagged).score
+  it('is 0 with nothing flagged and has none without a result', () => {
+    expect(score()).toBe(0)
+    expect(computeVerdict(SIGNALS.map((s) => ({ id: s.id, status: 'na' as const, summary: '' }))).score).toBeNull()
+    expect(pendingVerdict(verdict({ ua_bot_keyword: 'fail' })).score).toBeNull()
+  })
+  it('stays in the range its result sets, so the two never disagree', () => {
+    expect(RISK_BAND).toEqual({ 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] })
+    for (const flagged of [{}, { task_timing: 'warn' }, { mouse_path: 'fail' }, { honeypot_field: 'fail' }, { ip_reputation: 'fail' }, { ua_bot_keyword: 'fail' }] as Record<string, SignalStatus>[]) {
+      const v = verdict(flagged)
+      const [lo, hi] = RISK_BAND[v.level!]
+      expect(v.score, JSON.stringify(flagged)).toBeGreaterThanOrEqual(lo)
+      expect(v.score, JSON.stringify(flagged)).toBeLessThanOrEqual(hi)
+    }
+    // every scored check failing at once is still within the top range
+    expect(score(Object.fromEntries(SIGNALS.filter((s) => s.weight).map((s) => [s.id, 'fail' as const])))).toBe(100)
+  })
+  it('rises with what was flagged, inside one result', () => {
+    // looks human: a small tell moves it, and it stays under 40
+    expect(score({ task_timing: 'warn' })).toBeGreaterThan(0)
+    expect(score({ task_timing: 'warn', window_geometry: 'warn' })).toBeGreaterThan(score({ task_timing: 'warn' })!)
+    // caught by the strictest sites: a second tell that only they look for raises it within 40 to 59
+    const one = verdict({ mouse_path: 'fail' })
+    const two = verdict({ mouse_path: 'fail', slider_drag: 'fail' })
+    expect([one.level, two.level]).toEqual([2, 2])
+    expect(one.score).toBe(40)
+    expect(two.score).toBeGreaterThan(one.score!)
+  })
+  it('never falls when more is flagged', () => {
+    for (const [level, caughtAt] of [[1, null], [2, 'advanced'], [3, 'common'], [4, 'basic']] as const) {
+      let last = -1
+      for (let total = caughtAt ? CAUGHT_AT[caughtAt] : 0; total <= (caughtAt ? 200 : 2.5); total += 0.5) {
+        const n = riskScore(level, caughtAt, total)
+        expect(n).toBeGreaterThanOrEqual(last)
+        last = n
+      }
+    }
   })
 })

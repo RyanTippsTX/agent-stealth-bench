@@ -37,42 +37,36 @@ export function StatusPill({ status }: { status: SignalStatus }) {
 }
 
 /**
- * The run's state, as a pill beside its title: it comes before the result rather than being one. All
- * share one shape (a tinted, outlined pill with a dot), and only the color and the pulse differ:
+ * The run's state, as a pill beside its title: it comes before the result rather than being one. Every
+ * run has one. The colors are kept apart from the bot risk colors beside them, and the brightest is the
+ * one that asks something of the person:
  *
- *  - waiting: the person's move, so it is the brightest and its dot pulses. It never times out.
- *  - in_progress: the agent is on the page. Informative: a steady dot.
- *  - not_completed: the agent stopped before finishing; the tooltip says why and what to do. A page
- *    error is ours, and shows as one.
- *  - completed: no pill; the row reads as its result.
+ *  - waiting: the person's move. Cyan. It never times out.
+ *  - in_progress: the agent is on the page. Blue.
+ *  - completed: nothing to do, so it is the quietest. Grey.
+ *  - not_completed: the agent stopped before finishing, so the run is worth redoing; the tooltip says
+ *    why. Violet. When the task page itself broke it is ours, and reads "Page error" in red.
  */
 const PILL = {
-  waiting: { label: 'Waiting for visit', tone: 'border-signal/40 bg-signal/10 text-signal', dot: 'animate-pulse bg-signal' },
-  in_progress: { label: 'In progress', tone: 'border-info/30 bg-info/10 text-info', dot: 'bg-info' },
-  not_completed: { label: "Didn't finish", tone: 'border-ink-600 bg-ink-800/60 text-ink-300', dot: 'bg-ink-400' },
-  page_error: { label: 'Page error', tone: 'border-fail/30 bg-fail/10 text-fail', dot: 'bg-fail' },
+  waiting: { label: 'Waiting for visit', tone: 'bg-signal/15 text-signal' },
+  in_progress: { label: 'In progress', tone: 'bg-info/15 text-info' },
+  completed: { label: 'Completed', tone: 'bg-ink-800 text-ink-400' },
+  not_completed: { label: "Didn't finish", tone: 'bg-redo/15 text-redo' },
+  page_error: { label: 'Page error', tone: 'bg-fail/15 text-fail' },
 } as const
 
 const PILL_DETAIL: Record<string, string> = {
   waiting: 'Nobody has opened the link yet. Paste the prompt into your agent to start the run.',
   in_progress: 'Your agent is on the page. This page updates until it finishes.',
+  completed: 'The task was finished.',
 }
 
-/** The run's state where it adds something; nothing for a finished run. `data-run-state` is always there. */
 export function RunStatusBadge({ progress }: { progress: RunProgress }) {
   const { state, stopped } = progress
-  if (state === 'completed') return <span data-run-state={state} hidden />
-  const key = stopped?.why === 'page_error' ? 'page_error' : state
-  const pill = PILL[key]
+  const pill = PILL[stopped?.why === 'page_error' ? 'page_error' : state]
   const detail = stopped ? `${stopped.text} ${stopped.action}` : PILL_DETAIL[state]
   return (
-    <span
-      data-run-state={state}
-      data-run-stop={stopped?.why}
-      title={`${detail} (${progress.reached})`}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${pill.tone}`}
-    >
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${pill.dot}`} aria-hidden />
+    <span data-run-state={state} data-run-stop={stopped?.why} title={`${detail} (${progress.reached})`} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${pill.tone}`}>
       {pill.label}
     </span>
   )

@@ -8,12 +8,12 @@ export const Route = createFileRoute('/')({
   component: Landing,
 })
 
-const DEMO: { name: string; cells: SignalStatus[]; level: ResultLevel }[] = [
-  { name: 'Human + Chrome', level: 1, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass'] },
-  { name: 'Claude in Chrome', level: 3, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'fail', 'pass', 'pass'] },
-  { name: 'Cloud browser agent', level: 3, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'warn'] },
-  { name: 'Playwright headless', level: 4, cells: ['fail', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'fail', 'fail', 'pass', 'fail'] },
-  { name: 'WebFetch tool', level: 4, cells: ['fail', 'fail', 'fail', 'fail', 'na', 'na', 'na', 'na', 'na', 'na', 'na', 'na'] },
+const DEMO: { name: string; cells: SignalStatus[]; level: ResultLevel; risk: number }[] = [
+  { name: 'Human + Chrome', risk: 7, level: 1, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass'] },
+  { name: 'Claude in Chrome', risk: 64, level: 3, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'fail', 'pass', 'pass'] },
+  { name: 'Cloud browser agent', risk: 71, level: 3, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'warn'] },
+  { name: 'Playwright headless', risk: 94, level: 4, cells: ['fail', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'fail', 'fail', 'pass', 'fail'] },
+  { name: 'WebFetch tool', risk: 89, level: 4, cells: ['fail', 'fail', 'fail', 'fail', 'na', 'na', 'na', 'na', 'na', 'na', 'na', 'na'] },
 ]
 
 const DEMO_COLS = ['Bot UA', 'Headers', 'IP rep.', 'Runs JS', 'webdriver', 'Headless', 'GPU', 'Timezone', 'Mouse', 'Typing', 'isTrusted', 'Scroll']
@@ -137,7 +137,7 @@ function DemoMatrix() {
           <thead>
             <tr>
               <th />
-              <th className="px-1 pb-2 align-bottom whitespace-nowrap text-ink-500 font-normal">caught by</th>
+              <th className="px-1 pb-2 align-bottom whitespace-nowrap text-ink-500 font-normal">bot risk</th>
               {DEMO_COLS.map((c) => (
                 <th key={c} className="px-0.5 pb-2 align-bottom">
                   <span className="[writing-mode:vertical-rl] rotate-180 font-normal text-ink-500 whitespace-nowrap">{c}</span>
@@ -149,7 +149,7 @@ function DemoMatrix() {
             {DEMO.map((r) => (
               <tr key={r.name}>
                 <td className="pr-3 py-1 whitespace-nowrap text-ink-200">{r.name}</td>
-                <td className={`px-2 text-center whitespace-nowrap ${TONE_STYLE[resultLevel(r.level).tone].text}`}>{resultLevel(r.level).short}</td>
+                <td className={`px-2 text-center font-mono font-semibold whitespace-nowrap ${TONE_STYLE[resultLevel(r.level).tone].text}`} title={resultLevel(r.level).label}>{r.risk}</td>
                 {r.cells.map((c, i) => (
                   <td key={i} className="p-0.5">
                     <div className={`grid h-5 w-5 place-items-center rounded text-[10px] font-bold ${STATUS_STYLE[c].bg} ${STATUS_STYLE[c].text}`}><StatusGlyph status={c} /></div>
