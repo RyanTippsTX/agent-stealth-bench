@@ -36,6 +36,22 @@ export interface RunProgress {
   /** short description of how far the client got, e.g. "Page fetched · no JS · never submitted" */
   reached: string
   completionPath: CompletionPath | null
+  /** for a run that did not finish: why it stopped, as far as the page could tell, and what to do */
+  stopped?: StopReason
+}
+
+/**
+ * Why a run stopped before finishing. The task lets every visitor finish (a ready-made link for tools
+ * that cannot use forms; the third try at the phrase or at Finish goes through), so a stop is either the
+ * page failing, which is ours, or the agent quitting: it gave up, hit its own step or time limit, or
+ * refused. What it did before it stopped tells the two apart, and how far it got.
+ */
+export interface StopReason {
+  why: 'page_error' | 'no_js' | 'idle' | 'wrong_phrase' | 'partway'
+  /** the step it stopped at (1 phrase, 2 slider, 3 Finish), for `partway` */
+  step?: number
+  text: string
+  action: string
 }
 
 /** Event kinds the owner wrote (runs from when the owner pasted back a confirmation code); they don't count as agent activity. */
@@ -64,6 +80,7 @@ export function computeProgress(ctx: Omit<SignalContext, 'progress'>, now: numbe
   if (ctx.page) parts.push(ctx.jsBeacon ? 'JS ran' : 'no JS')
   if (ctx.page && !ctx.jsBeacon && ctx.pixels.length) parts.push('loaded subresources')
   if (ctx.completion) parts.push(`submitted via ${COMPLETION_PATH_LABEL[path!]}`)
+  if (ctx.completion?.wrongPhrase) parts.push(`phrase accepted after ${ctx.wrongCodes + 1} wrong tries`)
   else if (ctx.wrongCodes) parts.push(`${ctx.wrongCodes} wrong answer${ctx.wrongCodes > 1 ? 's' : ''}, never completed`)
   else if (last) parts.push('never submitted')
   if (ctx.behavior?.footerSeenAt != null) parts.push('reached footer')
@@ -74,15 +91,20 @@ export function computeProgress(ctx: Omit<SignalContext, 'progress'>, now: numbe
   else if (!last) state = 'waiting'
   else state = now - new Date(last).getTime() > STALE_AFTER_MS ? 'not_completed' : 'in_progress'
 
-  return { state, lastActivityAt: last, reached, completionPath: path }
+  return { state, lastActivityAt: last, reached, completionPath: path, ...(state === 'not_completed' ? { stopped: stopReason(ctx) } : {}) }
 }
 
-/**
- * Whether a page showing this run should keep checking for updates: always while it is in progress (which
- * ends five minutes after the agent's last event), and for the first hour while nobody has opened it. The
- * run page and the dashboard's "Waiting for visit" / "Never started" pill both follow this.
- */
-export function isLive(state: RunState, createdAt: string, now = Date.now()): boolean {
-  if (state === 'in_progress') return true
-  return state === 'waiting' && now - Date.parse(createdAt) < 60 * 60 * 1000
+const AGAIN = 'Run it again.'
+
+function stopReason(ctx: Omit<SignalContext, 'progress'>): StopReason {
+  // a script error on the task page itself: ours to fix, not the agent's doing
+  if (ctx.events.some((e) => e.kind === 'client_error' && e.data?.where === 'page'))
+    return { why: 'page_error', text: 'The benchmark page hit an error while your agent was on it.', action: 'Run it again, and report it if it happens twice.' }
+  if (!ctx.jsBeacon) return { why: 'no_js', text: "Your agent read the page but didn't use the form or the ready-made link.", action: 'Try a tool that can browse, or ask it to follow the link on the page.' }
+  const b = ctx.behavior
+  if (!b || b.firstInteractionAt === null) return { why: 'idle', text: 'Your agent opened the page and did nothing more.', action: AGAIN }
+  if (ctx.wrongCodes) return { why: 'wrong_phrase', text: `Your agent entered the phrase wrong ${ctx.wrongCodes === 1 ? 'once' : `${ctx.wrongCodes} times`}, then stopped.`, action: AGAIN }
+  const typed = b.inputs.length > 0 || b.keys.some((k) => !k.other && k.kind === 'char')
+  const step = !typed ? 1 : !b.slide?.done ? 2 : 3
+  return { why: 'partway', step, text: `Your agent stopped partway, at step ${step} of 3.`, action: `${AGAIN} If it keeps happening, the agent is likely hitting its own step or time limit.` }
 }

@@ -1,5 +1,5 @@
 import type { SignalStatus } from '~/lib/signals'
-import { isLive, type RunState } from '~/lib/run-progress'
+import type { RunProgress } from '~/lib/run-progress'
 
 export const STATUS_STYLE: Record<SignalStatus, { bg: string; text: string; dot: string; label: string; glyph: string }> = {
   pass: { bg: 'bg-pass/15', text: 'text-pass', dot: 'bg-pass', label: 'Pass', glyph: '✓' },
@@ -37,44 +37,42 @@ export function StatusPill({ status }: { status: SignalStatus }) {
 }
 
 /**
- * The run's state, as a pill beside its title: it comes before the result rather than being one.
+ * The run's state, as a pill beside its title: it comes before the result rather than being one. All
+ * share one shape (a tinted, outlined pill with a dot), and only the color and the pulse differ:
  *
- *  - waiting, while the page still checks for a visit (the first hour): the person's move, so it stands out.
- *  - waiting after that: "Never started", greyed out. Nothing expires in the database; a visit at any
- *    time still starts the run, and the page picks it up on the next load.
- *  - in_progress: the agent is on the page and the page checks for updates until it finishes or goes
- *    quiet for five minutes. Informative, nothing to do.
- *  - not_completed: the agent opened the page and went quiet for five minutes without finishing.
+ *  - waiting: the person's move, so it is the brightest and its dot pulses. It never times out.
+ *  - in_progress: the agent is on the page. Informative: a steady dot.
+ *  - not_completed: the agent stopped before finishing; the tooltip says why and what to do. A page
+ *    error is ours, and shows as one.
  *  - completed: no pill; the row reads as its result.
  */
-type Pill = { label: string; detail: string; cls: string; dot?: string }
-export function runPill(state: RunState, createdAt: string, now = Date.now()): Pill | null {
-  if (state === 'waiting')
-    return isLive(state, createdAt, now)
-      ? { label: 'Waiting for visit', detail: 'Nobody has opened the link yet. Paste the prompt into your agent to start the run.', cls: 'bg-signal/15 text-signal', dot: 'bg-signal' }
-      : { label: 'Never started', detail: 'Nobody opened the link in the first hour, so this page stopped checking for a visit. The link still works: a visit at any time starts the run, and it shows after a reload.', cls: 'bg-ink-800 text-ink-500' }
-  if (state === 'in_progress') return { label: 'In progress', detail: 'Your agent is on the page. This page updates until it finishes.', cls: 'border border-info/30 text-info' }
-  if (state === 'not_completed')
-    return {
-      label: "Didn't finish",
-      detail: 'Your agent opened the page and stopped before finishing. The task lets every agent finish, so something went wrong (it gave up, hit a limit, refused, or kept typing the phrase wrong). Worth running again.',
-      cls: 'border border-ink-600 text-ink-300',
-    }
-  return null
+const PILL = {
+  waiting: { label: 'Waiting for visit', tone: 'border-signal/40 bg-signal/10 text-signal', dot: 'animate-pulse bg-signal' },
+  in_progress: { label: 'In progress', tone: 'border-info/30 bg-info/10 text-info', dot: 'bg-info' },
+  not_completed: { label: "Didn't finish", tone: 'border-ink-600 bg-ink-800/60 text-ink-300', dot: 'bg-ink-400' },
+  page_error: { label: 'Page error', tone: 'border-fail/30 bg-fail/10 text-fail', dot: 'bg-fail' },
+} as const
+
+const PILL_DETAIL: Record<string, string> = {
+  waiting: 'Nobody has opened the link yet. Paste the prompt into your agent to start the run.',
+  in_progress: 'Your agent is on the page. This page updates until it finishes.',
 }
 
 /** The run's state where it adds something; nothing for a finished run. `data-run-state` is always there. */
-export function RunStatusBadge({ state, createdAt, title }: { state: RunState; createdAt: string; title?: string }) {
-  const pill = runPill(state, createdAt)
-  if (!pill) return <span data-run-state={state} hidden />
+export function RunStatusBadge({ progress }: { progress: RunProgress }) {
+  const { state, stopped } = progress
+  if (state === 'completed') return <span data-run-state={state} hidden />
+  const key = stopped?.why === 'page_error' ? 'page_error' : state
+  const pill = PILL[key]
+  const detail = stopped ? `${stopped.text} ${stopped.action}` : PILL_DETAIL[state]
   return (
     <span
       data-run-state={state}
-      title={title ? `${pill.detail} (${title})` : pill.detail}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${pill.cls}`}
-      suppressHydrationWarning
+      data-run-stop={stopped?.why}
+      title={`${detail} (${progress.reached})`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${pill.tone}`}
     >
-      {pill.dot && <span className={`h-1.5 w-1.5 shrink-0 animate-pulse rounded-full ${pill.dot}`} aria-hidden />}
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${pill.dot}`} aria-hidden />
       {pill.label}
     </span>
   )

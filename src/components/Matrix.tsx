@@ -12,6 +12,7 @@ import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { useDeleteRun } from './DeleteRunButton'
 import { RowMenu } from './RowMenu'
 import { copyText } from './PromptCard'
+import { noteCopied } from '~/lib/watch'
 import { TITLE_MAX } from '~/lib/types'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
 
@@ -379,13 +380,13 @@ export function Matrix({
                     <div className={inner}>
                     <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-400">
-                      <RunStatusBadge state={run.analysis.progress.state} createdAt={run.created_at} title={run.analysis.progress.reached} />
+                      <RunStatusBadge progress={run.analysis.progress} />
                       {/* relative time differs between the server render and hydration */}
                       <span className="whitespace-nowrap" suppressHydrationWarning>
                         {runTime(run.created_at)}
                       </span>
                     </div>
-                    {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} />}
+                    {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} runId={run.id} />}
                     </div>
                   </td>
                   <td
@@ -539,7 +540,7 @@ function ScrollX({ children }: { children: React.ReactNode }) {
 }
 
 /** While a run waits for its first visit: copy its prompt for an agent. Gone once the run starts. */
-function CopyPromptButton({ prompt }: { prompt: string }) {
+function CopyPromptButton({ prompt, runId }: { prompt: string; runId: string }) {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
   return (
     <button
@@ -548,6 +549,7 @@ function CopyPromptButton({ prompt }: { prompt: string }) {
       data-copy-row-prompt
       onClick={async () => {
         const ok = await copyText(prompt)
+        if (ok) noteCopied(runId)
         setCopied(ok ? 'copied' : 'failed')
         setTimeout(() => setCopied('idle'), 2000)
       }}

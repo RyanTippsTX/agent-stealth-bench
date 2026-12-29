@@ -111,6 +111,7 @@ await page.waitForTimeout(250)
 check('row ⋯ menu shows only on hover', hiddenIdle && (await menuBtn.evaluate((e) => getComputedStyle(e).opacity)) === '1')
 await page.click(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`)
 check('row "Copy prompt" copies that run\'s prompt', (await clipboard()) === r2.prompt)
+check('copying a prompt is remembered, so the page keeps checking that run for an hour', Number(await page.evaluate((id) => localStorage.getItem('asb:copied:' + id), r2.id)) > Date.now() - 60_000)
 
 // 6. Quick add: placeholder, Add button, pending row, then the real row
 await page.click('[data-add-row-button]')
@@ -430,7 +431,20 @@ await page.waitForTimeout(1500)
 check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 65, String(await page.locator('[data-signal]').count()))
 check('/signals: live demo still gives this session a result', !!(await page.getAttribute('[data-result-panel] [data-result-level]', 'data-result-level')))
 
-// 16. Removed pages
+// 16. A wrong phrase is refused twice, and the third goes through, recording what was typed
+await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
+await page.click('[data-add-row-button]')
+await page.fill('[data-add-row-input]', 'Wrong phrase')
+await page.click('[data-add-row-submit]')
+let wrong
+for (let i = 0; i < 50 && !wrong; i++) (wrong = await runByTitle(userId, 'Wrong phrase')) || (await page.waitForTimeout(100))
+const tries = []
+for (let i = 0; i < 3; i++) tries.push((await fetch(`${BASE}/api/submit/${wrong.token}?code=NOT+THE+PHRASE`)).status)
+const [wrongDone] = await sql`select data from public.run_events where run_id = ${wrong.id} and kind = 'task_complete'`
+const wrongCount = (await sql`select count(*)::int as n from public.run_events where run_id = ${wrong.id} and kind = 'task_wrong_code'`)[0].n
+check('the third wrong phrase completes the run and records what was typed', tries.join() === '400,400,200' && wrongCount === 2 && wrongDone?.data?.wrongPhrase === 'NOT THE PHRASE', JSON.stringify({ tries, wrongCount, w: wrongDone?.data?.wrongPhrase }))
+
+// 17. Removed pages
 check('/login is gone', (await fetch(`${BASE}/login`)).status === 404)
 check('/results is gone', (await fetch(`${BASE}/results`)).status === 404)
 

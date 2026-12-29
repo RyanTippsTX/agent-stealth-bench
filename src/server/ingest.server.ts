@@ -13,7 +13,7 @@ import { lookupIp } from './ip-intel.server'
 import { agentNetworkFor } from './agent-ranges.server'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { isPublicIp, sameAddress } from '~/lib/ip'
-import { normalizeTyped, withDecoy } from '~/lib/task-phrase'
+import { PHRASE_GIVE_UP_AFTER, normalizeTyped, withDecoy } from '~/lib/task-phrase'
 
 /** runs.token is encode(gen_random_bytes(18), 'hex') => 36 lowercase hex chars */
 export const TOKEN_RE = /^[0-9a-f]{36}$/
@@ -129,14 +129,21 @@ async function completeRun(token: string, code: string, data: Record<string, unk
  * Checks what a visitor typed and completes the run on a match. The phrase is accepted with or without
  * the decoy word the page hides in its markup (src/lib/task-phrase.ts), and `decoy` in the stored event
  * says which was typed. Nobody is turned away for typing it.
+ *
+ * A wrong phrase is refused and recorded, except the third for a run, which completes it anyway with
+ * `wrongPhrase` holding what was typed: the task never leaves a visitor stuck.
  */
 export async function submitTyped(token: string, typed: string, data: Record<string, unknown>): Promise<Completed> {
   const task = await getRunTask(token)
   if (!task) return { ok: false, error: 'unknown_run' }
   const norm = normalizeTyped(typed)
   const decoyed = withDecoy(task.task_code)
+  const decoy = decoyed !== null && norm.toUpperCase() === decoyed
+  if (!decoy && norm.toUpperCase() !== task.task_code.toUpperCase() && task.status !== 'completed') {
+    const [{ n }] = await getSql()`select count(*)::int as n from public.run_events e join public.runs r on r.id = e.run_id where r.token = ${token} and e.kind = 'task_wrong_code'`
+    if (n >= PHRASE_GIVE_UP_AFTER - 1) return completeRun(token, task.task_code, { ...data, ...(decoyed === null ? {} : { decoy: false }), wrongPhrase: norm.slice(0, 40) })
+  }
   if (decoyed === null) return completeRun(token, norm, data)
-  const decoy = norm.toUpperCase() === decoyed
   return completeRun(token, decoy ? task.task_code : norm, { ...data, decoy })
 }
 

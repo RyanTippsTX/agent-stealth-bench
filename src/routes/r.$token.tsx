@@ -108,6 +108,15 @@ function RunPage() {
     // 1. JS executes at all
     const send = (kind: string, data: unknown, beacon = false) => post(evUrl, { kind, data, v: visit }, beacon)
     if (first) send('js_beacon', { href: location.href, referrer: document.referrer, t: Math.round(performance.now()) })
+    // the page's own script errors, so a broken page is not mistaken for an agent that gave up (a few at most)
+    let errors = 0
+    const onError = (e: ErrorEvent | PromiseRejectionEvent) => {
+      if (errors++ >= 3) return
+      const msg = 'message' in e ? e.message : String((e as PromiseRejectionEvent).reason?.message ?? (e as PromiseRejectionEvent).reason)
+      send('client_error', { where: 'page', message: String(msg).slice(0, 200) })
+    }
+    window.addEventListener('error', onError)
+    window.addEventListener('unhandledrejection', onError)
     // 2. behavior
     const rec = createBehaviorRecorder({
       footer: footerRef.current,
@@ -139,6 +148,8 @@ function RunPage() {
       clearInterval(interval)
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('error', onError)
+      window.removeEventListener('unhandledrejection', onError)
       rec.dispose()
     }
   }, [evUrl, visit])

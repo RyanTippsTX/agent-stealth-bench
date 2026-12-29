@@ -14,7 +14,8 @@ import { TierChip } from '~/components/TierChip'
 import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { fullDate, timeAgo } from '~/lib/time'
-import { COMPLETION_PATH_LABEL, STALE_AFTER_MS, isLive } from '~/lib/run-progress'
+import { COMPLETION_PATH_LABEL, STALE_AFTER_MS } from '~/lib/run-progress'
+import { useWatching } from '~/lib/watch'
 import { agentSummary } from '~/lib/agent-summary'
 import { CopyButton } from '~/components/CopyButton'
 
@@ -34,7 +35,7 @@ function RunDetail() {
   const otherVisits = analysis.visits.length - 1
 
   const progress = analysis.progress
-  const live = isLive(progress.state, run.created_at)
+  const live = useWatching()({ id: run.id, created_at: run.created_at, state: progress.state })
   const waiting = progress.state === 'waiting'
   // for a run that is over and has something flagged: its findings as a note the owner can paste to their agent
   const summary = (progress.state === 'completed' || progress.state === 'not_completed') && analysis.verdict.flags.length > 0 ? agentSummary(analysis) : null
@@ -53,7 +54,7 @@ function RunDetail() {
         <div>
           <RunTitleEdit key={run.id} run={run} />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-400" data-run-meta>
-            <RunStatusBadge state={progress.state} createdAt={run.created_at} title={progress.reached} />
+            <RunStatusBadge progress={progress} />
             {progress.state !== 'completed' && <span aria-hidden>·</span>}
             {/* local date and time: differs between the server render and hydration */}
             <span suppressHydrationWarning>Created {fullDate(run.created_at)}</span>
@@ -70,7 +71,7 @@ function RunDetail() {
             <div>
               <h2 className="font-display text-xl font-semibold">What we observed</h2>
               <p className="mt-1 text-sm text-ink-400">Measured from the visit alone. The title and notes are never used in the assessment.</p>
-              <div className="mt-3"><VisitStatus state={progress.state} live={live} /></div>
+              <div className="mt-3"><VisitStatus progress={progress} /></div>
               <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-ink-400">
                 {analysis.observed && <TierChip tier={analysis.observed.tier} />}
                 {/* relative times tick between the server render and hydration */}
@@ -286,7 +287,7 @@ function RunAside({ run, waiting }: { run: Parameters<typeof RunFields>[0]['run'
               }}
             />
           )}
-          {shown === 'prompt' && <RunPrompt prompt={run.prompt} waiting={waiting} tall />}
+          {shown === 'prompt' && <RunPrompt prompt={run.prompt} runId={run.id} waiting={waiting} tall />}
         </BottomSheet>
       )}
     </>

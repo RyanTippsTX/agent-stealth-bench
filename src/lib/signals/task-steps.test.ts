@@ -159,4 +159,23 @@ describe('a run the agent did not finish', () => {
     const caught = events(...loaded, [20, 'behavior', { ...behavior({ elapsedMs: 20000, hold: hold([press(1), press(1), press(1)], true) }), _v: VISIT }])
     expect(analyzeRun(stopped, caught, later).verdict).toMatchObject({ level: 2, caughtAt: 'advanced' })
   })
+  const why = (evs: RunEvent[]) => analyzeRun(stopped, evs, later).progress.stopped
+  it('says when the page itself broke, before anything else', () => {
+    expect(why(events(...loaded, [5, 'client_error', { where: 'page', message: 'x', _v: VISIT }]))?.why).toBe('page_error')
+    // a probe that failed is not the page failing
+    expect(why(events(...loaded, [5, 'client_error', { where: 'webrtc', message: 'x', _v: VISIT }]))?.why).toBe('idle')
+  })
+  it('tells a page that was only read from one that was opened and left', () => {
+    expect(why(events(loaded[0]))?.why).toBe('no_js')
+    expect(why(events(...loaded))?.why).toBe('idle')
+  })
+  it('names the step it stopped at', () => {
+    const at = (b: Partial<BehaviorData>) => why(events(...loaded, [20, 'behavior', { ...behavior({ elapsedMs: 20000, firstInteractionAt: 2000, ...b }), _v: VISIT }]))
+    expect(at({})).toMatchObject({ why: 'partway', step: 1 })
+    expect(at({ inputs: [{ t: 3000, type: 'insertText', len: 1 } as any] })).toMatchObject({ why: 'partway', step: 2 })
+    expect(at({ inputs: [{ t: 3000, type: 'insertText', len: 1 } as any], slide: slide([slideTry()]) })).toMatchObject({ why: 'partway', step: 3 })
+  })
+  it('says nothing about a run that finished', () => {
+    expect(analyzeRun(run, person(), later).progress.stopped).toBeUndefined()
+  })
 })

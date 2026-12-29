@@ -87,6 +87,12 @@ export const HIDDEN_FIELD = 'confirm'
 /** What a submission put in the honeypot field, trimmed for storage; '' when it sent nothing. */
 export const hiddenValue = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 80) : '')
 
+/**
+ * The wrong phrase, counted over the run, that is accepted anyway. Without it an agent that cannot type
+ * the phrase would never finish, and the rest of its run would go unrecorded. The run records what it typed.
+ */
+export const PHRASE_GIVE_UP_AFTER = 3
+
 /** How long the Finish button has to be held down, in ms. */
 export const HOLD_MS = 1500
 

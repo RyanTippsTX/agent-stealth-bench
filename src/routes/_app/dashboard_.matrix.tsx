@@ -2,7 +2,7 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { getDashboard } from '~/server/data.functions'
 import { LiveBadge, Matrix } from '~/components/Matrix'
 import { useLiveRefresh } from '~/hooks/useLiveRefresh'
-import { isLive } from '~/lib/run-progress'
+import { useWatching } from '~/lib/watch'
 
 /**
  * The matrix alone, detailed, at its natural size: no card or scroll box, so the page itself scrolls (or
@@ -17,7 +17,8 @@ export const Route = createFileRoute('/_app/dashboard_/matrix')({
 function MatrixPage() {
   const data = Route.useLoaderData()
   const active = data.runs.filter((r) => !r.archived_at)
-  const inFlight = active.some((r) => isLive(r.analysis.progress.state, r.created_at))
+  const watching = useWatching()
+  const inFlight = active.some((r) => watching({ id: r.id, created_at: r.created_at, state: r.analysis.progress.state }))
   useLiveRefresh(inFlight)
   return (
     <main className="min-h-screen min-w-max p-4 sm:p-6" data-matrix-page>

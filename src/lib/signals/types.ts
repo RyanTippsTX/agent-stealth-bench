@@ -153,7 +153,7 @@ export interface SignalContext {
    * `hidden`: what the submission put in the form's hidden field ('' for nothing); absent when no form
    * was submitted or the run predates the field.
    */
-  completion: { method: string; via?: string; at: string; decoy?: boolean; hidden?: string; request: ServerRequestData | null } | null
+  completion: { method: string; via?: string; at: string; decoy?: boolean; hidden?: string; wrongPhrase?: string; request: ServerRequestData | null } | null
   /** what each refused attempt put in the form's hidden field, for the attempts that recorded it */
   wrongHidden: string[]
   wrongCodes: number
