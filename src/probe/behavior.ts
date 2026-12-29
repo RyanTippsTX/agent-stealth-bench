@@ -1,4 +1,4 @@
-import { VOICES_SETTLE_MS, type BehaviorData, type ClickRecord, type HoldAttempt, type PressRecord, type VoiceReading } from '~/lib/probe-types'
+import { VOICES_SETTLE_MS, type BehaviorData, type ClickRecord, type HoldAttempt, type PressRecord, type SlideAttempt, type VoiceReading } from '~/lib/probe-types'
 
 const MAX_POINTS = 600
 const MAX_KEYS = 300
@@ -35,6 +35,7 @@ function describe(el: EventTarget | null): string {
 }
 
 const MAX_HOLD_ATTEMPTS = 30
+const MAX_SLIDE_ATTEMPTS = 20
 
 /**
  * Records pointer, keyboard, scroll, focus and visibility behavior. Snapshots are cumulative,
@@ -42,8 +43,8 @@ const MAX_HOLD_ATTEMPTS = 30
  *
  * `taskInput` is the box the phrase is typed into: typing is judged from the keys pressed there, so keys
  * pressed anywhere else are marked. `reference` and `referenceInput` are the copy-and-paste step: the text
- * to copy and the box it goes in. `holdMs` is how long the Finish button asks to be held; pages without
- * these steps leave them out and record nothing for them.
+ * to copy and the box it goes in. `holdMs` is how long the Finish button asks to be held, and `slider` says
+ * the page has the slider step; pages without these steps leave them out and record nothing for them.
  */
 export function createBehaviorRecorder(opts: {
   footer: Element | null
@@ -51,6 +52,7 @@ export function createBehaviorRecorder(opts: {
   reference?: Element | null
   referenceInput?: HTMLInputElement | null
   holdMs?: number
+  slider?: boolean
 }) {
   const now = () => Math.round(performance.now())
   const d: BehaviorData = {
@@ -73,6 +75,7 @@ export function createBehaviorRecorder(opts: {
     agentUi: [],
     ...(opts.referenceInput ? { pasteStep: { copies: 0, copiedReference: 0, pastes: 0, keys: 0, inputs: [] } } : {}),
     ...(opts.holdMs ? { hold: { needMs: opts.holdMs, attempts: [], gaveUp: false } } : {}),
+    ...(opts.slider ? { slide: { attempts: [], done: false } } : {}),
   }
   const presses = d.presses!
   const keyHolds = d.keyHolds!
@@ -396,6 +399,15 @@ export function createBehaviorRecorder(opts: {
     /** The task is being finished without a full hold. */
     holdGaveUp() {
       if (d.hold) d.hold.gaveUp = true
+      dirty = true
+    },
+    /** One go at the slider, reported by the slider when the handle is let go. */
+    slideAttempt(a: SlideAttempt) {
+      if (!d.slide) return
+      if (d.slide.attempts.length < MAX_SLIDE_ATTEMPTS) d.slide.attempts.push(a)
+      // the last slot is kept for the go that gets there, so a long run of failed ones cannot hide it
+      else if (a.full) d.slide.attempts[MAX_SLIDE_ATTEMPTS - 1] = a
+      if (a.full) d.slide.done = true
       dirty = true
     },
     /** ms since the page started, on the clock every record here uses */

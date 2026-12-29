@@ -206,6 +206,31 @@ export interface HoldData {
   gaveUp: boolean
 }
 
+/** One go at the slider: a drag from press to release, or a run of arrow keys. */
+export interface SlideAttempt {
+  /** ms after page start when it began */
+  t: number
+  /** a pointer (mouse, finger, pen) dragging the handle, or the arrow keys moving it */
+  by: 'pointer' | 'key'
+  pointerType?: string
+  /** from the press to the release, in ms (for keys, from the first to the last) */
+  ms: number
+  /** the furthest the handle got, as a percentage of the track */
+  reached: number
+  /** it was let go at the end of the track */
+  full: boolean
+  /** pointer-move events during the drag (for keys, key presses) */
+  moves: number
+  /** the drag's path: [ms since the press, px right of where it was pressed, px below it], sampled */
+  points: [number, number, number][]
+}
+
+export interface SlideData {
+  attempts: SlideAttempt[]
+  /** the handle is at the end of the track */
+  done: boolean
+}
+
 /** An empty voice list means something only once the browser has had this long to fill it. */
 export const VOICES_SETTLE_MS = 4000
 
@@ -262,6 +287,8 @@ export interface BehaviorData {
   pasteStep?: PasteStep
   /** every press of the Finish button (absent in runs recorded before it asked for a hold) */
   hold?: HoldData
+  /** every go at the slider (absent in runs recorded before the step existed) */
+  slide?: SlideData
   /** agent UI the page saw injected into its DOM while it was open, e.g. "Claude in Chrome: #claude-agent-glow-border" */
   agentUi?: string[]
   /** null when the browser has no speech synthesis (absent in runs recorded before this existed) */

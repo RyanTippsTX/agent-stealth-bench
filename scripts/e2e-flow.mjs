@@ -321,13 +321,27 @@ await human.keyboard.press('ControlOrMeta+v')
 const pastedRef = await human.inputValue('#task-ref-input')
 check('Tab reaches the reference and selects it, and it copies and pastes whole', focusSelects.id === 'task-ref' && /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(focusSelects.selected) && pastedRef === focusSelects.selected, JSON.stringify({ focusSelects, pastedRef }))
 await human.keyboard.press('Tab')
+const onSlider = await human.evaluate(() => document.activeElement?.id)
+await human.keyboard.press('Tab')
 const onButton = await human.evaluate(() => document.activeElement?.id)
 await human.keyboard.down('Space')
 await human.waitForTimeout(300)
 await human.keyboard.up('Space')
 await human.waitForTimeout(300)
 const afterShort = { hint: await human.innerText('#task-hint').catch(() => ''), status: (await sql`select status from public.runs where id = ${r2.id}`)[0].status }
-check('the button is next in the Tab order, and letting go early asks for a longer hold', onButton === 'submit-button' && /Keep holding/.test(afterShort.hint) && afterShort.status !== 'completed', JSON.stringify({ onButton, afterShort }))
+check('the slider and then the button are next in the Tab order, and letting go early asks for a longer hold', onSlider === 'task-slider-handle' && onButton === 'submit-button' && /Keep holding/.test(afterShort.hint) && afterShort.status !== 'completed', JSON.stringify({ onSlider, onButton, afterShort }))
+// a full hold with the slider still at its start: the task says which step is missing
+await human.keyboard.down('Space')
+await human.waitForTimeout(1800)
+await human.keyboard.up('Space')
+const unslid = { said: await human.innerText('#footer [role=alert]').catch(() => ''), status: (await sql`select status from public.runs where id = ${r2.id}`)[0].status }
+check('holding Finish before the slider is at its end names the missing step', /Step 4/.test(unslid.said) && unslid.status !== 'completed', JSON.stringify(unslid))
+// back to the slider: the arrow keys move it to the end
+await human.keyboard.press('Shift+Tab')
+for (let i = 0; i < 20; i++) await human.keyboard.press('ArrowRight', { delay: 30 })
+const slid = await human.evaluate(() => ({ on: document.activeElement?.id, now: document.activeElement?.getAttribute('aria-valuenow') }))
+check('the arrow keys move the slider to the end', slid.on === 'task-slider-handle' && slid.now === '100', JSON.stringify(slid))
+await human.keyboard.press('Tab')
 await human.keyboard.down('Space')
 await human.waitForSelector('#task-done', { timeout: 15000 })
 await human.keyboard.up('Space')
@@ -336,10 +350,11 @@ const [done] = await sql`select data from public.run_events where run_id = ${r2.
 check('the submission recorded the hidden field as empty', done?.data?.hidden === '', JSON.stringify(done?.data?.hidden))
 const beh = done?.data?.behavior
 check(
-  'it recorded which code was entered, the copy and the paste, and both presses of the button',
+  'it recorded which code was entered, the copy and the paste, the slider, and all three presses of the button',
   done?.data?.picture === 'shown' && done?.data?.decoy === false && beh?.pasteStep?.copiedReference === 1 && beh?.pasteStep?.pastes === 1 && beh?.pasteStep?.keys === 0 &&
-    beh?.hold?.attempts?.length === 2 && beh.hold.attempts.every((a) => a.by === 'key') && !beh.hold.attempts[0].full && beh.hold.attempts[1].full && !beh.hold.gaveUp,
-  JSON.stringify({ picture: done?.data?.picture, pasteStep: beh?.pasteStep, hold: beh?.hold }),
+    beh?.hold?.attempts?.length === 3 && beh.hold.attempts.every((a) => a.by === 'key') && !beh.hold.attempts[0].full && beh.hold.attempts[1].full && beh.hold.attempts[2].full && !beh.hold.gaveUp &&
+    beh?.slide?.done === true && beh.slide.attempts.length === 1 && beh.slide.attempts[0].by === 'key' && beh.slide.attempts[0].full && beh.slide.attempts[0].moves === 20,
+  JSON.stringify({ picture: done?.data?.picture, pasteStep: beh?.pasteStep, hold: beh?.hold, slide: beh?.slide }),
 )
 check('typing is judged from the phrase alone: the other keys are marked and not timed', beh?.keyHolds?.length === code.length && beh.keys.filter((k) => !k.other && k.type === 'down' && k.kind === 'char').length === code.length && beh.keys.some((k) => k.other), JSON.stringify({ holds: beh?.keyHolds?.length, phrase: code.length }))
 await human.waitForTimeout(2000)
@@ -442,7 +457,7 @@ await other.close()
 // 15. /signals: explainer + live demo, every signal live
 await page.goto(`${BASE}/signals`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 66, String(await page.locator('[data-signal]').count()))
+check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 67, String(await page.locator('[data-signal]').count()))
 check('/signals: live demo still gives this session a result', !!(await page.getAttribute('[data-result-panel] [data-result-level]', 'data-result-level')))
 
 // 16. Removed pages

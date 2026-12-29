@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { analyzeRun } from './index'
 import { behavior, fingerprint, request } from './test-fixtures'
 import type { Run, RunEvent } from '../types'
-import type { BehaviorData, HoldAttempt, PasteStep } from '../probe-types'
+import type { BehaviorData, HoldAttempt, PasteStep, SlideAttempt } from '../probe-types'
 
 const T0 = Date.UTC(2026, 0, 15, 18)
 const VISIT = 'aaaaaaaaaaaa'
@@ -40,21 +40,31 @@ const hold = (attempts: HoldAttempt[], gaveUp = false): BehaviorData['hold'] => 
 const pasted: PasteStep = { copies: 1, copiedReference: 1, pastes: 1, keys: 0, inputs: [{ t: 20000, inputType: 'insertFromPaste', isTrusted: true }] }
 const insertions = (n: number): PasteStep['inputs'] => Array.from({ length: n }, (_, i) => ({ t: 20000 + i * 150, inputType: 'insertText', isTrusted: true }))
 
+/** A drag across a 336 px track: `speed(i)` is px per 10 ms at step i, `y(i)` the vertical offset there. */
+const dragPath = (n: number, speed: (i: number) => number, y: (i: number) => number): SlideAttempt['points'] => {
+  let x = 0
+  return Array.from({ length: n }, (_, i) => [i * 10, +(x += speed(i)).toFixed(1), y(i)] as [number, number, number])
+}
+/** a hand: speeds up, slows down, wanders a few pixels */
+const byHand = dragPath(40, (i) => 2 + 14 * Math.sin((Math.PI * (i + 0.5)) / 40), (i) => Math.round(3 * Math.sin(i / 6)))
+const slideTry = (a: Partial<SlideAttempt> = {}): SlideAttempt => ({ t: 25000, by: 'pointer', pointerType: 'mouse', ms: 420, reached: 100, full: true, moves: 48, points: byHand, ...a })
+const slide = (attempts: SlideAttempt[]): BehaviorData['slide'] => ({ attempts, done: attempts.some((a) => a.full) })
+
 /** A person's run: the picture's code as shown, the reference copied and pasted, the button held on the first press. */
 const person = (b: Partial<BehaviorData> = {}, done: Record<string, any> = {}): RunEvent[] =>
   events(...loaded, [
     40,
     'task_complete',
-    { method: 'js', decoy: false, hidden: '', picture: 'shown', _v: VISIT, request: request({ source: 'complete', visitCookie: VISIT }), ...done, behavior: behavior({ elapsedMs: 40000, pasteStep: pasted, hold: hold([press(1500, true)]), ...b }) },
+    { method: 'js', decoy: false, hidden: '', picture: 'shown', _v: VISIT, request: request({ source: 'complete', visitCookie: VISIT }), ...done, behavior: behavior({ elapsedMs: 40000, pasteStep: pasted, hold: hold([press(1500, true)]), slide: slide([slideTry()]), ...b }) },
   ])
 
 const signal = (evs: RunEvent[], id: string, now = T0 + 60_000) => analyzeRun(run, evs, now).signals.find((s) => s.id === id)!
 const level = (evs: RunEvent[]) => analyzeRun(run, evs, T0 + 60_000).verdict.level
 
-describe('the three steps a person does', () => {
+describe('the steps a person does', () => {
   it('pass, and the run looks human', () => {
     const evs = person()
-    expect(['press_and_hold', 'covered_code', 'paste_step'].map((id) => signal(evs, id).status)).toEqual(['pass', 'pass', 'pass'])
+    expect(['press_and_hold', 'slider_drag', 'covered_code', 'paste_step'].map((id) => signal(evs, id).status)).toEqual(['pass', 'pass', 'pass', 'pass'])
     expect(level(evs)).toBe(1)
   })
 })
@@ -147,5 +157,56 @@ describe('typing is judged from the phrase alone', () => {
       expect(signal(phraseOnly, id).status).toBe('pass')
       expect(signal(withOthers, id)).toEqual(signal(phraseOnly, id))
     }
+  })
+})
+
+describe('slider', () => {
+  const status = (b: Partial<BehaviorData>, done?: Record<string, any>) => signal(person(b, done), 'slider_drag')
+
+  it('fails a press at one end and a release at the other', () => {
+    const s = status({ slide: slide([slideTry({ ms: 3, moves: 1, points: [[2, 336, 0]] })]) })
+    expect(s.status).toBe('fail')
+    expect(s.summary).toContain('jumped')
+    // twenty evenly spaced movements, all within a few milliseconds
+    expect(status({ slide: slide([slideTry({ ms: 24, moves: 20, points: dragPath(3, () => 112, () => 0) })]) }).status).toBe('fail')
+  })
+
+  it('fails a level line at one speed, and only warns when the line wanders', () => {
+    expect(status({ slide: slide([slideTry({ points: dragPath(40, () => 8.4, () => 0) })]) }).status).toBe('fail')
+    expect(status({ slide: slide([slideTry({ points: dragPath(40, () => 8.4, (i) => Math.round(3 * Math.sin(i / 6))) })]) }).status).toBe('warn')
+  })
+
+  it('warns on a dead-level drag even when its speed rises and falls, unless it is too short to say', () => {
+    const eased = (n: number) => dragPath(n, (i) => 2 + 14 * Math.sin((Math.PI * (i + 0.5)) / n), () => 0)
+    expect(status({ slide: slide([slideTry({ points: eased(40) })]) }).status).toBe('warn')
+    expect(status({ slide: slide([slideTry({ ms: 110, moves: 10, points: eased(10) })]) }).status).toBe('pass')
+  })
+
+  it('passes a drag by finger, and one that got there on the second try', () => {
+    const s = status({ slide: slide([slideTry({ full: false, reached: 60 }), slideTry({ pointerType: 'touch' })]) })
+    expect(s.status).toBe('pass')
+    expect(s.summary).toContain('a finger')
+    expect(s.summary).toContain('try 2 of 2')
+  })
+
+  it('warns when the keyboard moved it', () => {
+    expect(status({ slide: slide([{ t: 25000, by: 'key', ms: 900, reached: 100, full: true, moves: 20, points: [] }]) }).status).toBe('warn')
+  })
+
+  it('fails a finished task whose slider never reached the end', () => {
+    expect(status({ slide: slide([]) }).status).toBe('fail')
+    const s = status({ slide: slide([slideTry({ full: false, reached: 40 })]) })
+    expect(s.status).toBe('fail')
+    expect(s.summary).toContain('furthest 40%')
+  })
+
+  it('is not measured through the link, the plain form, or a page without the step', () => {
+    expect(status({}, { via: 'link' }).status).toBe('na')
+    expect(status({}, { method: 'form' }).status).toBe('na')
+    expect(status({ slide: undefined }).status).toBe('na')
+  })
+
+  it('moves a run that is otherwise a person\'s to "strictest sites can tell"', () => {
+    expect(level(person({ slide: slide([]) }))).toBe(3)
   })
 })

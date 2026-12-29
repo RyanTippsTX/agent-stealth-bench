@@ -34,6 +34,7 @@ How these signals turn into a run's result, and what the first runs against real
 | `honeypot_field` | behavior | A visitor that fills in a form field no person can see or reach | Measured for a script that fills every field and for curl posting every field; the three real agents run so far left it empty |
 | `decoy_word` | behavior | A visitor that types a word that is in the markup but is never drawn, so it read the page's text or HTML and not the screen. No site is known to check this, so it counts only toward "Only we can tell" | Measured for scripts reading `textContent` and stripped HTML; one of the three real agents run so far typed it |
 | `press_and_hold` | behavior | A visitor that cannot hold the Finish button down: it clicks, or sends a click with no press at all. The press-and-hold challenge some large sites show | Measured with scripts in Chrome 159 for a click, a mouse hold and a key hold; no real agent yet ([`results.md`](results.md)) |
+| `slider_drag` | behavior | A visitor that cannot drag a slider to the end of its track, or does it as a program does: a jump from one end to the other, or a level line at one speed. The slider challenge some large sites show | Measured with scripts in Chrome 159 for a one-call drag, an eased drag, a touch drag and the arrow keys; no real agent and no person yet ([`results.md`](results.md)) |
 | `covered_code` | behavior | A visitor that enters the code in the text under a picture and not the code the picture shows. No site is known to check this, so it counts only toward "Only we can tell" | Measured for scripts reading `textContent` and stripped HTML; no real agent yet |
 | `paste_step` | behavior | A reference that a program wrote into its box when the page asked for a copy and a paste. No site is known to check this, so it counts only toward "Only we can tell" | Measured for a copy and paste and for Playwright's `fill()`; no real agent yet, and not on a phone |
 | `webrtc_address` | consistency | Web traffic that goes through a proxy or VPN: a STUN server sees the browser on a different network than the page request came from | The probe measured in Chrome and Firefox; the comparison measured with made-up addresses only |
@@ -126,6 +127,8 @@ What a commercial detector looks at, by layer, and where this project stands.
 | Vendors' published agent addresses | Added |
 | A form honeypot | Added |
 | A press-and-hold challenge | Added: hold Finish for 1.5 s, by pointer or key |
+| A slider challenge | Added: drag a handle to the end of its track; the path and timing are judged |
+| A tick box in a frame | Left out: it would measure nothing the other checks do not ([`results.md`](results.md)) |
 | The address behind a proxy, from WebRTC | Added, with public STUN servers; untested against a real proxy |
 
 Still open in this group, in rough order of value:
@@ -188,7 +191,7 @@ Vendors also score things a benchmark with a few hundred runs cannot: request ve
 - The failing case of `gpu_vs_os`, `fonts_vs_os`, `tz_offset` and `media_devices`, which needs a Linux container or a spoofing tool to produce.
 - `voices_vs_os` on Windows, Linux, Android and iOS. Only macOS was measured; the "Microsoft …" voice names and the empty Linux list come from documentation.
 - `key_dwell` and `pointer_press` on a phone. Both are skipped for touch and soft keyboards.
-- `press_and_hold`, `covered_code` and `paste_step` against any real agent or any person: they were run by scripts only, and the judgment calls and open questions for them are in [`results.md`](results.md).
+- `press_and_hold`, `slider_drag`, `covered_code` and `paste_step` against any real agent or any person: they were run by scripts only, and the judgment calls and open questions for them are in [`results.md`](results.md).
 - `decoy_word`, `honeypot_field`, `cookie_kept` and `other_visits` against more than three real agents. Of ChatGPT's cloud browser, the Browser Use cloud agent and Claude in Chrome, one typed the decoy word and none filled the hidden field ([`results.md`](results.md)).
 - `webrtc_address` against a real proxy or VPN, on a mobile network, and through the deployed app: locally every request comes from 127.0.0.1, so the comparison ran only on made-up readings. Whether the deployment ever sees an IPv6 request address is not known either.
 - The WebRTC probe in Safari and on a phone.

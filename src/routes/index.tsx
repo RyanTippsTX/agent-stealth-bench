@@ -53,7 +53,7 @@ function Landing() {
         <div className="mt-8 grid gap-4 md:grid-cols-3">
           {[
             ['01', 'Copy one prompt', 'Start a run and paste its prompt into ChatGPT, Claude, Gemini or any other AI agent. No account, no setup.'],
-            ['02', 'Your AI does a small task', 'It visits a private page, fills in a short form, then presses and holds a button. The page measures everything a bot-detection system would.'],
+            ['02', 'Your AI does a small task', 'It visits a private page, fills in a short form, drags a slider, then presses and holds a button. The page measures everything a bot-detection system would.'],
             ['03', 'See how the site knew', 'Every run lands in one matrix, signal by signal. Open the same link yourself to compare with a human visit.'],
           ].map(([n, t, d]) => (
             <div key={n} className="card p-6">

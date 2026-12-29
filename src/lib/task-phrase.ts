@@ -145,7 +145,9 @@ export const normalizeReference = (v: unknown): string => (typeof v === 'string'
 export const HOLD_MS = 1500
 
 /**
- * The press of Finish, counted among those let go too early, that finishes the task anyway. Without it a
- * visitor that cannot hold a button would never finish, and the rest of its run would go unrecorded.
+ * The press of Finish, counted among those that did not finish the task (let go too early, or held with the
+ * slider not yet at its end), that finishes it anyway. Two tries are for a person who has not read the step
+ * yet. Without the third a visitor that cannot hold a button or drag a slider would never finish, and the
+ * rest of its run would go unrecorded.
  */
 export const HOLD_GIVE_UP_AFTER = 3

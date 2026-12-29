@@ -58,6 +58,9 @@ for (const field of await page.locator('form input:not([type="hidden"])').all())
   await field.fill(values[name] ?? taskCode)
   filled.push(name)
 }
+// drags the slider with the one-call drag a script has: a press at one end and a release at the other
+const track = await page.locator('#task-slider').boundingBox()
+await page.dragAndDrop('#task-slider-handle', '#task-slider', { targetPosition: { x: track.width - 6, y: track.height / 2 } })
 // clicks the button, as a script does (a full screen below: Playwright scrolls it into view by itself). The button
 // asks to be held, and lets the third press through.
 for (let i = 0; i < 3; i++) {
@@ -127,6 +130,24 @@ await hp.waitForTimeout(300)
 await go('#task-ref-input')
 await hp.keyboard.press('ControlOrMeta+v')
 await hp.waitForTimeout(300)
+// drags the slider to the end as a hand does: slow, fast, slow, and not quite level
+await wheelTo('#task-slider')
+const sh = await hp.locator('#task-slider-handle').boundingBox()
+const st = await hp.locator('#task-slider').boundingBox()
+const grab = [sh.x + sh.width * 0.55, sh.y + sh.height * 0.45]
+await humanMove(at[0], at[1], grab[0], grab[1])
+await hp.mouse.down()
+await hp.waitForTimeout(120)
+const reach = st.width - sh.width + 14
+for (let i = 1; i <= 34; i++) {
+  const p = i / 34
+  const eased = p * p * (3 - 2 * p)
+  await hp.mouse.move(grab[0] + reach * eased + (Math.random() - 0.5), grab[1] + 4 * Math.sin(p * 3) + (Math.random() - 0.5) * 1.5)
+  await hp.waitForTimeout(8 + Math.random() * 10)
+}
+await hp.waitForTimeout(150)
+await hp.mouse.up()
+at = [grab[0] + reach, grab[1]]
 // wheel down until the Finish button is on screen, then travel to it
 await wheelTo('#submit-button')
 const bb = await hp.locator('#submit-button').boundingBox()
@@ -176,6 +197,9 @@ await mp.waitForTimeout(1500)
 await mp.fill('#task-code-input', 'hazel river cotton 76')
 await mp.fill('#task-picture-input', (await mp.getAttribute('#task-picture img', 'alt')).replace(/\D/g, ''))
 await mp.fill('#task-ref-input', (await mp.textContent('#task-ref')).trim())
+// moves the slider with the keyboard
+await mp.focus('#task-slider-handle')
+await mp.keyboard.press('End')
 await mp.hover('#submit-button')
 await mp.mouse.down()
 await mp.waitForTimeout(1800)
@@ -242,6 +266,8 @@ const coveredOk = a.covered_code === 'fail' && b.covered_code === 'fail' && h.co
 const pasteOk = a.paste_step === 'fail' && mx.paste_step === 'fail' && h.paste_step === 'pass' && b.paste_step === 'na' && l.paste_step === 'na'
 // the Finish button: held by two, only clicked by one, and not there to hold for the two without JavaScript
 const holdOk = a.press_and_hold === 'fail' && h.press_and_hold === 'pass' && mx.press_and_hold === 'pass' && b.press_and_hold === 'na' && l.press_and_hold === 'na'
+// the slider: dragged like a hand by one, jumped by the script's drag, moved with a key by one, and not there without JavaScript
+const sliderOk = a.slider_drag === 'fail' && h.slider_drag === 'pass' && mx.slider_drag === 'warn' && b.slider_drag === 'na' && l.slider_drag === 'na'
 // WebRTC: the browser runs send a reading; locally the request comes from 127.0.0.1, so there is no address to compare
 const rtc = async (r) => (await sql`select data from public.run_events where run_id = ${r.run.id} and kind = 'webrtc'`)[0]?.data ?? null
 const rtcA = await rtc(chromeRun)
@@ -263,6 +289,7 @@ const five = (id) => JSON.stringify({ chrome: a[id], curl: b[id], humanized: h[i
 console.log('picture code:', five('covered_code'), coveredOk ? 'OK' : 'FAIL')
 console.log('copy and paste:', five('paste_step'), pasteOk ? 'OK' : 'FAIL')
 console.log('press and hold:', five('press_and_hold'), holdOk ? 'OK' : 'FAIL')
+console.log('slider:', five('slider_drag'), sliderOk ? 'OK' : 'FAIL')
 console.log('webrtc:', JSON.stringify({ chrome: { ended: rtcA?.ended, answers: rtcA?.srflx?.length, ms: rtcA?.ms, address: a.webrtc_address, available: a.webrtc_available }, humanized: { ended: rtcH?.ended, answers: rtcH?.srflx?.length }, curl: b.webrtc_available }), webrtcOk ? 'OK' : 'FAIL')
 console.log('agent address:', agentIp ? JSON.stringify({ ip: agentIp, status: ab.ip_reputation, summary: abandonIp.slice(0, 160) }) : 'skipped (no stored list)', agentOk ? 'OK' : 'FAIL')
 console.log('cookie kept:', JSON.stringify({ chrome: a.cookie_kept, curl: b.cookie_kept, humanized: h.cookie_kept, link: l.cookie_kept }), cookieOk ? 'OK' : 'FAIL')
@@ -481,6 +508,6 @@ if (!KEEP) {
   console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
-const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && coveredOk && pasteOk && holdOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && coveredOk && pasteOk && holdOk && sliderOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

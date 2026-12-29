@@ -49,6 +49,15 @@ function stats(xs: number[]) {
   return { mean, sd, cv: mean ? sd / mean : 0 }
 }
 
+/**
+ * A drag from one end of the slider to the other with fewer movements than this, or in less time, is a
+ * jump and not a drag. Set with room to spare and not from recorded hands: a mouse reports sixty or
+ * more movements a second, so even an 80 ms flick has four or five, while a scripted press, move and
+ * release has one or two and is over within a few milliseconds.
+ */
+const SLIDE_FEWEST_MOVES = 4
+const SLIDE_FASTEST_MS = 80
+
 export const behaviorSignals: SignalDef[] = [
   {
     id: 'event_trust',
@@ -338,6 +347,63 @@ export const behaviorSignals: SignalDef[] = [
       // still trying: the next press may be the one that holds
       if (ctx.progress.state === 'in_progress') return na(`${what} so far.`)
       return { status: 'fail', summary: `${what}, then gave up.`, evidence }
+    },
+  },
+  {
+    id: 'slider_drag',
+    name: 'Drags the slider by hand',
+    category: 'behavior',
+    weight: 4,
+    reach: 'advanced',
+    how: 'A handle has to be dragged from one end of a track to the other and let go there. This is the slider challenge that large marketplaces, ticketing and travel sites and several challenge providers put in front of visitors they are unsure about. A hand takes a few tenths of a second or more, speeds up and slows down, and wanders a little up and down. Much automation presses at one end and releases at the other with nothing in between, or moves in a level line at one speed, or cannot drag at all. On a real site that visitor stays stuck at the challenge; here the task can still be finished, and the run records what the slider saw. Those sites also compare the path against ones they have collected, which is not public, so only the plainest signs are judged here. The arrow keys move the slider too, so that nobody is shut out of the task, but a real slider challenge takes only a drag, so that counts as a partial flag.',
+    evade: 'Press, move in many small steps with a speed that rises and falls and a little vertical drift, then release: Playwright mouse.down(), a series of mouse.move() calls with waits between them, mouse.up(). A single drag action that jumps to the target is what gets caught.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      const c = ctx.completion
+      if (c?.via === 'link') return na('Finished through the ready-made link, which has no slider.')
+      if (c && c.method !== 'js') return na('Finished through the plain form, where the slider does not work.')
+      if (!b) return noBehavior(ctx)
+      if (!b.slide) return na(c ? OLD_RUN : 'Measured on a run\'s task page, at its slider.')
+      const tries = b.slide.attempts
+      const evidence: Record<string, unknown> = { tries: tries.map((a) => ({ by: a.pointerType ?? a.by, ms: a.ms, reachedPct: a.reached, moves: a.moves, full: a.full })) }
+      const gaveUp = !!c || !!b.hold?.gaveUp
+      const a = tries.find((t) => t.full)
+      if (!a) {
+        if (!tries.length) {
+          if (gaveUp) return { status: 'fail', summary: 'Finished the task without moving the slider. A slider challenge would not have let it through.', evidence }
+          return na(ctx.progress.state === 'in_progress' ? 'The slider has not been moved yet.' : 'The slider was not moved.')
+        }
+        const furthest = Math.max(...tries.map((t) => t.reached))
+        const what = `Tried the slider ${tries.length} time${tries.length > 1 ? 's' : ''} and never left it at the end (furthest ${furthest}% of the way)`
+        if (gaveUp) return { status: 'fail', summary: `${what}. A slider challenge would not have let it through.`, evidence }
+        if (ctx.progress.state === 'in_progress') return na(`${what} so far.`)
+        return { status: 'fail', summary: `${what}, then gave up.`, evidence }
+      }
+      if (a.by === 'key')
+        return { status: 'warn', summary: `Moved the slider to the end with the keyboard (${a.moves} key press${a.moves > 1 ? 'es' : ''}). A slider challenge on a real site takes only a drag.`, evidence }
+      const by = a.pointerType === 'touch' ? 'a finger' : a.pointerType === 'pen' ? 'a pen' : 'the mouse'
+      const took = a.ms < 1000 ? `${a.ms} ms` : `${(a.ms / 1000).toFixed(1)} s`
+      if (a.moves < SLIDE_FEWEST_MOVES || a.ms < SLIDE_FASTEST_MS)
+        return { status: 'fail', summary: `The slider jumped to the end: ${a.moves} movement${a.moves === 1 ? '' : 's'} in ${took} between the press and the release. A hand passes through every point on the way.`, evidence }
+      // the path while the handle was still on its way: after that the hand only rests at the end
+      const speeds: number[] = []
+      const ys: number[] = []
+      for (let i = 1; i < a.points.length; i++) {
+        const [t0, x0] = a.points[i - 1]
+        const [t1, x1, y1] = a.points[i]
+        ys.push(y1)
+        if (t1 > t0 && x1 !== x0) speeds.push(Math.abs(x1 - x0) / (t1 - t0))
+      }
+      if (speeds.length < 6) return { status: 'pass', summary: `Dragged the slider to the end with ${by} in ${took} (${a.moves} movements, too few sampled to judge the path).`, evidence }
+      const cv = stats(speeds).cv
+      const drift = Math.max(...ys) - Math.min(...ys)
+      Object.assign(evidence, { speedCV: +cv.toFixed(3), verticalDriftPx: +drift.toFixed(1) })
+      if (cv < 0.2 && drift < 0.5)
+        return { status: 'fail', summary: `Dragged the slider in a dead-level line at one speed (speed CV ${cv.toFixed(2)}, no vertical movement over ${a.moves} movements). A hand does neither.`, evidence }
+      if (cv < 0.15) return { status: 'warn', summary: `Dragged the slider at an unusually even speed (speed CV ${cv.toFixed(2)}).`, evidence }
+      // a script that steps the pointer along one row of pixels: its timing wobbles, its height never does
+      if (drift < 0.5 && ys.length >= 12) return { status: 'warn', summary: `Dragged the slider in a dead-level line: no vertical movement at all over ${a.moves} movements.`, evidence }
+      return { status: 'pass', summary: `Dragged the slider to the end with ${by} in ${took}: ${a.moves} movements, speed rising and falling, ${drift.toFixed(0)} px of vertical drift${tries.indexOf(a) ? ` (try ${tries.indexOf(a) + 1} of ${tries.length})` : ''}.`, evidence }
     },
   },
   {
