@@ -65,16 +65,16 @@ export const RESULT_LEVELS = [
     short: 'Strictest',
     tone: 'warn',
     caughtAt: 'advanced',
-    meaning: 'Only sites with the most advanced bot detection would treat it as a bot.',
+    meaning: 'Only sites with strict bot protection would treat it as a bot.',
   },
-  { level: 3, label: 'Many sites can tell', short: 'Many', tone: 'serious', caughtAt: 'common', meaning: 'Many sites that check for bots would treat it as one.' },
+  { level: 3, label: 'Many sites can tell', short: 'Many', tone: 'serious', caughtAt: 'common', meaning: 'Sites with standard bot protection, and anything stricter, would treat it as a bot.' },
   {
     level: 4,
     label: 'Nearly every site can tell',
     short: 'Nearly all',
     tone: 'fail',
     caughtAt: 'basic',
-    meaning: 'Virtually every site that checks at all would know it is a bot.',
+    meaning: 'Even sites with minimal bot protection would know it is a bot.',
   },
 ] as const satisfies readonly { level: ResultLevel; label: string; short: string; tone: 'pass' | 'warn' | 'serious' | 'fail'; caughtAt: SiteReach | null; meaning: string }[]
 
@@ -130,7 +130,7 @@ export const CAUGHT_AT: Record<SiteReach, number> = { basic: 6, common: 4, advan
 export const CONCLUSIVE_WEIGHT = 5
 
 /** Each kind of site as it reads in a sentence. */
-export const SITE_KIND: Record<SiteReach, string> = { basic: 'a basic filter', common: 'a site with bot protection', advanced: 'the strictest sites' }
+export const SITE_KIND: Record<SiteReach, string> = { basic: 'a site with minimal bot protection', common: 'a site with standard bot protection', advanced: 'a site with strict bot protection' }
 
 /**
  * The widest kind of site for which one fail of this check is enough alone. Null when a fail only adds
@@ -232,7 +232,7 @@ export function scoreWorking(v: Pick<Verdict, 'level' | 'score' | 'caughtAt' | '
     // the share of what the strictest sites act on is the share of this range that is taken off
     const share = `${Math.round((total / CAUGHT_AT.advanced) * 100)}%`
     const [lo, hi] = STEALTH_BAND[v.level]
-    const lostWhy = total ? `${points(total)} flagged: ${share} of the ${CAUGHT_AT.advanced} the strictest sites act on, so ${share} of this ${hi + 1 - lo}-point range` : 'Nothing was flagged'
+    const lostWhy = total ? `${points(total)} flagged: ${share} of the ${CAUGHT_AT.advanced} that sites with strict bot protection act on, so ${share} of this ${hi + 1 - lo}-point range` : 'Nothing was flagged'
     return { start, startWhy: 'No kind of site would act', lost, lostWhy }
   }
   const over = Math.max(0, total - CAUGHT_AT[v.caughtAt])

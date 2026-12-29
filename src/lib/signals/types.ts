@@ -82,18 +82,18 @@ export const REACH_ORDER: Reach[] = ['basic', 'common', 'advanced', 'beyond']
 
 export const REACH_META: Record<Reach, { label: string; short: string; who: string }> = {
   basic: {
-    label: 'Nearly every site that checks',
-    short: 'Basic',
+    label: 'Sites with minimal bot protection',
+    short: 'Minimal',
     who: 'The first things any bot filter looks at: what the request says about itself, where it comes from, whether JavaScript runs, and the flags automation leaves switched on. A firewall rule or a free bot filter is enough.',
   },
   common: {
-    label: 'Sites with bot protection',
-    short: 'Common',
+    label: 'Sites with standard bot protection',
+    short: 'Standard',
     who: 'What bot-management products check on the sites that buy them: whether the browser is what it claims to be, what automation leaves behind in the page, the TLS handshake, form traps, and input no hand could produce.',
   },
   advanced: {
-    label: 'The strictest sites',
-    short: 'Advanced',
+    label: 'Sites with strict bot protection',
+    short: 'Strict',
     who: 'What only the most heavily defended sites look at: how the mouse, keys and scrolling move in detail, deeper contradictions between a browser and the system it claims to run on, and the address behind a proxy.',
   },
   beyond: {

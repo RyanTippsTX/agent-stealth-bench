@@ -232,8 +232,8 @@ describe('the working shown for a score', () => {
   it('says what the points were counted against', () => {
     expect(scoreWorking(verdict())).toMatchObject({ start: 100, lost: 0, lostWhy: 'Nothing was flagged' })
     // half of what the strictest sites act on takes off half of the 40 points a run that looks human has
-    expect(scoreWorking(verdict({ mouse_presence: 'warn' }))).toEqual({ start: 100, startWhy: 'No kind of site would act', lost: 20, lostWhy: '1.5 points flagged: 50% of the 3 the strictest sites act on, so 50% of this 40-point range' })
-    expect(scoreWorking(verdict({ mouse_path: 'fail' }))).toMatchObject({ start: 60, startWhy: 'Caught by the strictest sites', lost: 0, lostWhy: 'Nothing flagged beyond what it took to be caught' })
-    expect(scoreWorking(verdict({ honeypot_field: 'fail', mouse_path: 'fail' }))).toMatchObject({ start: 40, startWhy: 'Caught by sites with bot protection' })
+    expect(scoreWorking(verdict({ mouse_presence: 'warn' }))).toEqual({ start: 100, startWhy: 'No kind of site would act', lost: 20, lostWhy: '1.5 points flagged: 50% of the 3 that sites with strict bot protection act on, so 50% of this 40-point range' })
+    expect(scoreWorking(verdict({ mouse_path: 'fail' }))).toMatchObject({ start: 60, startWhy: 'Caught by sites with strict bot protection', lost: 0, lostWhy: 'Nothing flagged beyond what it took to be caught' })
+    expect(scoreWorking(verdict({ honeypot_field: 'fail', mouse_path: 'fail' }))).toMatchObject({ start: 40, startWhy: 'Caught by sites with standard bot protection' })
   })
 })

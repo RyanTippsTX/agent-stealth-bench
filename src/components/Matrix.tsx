@@ -756,7 +756,7 @@ function ResultHeadBody() {
       <div className="mt-2">
         <ResultScale />
       </div>
-      <p className="mt-2 text-ink-500">A flagged check counts only for the kinds of site that run one like it, and passed checks never offset it.</p>
+      <p className="mt-2 text-ink-500">A flagged check counts for the level of bot protection that runs one like it and every stricter level. Passed checks never offset it.</p>
     </div>
   )
 }
@@ -804,7 +804,7 @@ function ResultCellBody({ verdict, waiting }: { verdict: Verdict; waiting?: bool
             {top.map((c) => (
               <li key={c.id} className="flex justify-between gap-3">
                 <span className="text-ink-200">{c.name}</span>
-                <span className={`shrink-0 font-mono ${STATUS_STYLE[c.status].text}`}>{c.points} pt{c.points === 1 ? '' : 's'}</span>
+                <span className={`shrink-0 font-mono ${STATUS_STYLE[c.status].text}`}>{c.status}</span>
               </li>
             ))}
             {more > 0 && <li className="text-ink-500">and {more} more</li>}

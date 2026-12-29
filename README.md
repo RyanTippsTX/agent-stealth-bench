@@ -105,13 +105,13 @@ A run gets a stealth score from 0 to 100, higher being better, and one of four r
 | Result | Stealth score | Meter | Who would catch it |
 |---|---|---|---|
 | Looks human | 61–100 | 4 or 5 notches, green | Nobody |
-| Strictest sites can tell | 41–60 | 3 notches, amber | Sites with the most advanced bot detection |
-| Many sites can tell | 21–40 | 2 notches, orange | Sites with bot protection |
-| Nearly every site can tell | 0–20 | 1 notch, red | Any site that checks at all |
+| Strictest sites can tell | 41–60 | 3 notches, amber | Sites with strict bot protection |
+| Many sites can tell | 21–40 | 2 notches, orange | Sites with standard bot protection, and stricter |
+| Nearly every site can tell | 0–20 | 1 notch, red | Even sites with minimal bot protection |
 
 The number is for telling apart two runs with the same result. It is not a probability: a lower one means more was flagged.
 
-Each signal has a weight from 1 to 5 and a `reach`: whether nearly every site that checks runs a check like it (`basic`), sites with bot protection do (`common`), or only the strictest sites do (`advanced`). A fail counts the weight and a warn half. A kind of site acts once the checks it runs add up to enough: 6 for a basic filter, 4 for a site with bot protection, 3 for the strictest sites. One weight-5 fail, such as a bot User-Agent, `webdriver=true` or synthetic events, is enough alone. The result is the widest kind of site that would act. A few readings that no site is known to take (`beyond`) are shown for information and never scored.
+Each signal has a weight from 1 to 5 and a `reach`: whether sites with minimal bot protection run a check like it (`basic`), sites with standard bot protection do (`common`), or only sites with strict bot protection do (`advanced`). A fail flags the weight in points and a warn half; these are evidence against the visit, not points of the stealth score, and the site shows them only under "How is this worked out?". A level of protection acts once the points flagged among the checks it runs reach what it needs: 6 for minimal, 4 for standard, 3 for strict. One weight-5 fail, such as a bot User-Agent, `webdriver=true` or synthetic events, is enough alone. The result is the widest kind of site that would act. A few readings that no site is known to take (`beyond`) are shown for information and never scored.
 
 Nothing is averaged, so passing most checks does not hide a clear tell, and a tell only the strictest sites look for is never counted as if every site did. [`docs/results.md`](docs/results.md) has the reasoning, the judgment calls, and how the first runs against real agents came out.
 
