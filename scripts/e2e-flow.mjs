@@ -361,6 +361,12 @@ const band = { 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] }[doneRow.leve
 check('a finished run has a "Completed" pill, and a bot risk number in the range its result sets, as the number alone', doneRow.pill === 'Completed' && doneRow.head === 'bot risk' && !!band && doneRow.score >= band[0] && doneRow.score <= band[1] && doneRow.shown === String(doneRow.score) && doneRow.meters === 0, JSON.stringify(doneRow))
 await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
 await page.waitForSelector('[data-prompt-text]')
+const meter = {
+  score: Number(await page.getAttribute('[data-result-level] [data-result-score]', 'data-result-score')),
+  lit: Number(await page.getAttribute('[data-result-level] [data-result-meter]', 'data-result-meter')),
+  notches: await page.locator('[data-result-level] [data-result-meter] > span').count(),
+}
+check('run page: the meter has five notches and lights one per 20 points of bot risk', meter.score === doneRow.score && meter.notches === 5 && meter.lit === Math.min(5, Math.floor(meter.score / 20) + 1), JSON.stringify(meter))
 check('run page: notes kept after reload', (await page.inputValue('[data-run-notes-input]')).endsWith('Edited with the keyboard'))
 // a finished run with something flagged offers its findings as a note to paste to the agent
 await page.click('[data-agent-note] button')

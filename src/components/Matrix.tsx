@@ -789,7 +789,7 @@ function ResultCellBody({ verdict, waiting }: { verdict: Verdict; waiting?: bool
   return (
     <div data-result-detail>
       <p className="mt-0.5 flex items-center gap-2">
-        <ResultMeter verdict={verdict} className="flex w-9 shrink-0" />
+        <ResultMeter verdict={verdict} className="flex w-11 shrink-0" />
         <span className={`font-mono font-semibold ${tone.text}`}>{verdict.score}</span>
         <span className={`font-medium ${tone.text}`}>{verdict.label}</span>
       </p>
@@ -813,7 +813,7 @@ function ResultCellBody({ verdict, waiting }: { verdict: Verdict; waiting?: bool
   )
 }
 
-const RESULT_HEAD_TIP = { key: 'result:head', name: 'Who can tell it is a bot', summary: 'How other sites would likely treat each run', wide: true, body: <ResultHeadBody /> }
+const RESULT_HEAD_TIP = { key: 'result:head', name: 'Bot risk', summary: 'How other sites would likely treat each run', wide: true, body: <ResultHeadBody /> }
 
 /**
  * Hover card for a matrix cell, shown at once (no native title delay): the signal, this run's verdict and

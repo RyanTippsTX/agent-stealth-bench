@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, RISK_BAND, SITE_REACH, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, pendingVerdict, riskScore, type EvaluatedSignal, type SignalStatus } from './index'
+import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, RISK_BAND, SITE_REACH, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, meterNotches, pendingVerdict, riskScore, type EvaluatedSignal, type SignalStatus } from './index'
 
 /** Every scored signal passing, except the ones named. */
 function signals(flagged: Record<string, SignalStatus> = {}): EvaluatedSignal[] {
@@ -192,6 +192,11 @@ describe('bot risk, the number', () => {
     expect([one.level, two.level]).toEqual([2, 2])
     expect(one.score).toBe(40)
     expect(two.score).toBeGreaterThan(one.score!)
+  })
+  it('fills a meter of five notches, 20 points each, with likely humans on the first two', () => {
+    expect([null, 0, 17, 19, 20, 30, 39, 40, 59, 60, 79, 80, 100].map(meterNotches)).toEqual([0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5])
+    // a run that looks human can reach the second notch: 2.5 points flagged is 33
+    expect(riskScore(1, null, 2.5)).toBe(33)
   })
   it('never falls when more is flagged', () => {
     for (const [level, caughtAt] of [[1, null], [2, 'advanced'], [3, 'common'], [4, 'basic']] as const) {

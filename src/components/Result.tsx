@@ -2,7 +2,7 @@
  * A run's result: which of the four it got, and what put it there. Shared by the matrix, the
  * run page and the live /signals page, so the same words explain it everywhere.
  */
-import { CAUGHT_AT, CONCLUSIVE_WEIGHT, RESULT_UNFINISHED, REACH_META, RESULT_LEVELS, RISK_BAND, SITE_REACH, resultLevel, type Flag, type ResultTone, type SiteReach, type Verdict } from '~/lib/signals'
+import { CAUGHT_AT, CONCLUSIVE_WEIGHT, METER_NOTCHES, RESULT_UNFINISHED, REACH_META, RESULT_LEVELS, RISK_BAND, SITE_REACH, meterNotches, resultLevel, type Flag, type ResultTone, type SiteReach, type Verdict } from '~/lib/signals'
 
 export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: string; bar: string }> = {
   pass: { text: 'text-pass', border: 'border-pass/40', bar: 'bg-pass' },
@@ -15,16 +15,17 @@ export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: str
 export const verdictTone = (v: Pick<Verdict, 'level'>): ResultTone | 'none' => (v.level === null ? 'none' : resultLevel(v.level).tone)
 
 /**
- * Bot risk as four bars, and more is worse: one green bar for a run that looks human, and a bar more for
- * each kind of site that would catch it, up to four red ones. None lit means there is no result yet.
+ * Bot risk as five notches of 20 points each, and more is worse. The number fills it, and the result
+ * colors it: a run that looks human lights one or two notches in green, and a run a site would act on
+ * three (amber), four (orange) or five (red). None lit means there is no result yet.
  */
-export function ResultMeter({ verdict, className = '' }: { verdict: Pick<Verdict, 'level'>; className?: string }) {
+export function ResultMeter({ verdict, className = '' }: { verdict: Pick<Verdict, 'level' | 'score'>; className?: string }) {
   const tone = TONE_STYLE[verdictTone(verdict)]
-  const lit = verdict.level ?? 0
+  const lit = meterNotches(verdict.score)
   return (
     <span className={`inline-flex gap-0.5 ${className}`} aria-hidden="true" data-result-meter={lit}>
-      {RESULT_LEVELS.map((r, i) => (
-        <span key={r.level} className={`h-1.5 flex-1 rounded-full ${i < lit ? tone.bar : 'bg-ink-700'}`} />
+      {Array.from({ length: METER_NOTCHES }, (_, i) => (
+        <span key={i} className={`h-1.5 flex-1 rounded-full ${i < lit ? tone.bar : 'bg-ink-700'}`} />
       ))}
     </span>
   )
@@ -75,8 +76,9 @@ export function ResultScale({ current }: { current?: number | null }) {
   return (
     <ul className="space-y-1.5" data-result-scale>
       {RESULT_LEVELS.map((r) => (
-        <li key={r.level} className={`grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 ${current != null && current !== r.level ? 'opacity-60' : ''}`} data-level={r.level}>
-          <ResultMeter verdict={r} className="mt-[0.45em] flex" />
+        <li key={r.level} className={`grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 ${current != null && current !== r.level ? 'opacity-60' : ''}`} data-level={r.level}>
+          {/* the legend shows each range at its top: two notches for "Looks human", up to five */}
+          <ResultMeter verdict={{ level: r.level, score: RISK_BAND[r.level][1] }} className="mt-[0.45em] flex" />
           <span>
             <span className="font-medium text-ink-100">{r.label}</span> <span className="font-mono text-ink-500">{RISK_BAND[r.level].join('–')}</span>
             <span className="block text-ink-400">{r.meaning}</span>

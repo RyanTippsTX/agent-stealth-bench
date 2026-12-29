@@ -100,14 +100,14 @@ If it needs new raw data, add the field in `src/probe/*` and to `src/lib/probe-t
 
 ## Results
 
-A run gets a bot risk from 0 to 100, lower being better, and one of four results that says who would be able to tell that the visitor was a bot. The result sets the range the number falls in, and how much was flagged sets where in it, so the two never disagree. The matrix shows the number alone, in its result's color. The hover card and the run page add a four-bar meter on which more is worse, and the result by name:
+A run gets a bot risk from 0 to 100, lower being better, and one of four results that says who would be able to tell that the visitor was a bot. The result sets the range the number falls in, and how much was flagged sets where in it, so the two never disagree. The matrix shows the number alone, in its result's color. The hover card and the run page add a meter and the result by name. The meter has five notches of 20 points each and more is worse, so a run that looks human lights one or two and every other run three or more:
 
 | Result | Bot risk | Meter | Who would catch it |
 |---|---|---|---|
-| Looks human | 0–39 | 1 bar, green | Nobody |
-| Strictest sites can tell | 40–59 | 2 bars, amber | Sites with the most advanced bot detection |
-| Many sites can tell | 60–79 | 3 bars, orange | Sites with bot protection |
-| Nearly every site can tell | 80–100 | 4 bars, red | Any site that checks at all |
+| Looks human | 0–39 | 1 or 2 notches, green | Nobody |
+| Strictest sites can tell | 40–59 | 3 notches, amber | Sites with the most advanced bot detection |
+| Many sites can tell | 60–79 | 4 notches, orange | Sites with bot protection |
+| Nearly every site can tell | 80–100 | 5 notches, red | Any site that checks at all |
 
 The number is for telling apart two runs with the same result. It is not a probability: a higher one means more was flagged.
 

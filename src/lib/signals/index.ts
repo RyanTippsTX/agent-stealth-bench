@@ -93,6 +93,14 @@ export const resultLevel = (level: ResultLevel) => RESULT_LEVELS[level - 1]
  */
 export const RISK_BAND: Record<ResultLevel, readonly [number, number]> = { 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] }
 
+/**
+ * The meter has five notches of 20 points each, so it shows the number and not the four results: a run
+ * that looks human lights one or two (0–19, 20–39), and every run a site would act on lights three or
+ * more. The gap between the two is then visible on the meter as well as in the number.
+ */
+export const METER_NOTCHES = 5
+export const meterNotches = (score: number | null) => (score === null ? 0 : Math.min(METER_NOTCHES, Math.floor(score / (100 / METER_NOTCHES)) + 1))
+
 /** Evidence past what it took to be caught that puts a run halfway up its band. */
 const RISK_HALFWAY = 8
 

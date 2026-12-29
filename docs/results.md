@@ -8,10 +8,10 @@ The same three labels as in [`advanced-signals.md`](advanced-signals.md) are use
 
 | Result | Bot risk | Meter | What it means | When a run gets it |
 |---|---|---|---|---|
-| Looks human | 0–39 | 1 bar | Nothing measured here sets it apart from a person. | No kind of site saw enough |
-| Strictest sites can tell | 40–59 | 2 bars | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
-| Many sites can tell | 60–79 | 3 bars | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
-| Nearly every site can tell | 80–100 | 4 bars | Virtually every site that checks at all would know. | Even a basic filter saw enough |
+| Looks human | 0–39 | 1 or 2 notches | Nothing measured here sets it apart from a person. | No kind of site saw enough |
+| Strictest sites can tell | 40–59 | 3 notches | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
+| Many sites can tell | 60–79 | 4 notches | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
+| Nearly every site can tell | 80–100 | 5 notches | Virtually every site that checks at all would know. | Even a basic filter saw enough |
 
 Sites that do not check at all are outside the scale: every visitor passes those.
 
@@ -47,7 +47,7 @@ A run that is still in progress has no result. Checks flip both ways during a vi
 
 ## The number
 
-Each result is shown as "bot risk": a number from 0 to 100, a four-bar meter on which more is worse (one green bar for a run that looks human, and a bar more for each kind of site that would catch it, up to four red ones), and the result by name. The matrix shows the number alone, in its result's color; the meter and the name are on its hover card and on the run page. An empty box or meter means there is no result yet.
+Each result is shown as "bot risk": a number from 0 to 100, a meter on which more is worse, and the result by name. The meter has five notches of 20 points each and is filled by the number, in the result's color: a run that looks human lights one or two green notches (0 to 19, 20 to 39), and a run a site would act on three, four or five. So the meter shows the same gap the number does, with one notch between the likeliest people and the least detectable bots. The matrix shows the number alone, in its result's color; the meter and the name are on its hover card and on the run page. An empty box or meter means there is no result yet.
 
 The number exists so that two runs with the same result can be told apart. The result sets its range, and what was flagged sets the place inside:
 
