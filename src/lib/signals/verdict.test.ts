@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, RISK_BAND, SITE_REACH, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, meterNotches, pendingVerdict, riskScore, type EvaluatedSignal, type SignalStatus } from './index'
+import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, SITE_REACH, STEALTH_BAND, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, meterNotches, pendingVerdict, stealthScore, type EvaluatedSignal, type SignalStatus } from './index'
 
 /** Every scored signal passing, except the ones named. */
 function signals(flagged: Record<string, SignalStatus> = {}): EvaluatedSignal[] {
@@ -164,46 +164,56 @@ describe('what one fail is enough for', () => {
   })
 })
 
-describe('bot risk, the number', () => {
+describe('the stealth score', () => {
   const score = (flagged: Record<string, SignalStatus> = {}) => verdict(flagged).score
-  it('is 0 with nothing flagged and has none without a result', () => {
-    expect(score()).toBe(0)
+  it('is 100 with nothing flagged and has none without a result', () => {
+    expect(score()).toBe(100)
     expect(computeVerdict(SIGNALS.map((s) => ({ id: s.id, status: 'na' as const, summary: '' }))).score).toBeNull()
     expect(pendingVerdict(verdict({ ua_bot_keyword: 'fail' })).score).toBeNull()
   })
   it('stays in the range its result sets, so the two never disagree', () => {
-    expect(RISK_BAND).toEqual({ 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] })
+    expect(STEALTH_BAND).toEqual({ 1: [61, 100], 2: [41, 60], 3: [21, 40], 4: [0, 20] })
     for (const flagged of [{}, { task_timing: 'warn' }, { mouse_path: 'fail' }, { honeypot_field: 'fail' }, { ip_reputation: 'fail' }, { ua_bot_keyword: 'fail' }] as Record<string, SignalStatus>[]) {
       const v = verdict(flagged)
-      const [lo, hi] = RISK_BAND[v.level!]
+      const [lo, hi] = STEALTH_BAND[v.level!]
       expect(v.score, JSON.stringify(flagged)).toBeGreaterThanOrEqual(lo)
       expect(v.score, JSON.stringify(flagged)).toBeLessThanOrEqual(hi)
     }
-    // every scored check failing at once is still within the top range
-    expect(score(Object.fromEntries(SIGNALS.filter((s) => s.weight).map((s) => [s.id, 'fail' as const])))).toBe(100)
+    // every scored check failing at once is the bottom of the scale
+    expect(score(Object.fromEntries(SIGNALS.filter((s) => s.weight).map((s) => [s.id, 'fail' as const])))).toBe(0)
   })
-  it('rises with what was flagged, inside one result', () => {
-    // looks human: a small tell moves it, and it stays under 40
-    expect(score({ task_timing: 'warn' })).toBeGreaterThan(0)
-    expect(score({ task_timing: 'warn', window_geometry: 'warn' })).toBeGreaterThan(score({ task_timing: 'warn' })!)
-    // caught by the strictest sites: a second tell that only they look for raises it within 40 to 59
+  it('falls with what was flagged, inside one result', () => {
+    // looks human: a small tell takes it down, and it stays above 60
+    expect(score({ task_timing: 'warn' })).toBeLessThan(100)
+    expect(score({ task_timing: 'warn', window_geometry: 'warn' })).toBeLessThan(score({ task_timing: 'warn' })!)
+    // caught by the strictest sites: a second tell that only they look for lowers it within 41 to 60
     const one = verdict({ mouse_path: 'fail' })
     const two = verdict({ mouse_path: 'fail', slider_drag: 'fail' })
     expect([one.level, two.level]).toEqual([2, 2])
-    expect(one.score).toBe(40)
-    expect(two.score).toBeGreaterThan(one.score!)
+    expect(one.score).toBe(60)
+    expect(two.score).toBeLessThan(one.score!)
   })
-  it('fills a meter of five notches, 20 points each, with likely humans on the first two', () => {
-    expect([null, 0, 17, 19, 20, 30, 39, 40, 59, 60, 79, 80, 100].map(meterNotches)).toEqual([0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5])
-    // a run that looks human can reach the second notch: 2.5 points flagged is 33
-    expect(riskScore(1, null, 2.5)).toBe(33)
+  it('is what was the bot risk, turned over: 100 less the old number', () => {
+    // the old number rose from the bottom of a band that started at 0, 40, 60 and 80
+    const risk = (lo: number, hi: number, part: number) => Math.max(lo, Math.min(hi, Math.round(lo + part * (hi + 1 - lo))))
+    for (let total = 0; total <= 2.5; total += 0.5) expect(stealthScore(1, null, total)).toBe(100 - risk(0, 39, total / CAUGHT_AT.advanced))
+    for (const [level, caughtAt, lo, hi] of [[2, 'advanced', 40, 59], [3, 'common', 60, 79], [4, 'basic', 80, 100]] as const)
+      for (let total = CAUGHT_AT[caughtAt]; total <= 200; total += 0.5) {
+        const over = total - CAUGHT_AT[caughtAt]
+        expect(stealthScore(level, caughtAt, total), `${caughtAt} ${total}`).toBe(100 - risk(lo, hi, over / (over + 8)))
+      }
   })
-  it('never falls when more is flagged', () => {
+  it('fills a meter of five notches, 20 points each, with likely humans on the top two', () => {
+    expect([null, 0, 1, 20, 21, 40, 41, 60, 61, 70, 80, 81, 100].map(meterNotches)).toEqual([0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5, 5])
+    // a run that looks human can drop to four notches: 2.5 points flagged is 67
+    expect(stealthScore(1, null, 2.5)).toBe(67)
+  })
+  it('never rises when more is flagged', () => {
     for (const [level, caughtAt] of [[1, null], [2, 'advanced'], [3, 'common'], [4, 'basic']] as const) {
-      let last = -1
+      let last = 101
       for (let total = caughtAt ? CAUGHT_AT[caughtAt] : 0; total <= (caughtAt ? 200 : 2.5); total += 0.5) {
-        const n = riskScore(level, caughtAt, total)
-        expect(n).toBeGreaterThanOrEqual(last)
+        const n = stealthScore(level, caughtAt, total)
+        expect(n).toBeLessThanOrEqual(last)
         last = n
       }
     }

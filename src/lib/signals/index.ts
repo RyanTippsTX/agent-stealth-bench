@@ -46,7 +46,7 @@ export const SIGNALS_BY_CATEGORY = CATEGORY_ORDER.map((c) => ({
   signals: SIGNALS.filter((s) => s.category === c),
 }))
 
-/** 1 = looks human … 4 = nearly every site can tell. A rank, best first; the number shown is the bot risk, not this. */
+/** 1 = looks human … 4 = nearly every site can tell. A rank, best first; the number shown is the stealth score, not this. */
 export type ResultLevel = 1 | 2 | 3 | 4
 
 /** The kinds of site a run can be caught by, widest first (`beyond` is this benchmark, not a site). */
@@ -83,37 +83,39 @@ export type ResultTone = (typeof RESULT_LEVELS)[number]['tone']
 export const resultLevel = (level: ResultLevel) => RESULT_LEVELS[level - 1]
 
 /**
- * Bot risk, 0 to 100: the one number for a run. The result sets the band and what was flagged sets the
- * place inside it, so the number never disagrees with the result, and two runs with the same result can
- * still be told apart. A run that looks human has the widest band, which keeps every run a site would
- * act on at 40 or above.
+ * Stealth score, 0 to 100, higher being better: the one number for a run. The result sets the band and
+ * what was flagged takes it down inside that band, so the number never disagrees with the result, and
+ * two runs with the same result can still be told apart. A run that looks human has the widest band,
+ * which keeps every run a site would act on at 60 or below.
  *
- * It is not a probability. The weights and thresholds behind it are a judgment, so a higher number means
+ * It is not a probability. The weights and thresholds behind it are a judgment, so a lower number means
  * more was flagged, and says nothing measured about how much likelier a block is.
  */
-export const RISK_BAND: Record<ResultLevel, readonly [number, number]> = { 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] }
+export const STEALTH_BAND: Record<ResultLevel, readonly [number, number]> = { 1: [61, 100], 2: [41, 60], 3: [21, 40], 4: [0, 20] }
 
 /**
- * The meter has five notches of 20 points each, so it shows the number and not the four results: a run
- * that looks human lights one or two (0–19, 20–39), and every run a site would act on lights three or
- * more. The gap between the two is then visible on the meter as well as in the number.
+ * The meter has five notches of 20 points each and more is better, so it shows the number and not the
+ * four results: a run that looks human lights four or five (61–80, 81–100), and every run a site would
+ * act on lights three or fewer. The gap between the two is then visible on the meter as well as in the
+ * number. A result always lights at least one, so an empty meter means no result.
  */
 export const METER_NOTCHES = 5
-export const meterNotches = (score: number | null) => (score === null ? 0 : Math.min(METER_NOTCHES, Math.floor(score / (100 / METER_NOTCHES)) + 1))
+export const meterNotches = (score: number | null) => (score === null ? 0 : Math.max(1, Math.ceil(score / (100 / METER_NOTCHES))))
 
-/** Evidence past what it took to be caught that puts a run halfway up its band. */
-const RISK_HALFWAY = 8
+/** Evidence past what it took to be caught that puts a run halfway down its band. */
+const STEALTH_HALFWAY = 8
 
 /**
- * `total` is everything flagged, a fail at its weight and a warn at half. A run nobody would act on is
- * placed by how close it came to what the strictest sites act on. A run that was caught is placed by how
- * much was flagged beyond what it took, on a curve that flattens, so each further tell adds a little less.
+ * `total` is everything flagged, a fail at its weight and a warn at half. A run nobody would act on
+ * starts at 100 and loses points by how close it came to what the strictest sites act on. A run that was
+ * caught starts at the top of its band and loses points by how much was flagged beyond what it took, on
+ * a curve that flattens, so each further tell costs a little less.
  */
-export function riskScore(level: ResultLevel, caughtAt: SiteReach | null, total: number): number {
-  const [lo, hi] = RISK_BAND[level]
+export function stealthScore(level: ResultLevel, caughtAt: SiteReach | null, total: number): number {
+  const [lo, hi] = STEALTH_BAND[level]
   const over = caughtAt === null ? 0 : Math.max(0, total - CAUGHT_AT[caughtAt])
-  const part = caughtAt === null ? total / CAUGHT_AT.advanced : over / (over + RISK_HALFWAY)
-  return Math.max(lo, Math.min(hi, Math.round(lo + part * (hi + 1 - lo))))
+  const lost = caughtAt === null ? total / CAUGHT_AT.advanced : over / (over + STEALTH_HALFWAY)
+  return Math.max(lo, Math.min(hi, hi - Math.round(lost * (hi + 1 - lo))))
 }
 
 /**
@@ -159,7 +161,7 @@ export interface Verdict {
   pending: boolean
   label: string
   meaning: string
-  /** bot risk, 0 to 100, in the band its level sets; null with no result */
+  /** stealth score, 0 to 100 and higher is better, in the band its level sets; null with no result */
   score: number | null
   /** the widest kind of site that would catch the run; null when none would, or with no data */
   caughtAt: SiteReach | null
@@ -205,7 +207,7 @@ export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
 
   const done = (level: ResultLevel, caughtAt: SiteReach | null, deciding: Flag[]): Verdict => {
     const r = resultLevel(level)
-    return { level, pending: false, label: r.label, meaning: r.meaning, score: riskScore(level, caughtAt, seen.advanced), caughtAt, flags, deciding, seen, measured }
+    return { level, pending: false, label: r.label, meaning: r.meaning, score: stealthScore(level, caughtAt, seen.advanced), caughtAt, flags, deciding, seen, measured }
   }
   for (const reach of SITE_REACH) {
     const its = within(reach)

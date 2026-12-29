@@ -281,7 +281,9 @@ export function Matrix({
                   if (touched(e) && !preview(e, RESULT_HEAD_TIP, NO_HOVER)) setTip(null)
                 }}
               >
-                Bot risk
+                {/* two lines, so the column stays as narrow as the number under it */}
+                <span className="block leading-tight">Stealth</span>
+                <span className="block leading-tight">score</span>
               </th>
               {cats.map((c) => {
                 const on = c.signals.some((s) => s.id === hl.col)
@@ -368,7 +370,7 @@ export function Matrix({
               const byId = new Map(run.analysis.signals.map((s) => [s.id, s]))
               const rowOn = hl.row === run.id
               const title = run.title
-              const resultTip = { key: `result:${run.id}`, name: 'Bot risk', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} waiting={run.analysis.progress.state === 'waiting'} /> }
+              const resultTip = { key: `result:${run.id}`, name: 'Stealth score', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} waiting={run.analysis.progress.state === 'waiting'} /> }
               return (
                 <tr key={run.id} data-run-row={run.id} data-pinned={run.pinned_at ? '' : undefined} className="group/row">
                   <td
@@ -750,7 +752,7 @@ interface CellTipData {
 function ResultHeadBody() {
   return (
     <div data-result-explainer>
-      <p className="mt-0.5 text-ink-300">How much each run gave itself away as a bot, from 0 to 100, lower being better. It estimates how sites would treat the run, from the checks it failed: the range says who could tell, and the place in it how much was flagged.</p>
+      <p className="mt-0.5 text-ink-300">How well each run passed for a person, from 0 to 100, higher being better. It estimates how sites would treat the run, from the checks it failed: the range says who could tell, and the place in it how much was flagged.</p>
       <div className="mt-2">
         <ResultScale />
       </div>
@@ -813,7 +815,7 @@ function ResultCellBody({ verdict, waiting }: { verdict: Verdict; waiting?: bool
   )
 }
 
-const RESULT_HEAD_TIP = { key: 'result:head', name: 'Bot risk', summary: 'How other sites would likely treat each run', wide: true, body: <ResultHeadBody /> }
+const RESULT_HEAD_TIP = { key: 'result:head', name: 'Stealth score', summary: 'How other sites would likely treat each run', wide: true, body: <ResultHeadBody /> }
 
 /**
  * Hover card for a matrix cell, shown at once (no native title delay): the signal, this run's verdict and
