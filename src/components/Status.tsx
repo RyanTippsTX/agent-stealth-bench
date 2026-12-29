@@ -38,20 +38,19 @@ export function StatusPill({ status }: { status: SignalStatus }) {
 
 /**
  * The run's state, as a pill beside its title: it comes before the result rather than being one. Every
- * run has one. The colors are kept apart from the bot risk colors beside them, and the brightest is the
- * one that asks something of the person:
+ * run has one:
  *
  *  - waiting: the person's move. Cyan. It never times out.
- *  - in_progress: the agent is on the page. Blue.
+ *  - in_progress: the agent is on the page. Yellow.
  *  - completed: nothing to do, so it is the quietest. Grey.
  *  - not_completed: the agent stopped before finishing, so the run is worth redoing; the tooltip says
- *    why. Violet. When the task page itself broke it is ours, and reads "Page error" in red.
+ *    why. Red. When the task page itself broke it reads "Page error", also red.
  */
 const PILL = {
   waiting: { label: 'Waiting for visit', tone: 'bg-signal/15 text-signal' },
-  in_progress: { label: 'In progress', tone: 'bg-info/15 text-info' },
-  completed: { label: 'Completed', tone: 'bg-ink-800 text-ink-400' },
-  not_completed: { label: "Didn't finish", tone: 'bg-redo/15 text-redo' },
+  in_progress: { label: 'In progress', tone: 'bg-warn/15 text-warn' },
+  completed: { label: 'Completed', tone: 'bg-ink-800 text-ink-300' },
+  not_completed: { label: "Didn't finish", tone: 'bg-fail/15 text-fail' },
   page_error: { label: 'Page error', tone: 'bg-fail/15 text-fail' },
 } as const
 

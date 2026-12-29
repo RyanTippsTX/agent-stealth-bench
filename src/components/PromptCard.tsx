@@ -34,8 +34,8 @@ export function VisitStatus({ progress }: { progress: RunProgress }) {
     )
   if (state === 'in_progress')
     return (
-      <p className="inline-flex items-center gap-2 text-sm text-info" data-visit-status="in_progress">
-        <span className="h-2 w-2 rounded-full bg-info" /> Visit in progress. Results update as they arrive.
+      <p className="inline-flex items-center gap-2 text-sm text-warn" data-visit-status="in_progress">
+        <span className="h-2 w-2 rounded-full bg-warn" /> Visit in progress. Results update as they arrive.
       </p>
     )
   if (state === 'not_completed')
