@@ -58,7 +58,7 @@ export const CATEGORY_META: Record<SignalCategory, { label: string; blurb: strin
   },
   fingerprint: {
     label: 'Fingerprints',
-    blurb: 'Canvas, audio, WebGL and GPU fingerprints. Recorded so runs can be compared; none of them counts toward a result.',
+    blurb: 'Canvas, audio, WebGL and GPU fingerprints. Recorded so runs can be compared. None of them is scored.',
   },
   behavior: {
     label: 'Behavior',
@@ -99,7 +99,7 @@ export const REACH_META: Record<Reach, { label: string; short: string; who: stri
   beyond: {
     label: 'This benchmark only',
     short: 'Beyond',
-    who: 'Readings that go past what websites are known to check. They are kept for information and never count toward a result, which rests only on what sites do.',
+    who: 'Readings that go past what websites are known to check. They are kept for information and are not scored: the stealth score rests only on what sites do.',
   },
 }
 

@@ -76,7 +76,7 @@ export function ViewToggle({ value, onChange, className = '' }: { value: MatrixV
           aria-pressed={value === v}
           data-matrix-view-option={v}
           onClick={() => onChange(v)}
-          title={v === 'compact' ? 'Every scored check at a glance. Leaves out the fingerprints, which count toward no result.' : 'Every column with its name, fingerprints included.'}
+          title={v === 'compact' ? 'Every scored check at a glance. Leaves out the fingerprints, which are not scored.' : 'Every column with its name, fingerprints included.'}
           className={`cursor-pointer rounded-md px-2.5 py-1 font-medium capitalize transition-colors focus-visible:outline-2 focus-visible:outline-signal ${value === v ? 'bg-ink-700 text-ink-100' : 'text-ink-400 hover:text-ink-200'}`}
         >
           {v}
@@ -127,7 +127,7 @@ export function Matrix({
     ...newestFirst.filter((r) => r.pinned_at).sort((a, b) => at(b.pinned_at) - at(a.pinned_at)),
     ...newestFirst.filter((r) => !r.pinned_at).reverse(),
   ]
-  // compact is for reading results at a glance, so it leaves out the fingerprints: they identify a browser and count toward no result
+  // compact is for reading results at a glance, so it leaves out the fingerprints: they identify a browser and are not scored
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length && !(compact && COMPACT_LEAVES_OUT.includes(c.category)))
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
@@ -756,7 +756,7 @@ function ResultHeadBody() {
       <div className="mt-2">
         <ResultScale />
       </div>
-      <p className="mt-2 text-ink-500">A check counts only for the kind of site that runs one like it, so one clear tell is never averaged away by the checks that passed.</p>
+      <p className="mt-2 text-ink-500">A flagged check counts only for the kinds of site that run one like it, and passed checks never offset it.</p>
     </div>
   )
 }
@@ -804,7 +804,7 @@ function ResultCellBody({ verdict, waiting }: { verdict: Verdict; waiting?: bool
             {top.map((c) => (
               <li key={c.id} className="flex justify-between gap-3">
                 <span className="text-ink-200">{c.name}</span>
-                <span className={`shrink-0 font-mono ${STATUS_STYLE[c.status].text}`}>+{c.points}</span>
+                <span className={`shrink-0 font-mono ${STATUS_STYLE[c.status].text}`}>{c.points} pt{c.points === 1 ? '' : 's'}</span>
               </li>
             ))}
             {more > 0 && <li className="text-ink-500">and {more} more</li>}

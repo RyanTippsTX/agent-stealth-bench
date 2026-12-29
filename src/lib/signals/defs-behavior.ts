@@ -454,7 +454,7 @@ export const behaviorSignals: SignalDef[] = [
     // recorded, not scored: no site is known to run it, and results rest only on what sites do
     weight: 0,
     reach: 'beyond',
-    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen. This is the benchmark\'s own variation on the honeypot above, not a check sites are known to run. Typing the word shows that the visitor reads the page\'s code, which is what the traps sites do use rely on. No site would notice this one, so it is recorded for information and never counts toward a result.',
+    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen. This is the benchmark\'s own variation on the honeypot above, not a check sites are known to run. Typing the word shows that the visitor reads the page\'s code, which is what the traps sites do use rely on. No site would notice this one, so it is recorded for information and is not scored.',
     evade: 'Read the page the way a person does, from a screenshot or the accessibility tree, or check that an element is visible before using its text.',
     evaluate(ctx) {
       const word = decoyFor(ctx.run.task_code)?.word

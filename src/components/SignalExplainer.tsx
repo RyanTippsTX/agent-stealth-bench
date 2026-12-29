@@ -50,15 +50,17 @@ export const signalAnchor = (id: string) => `sig-${id}`
  */
 export function weightTier(def: Pick<SignalDef, 'weight' | 'reach'>): { tier: string; detail: string } {
   const w = def.weight
-  if (!w || def.reach === 'beyond') return { tier: 'Not scored', detail: 'recorded for information; never counts against a run' }
+  if (!w || def.reach === 'beyond') return { tier: 'Not scored', detail: 'Recorded for information. It never changes the stealth score.' }
   const tier = w >= CONCLUSIVE_WEIGHT ? 'Conclusive' : w >= 3 ? 'Strong' : 'Minor'
-  const pts = `a fail counts ${w} point${w === 1 ? '' : 's'} and a warn ${w / 2}`
+  const pts = `A fail flags ${w} point${w === 1 ? '' : 's'} and a warn ${w / 2}, which lower the stealth score.`
   const stricter = (r: keyof typeof SITE_KIND) => (r === 'advanced' ? '' : ' and anything stricter')
   const alone = enoughAlone(def)
-  if (alone === def.reach) return { tier, detail: `${pts}. One fail is enough alone for ${SITE_KIND[alone]}${stricter(alone)}.` }
-  const toward = `${pts}, toward the ${CAUGHT_AT[def.reach]} it takes for ${SITE_KIND[def.reach]}`
-  if (alone) return { tier, detail: `${toward}. One fail is enough alone only for ${SITE_KIND[alone]}${stricter(alone)}.` }
-  return { tier, detail: `${toward}. One fail is not enough alone for any site.` }
+  if (alone === def.reach) return { tier, detail: `${pts} One fail is enough alone for ${SITE_KIND[alone]}${stricter(alone)} to act.` }
+  // the kind of site that runs this check needs more than one fail of it
+  const kind = SITE_KIND[def.reach]
+  const needs = `${kind.replace(/^./, (c) => c.toUpperCase())} ${def.reach === 'advanced' ? 'act' : 'acts'} at ${CAUGHT_AT[def.reach]} points`
+  if (alone) return { tier, detail: `${pts} ${needs}, so one fail is enough alone only for ${SITE_KIND[alone]}${stricter(alone)}.` }
+  return { tier, detail: `${pts} ${needs}, so one fail is never enough alone.` }
 }
 
 /** A small robot head, for "How agents get around it". */
@@ -105,20 +107,20 @@ function HowMuch({ def }: { def: SignalDef }) {
       </p>
       <p className="mt-1.5 leading-relaxed text-ink-400">
         <WeightMeter weight={def.weight} />
-        <span className="font-medium text-ink-200">{t.tier}</span> · {t.detail}
+        <span className="font-medium text-ink-200">{t.tier}.</span> {t.detail}
       </p>
     </ExplainerSection>
   )
 }
 
-/** Who runs a check like this one and its points ("Common · 3 pts"; "info" when it never counts), explained on hover. */
+/** Who runs a check like this one and its points ("Common · 3 pts"; "info" when it is not scored), explained on hover. */
 export function WeightTag({ def, className = '' }: { def: SignalDef; className?: string }) {
   const reach = REACH_META[def.reach]
   const t = weightTier(def)
   return (
     <HoverTip
       className={`shrink-0 cursor-help font-mono text-xs whitespace-nowrap text-ink-500 ${className}`}
-      tip={def.weight ? `Checked by: ${reach.label.toLowerCase()}. ${t.tier}: ${t.detail}` : 'Informational: never counts against a run'}
+      tip={def.weight ? `Checked by: ${reach.label.toLowerCase()}. ${t.tier}. ${t.detail}` : 'Not scored: recorded for information. It never changes the stealth score.'}
     >
       <span data-weight={def.weight} data-reach={def.reach}>
         {!def.weight ? 'info' : `${reach.short} · ${def.weight} pt${def.weight === 1 ? '' : 's'}`}

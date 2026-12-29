@@ -93,11 +93,11 @@ export function ResultScale({ current }: { current?: number | null }) {
 export function ResultMethod({ className = '' }: { className?: string }) {
   return (
     <ul className={`list-disc space-y-1 pl-4 ${className}`} data-result-method>
-      <li>A failed check adds its weight in points, from 1 to {CONCLUSIVE_WEIGHT}. A warn adds half.</li>
+      <li>A failed check flags its weight in points, from 1 to {CONCLUSIVE_WEIGHT}. A warn flags half.</li>
       <li>Points count only for the kinds of site that run a check like it.</li>
-      <li>A kind of site acts once its points reach what it needs, or on any one fail of weight {CONCLUSIVE_WEIGHT}.</li>
-      <li>The result is the widest kind of site that would act. It sets the range of the score, and the points flagged take the score down inside that range.</li>
-      <li>Passed checks never offset a failed one, and readings no site takes are never counted.</li>
+      <li>A kind of site acts once the points flagged reach what it needs, or on any one fail of weight {CONCLUSIVE_WEIGHT}.</li>
+      <li>The result is the widest kind of site that would act. It sets the range of the stealth score, and the points flagged take the score down inside that range.</li>
+      <li>Passed checks never offset a failed one, and readings no site takes are not scored.</li>
     </ul>
   )
 }
@@ -108,9 +108,9 @@ function FlagChip({ flag, anchor }: { flag: Flag; anchor: (id: string) => string
       href={anchor(flag.id)}
       data-flag={flag.id}
       className={`rounded-md px-2 py-1 text-xs ${flag.status === 'fail' ? 'bg-fail/15 text-fail' : 'bg-warn/15 text-warn'}`}
-      title={`${flag.status === 'fail' ? 'Fail' : 'Warn'} · checked by: ${REACH_META[flag.reach].label.toLowerCase()}${flag.conclusive ? ' · conclusive alone' : ''}`}
+      title={`${flag.status === 'fail' ? 'Fail' : 'Warn'}: ${flag.points} point${flag.points === 1 ? '' : 's'} flagged, which lower the stealth score · checked by: ${REACH_META[flag.reach].label.toLowerCase()}${flag.conclusive ? ' · conclusive alone' : ''}`}
     >
-      {flag.name} +{flag.points}
+      {flag.name} <span className="opacity-70">· {flag.points} pt{flag.points === 1 ? '' : 's'}</span>
     </a>
   )
 }
@@ -124,7 +124,7 @@ export function resultReason(v: Verdict): string {
   const who = REACH_META[reach].label
   const conclusive = v.deciding.find((f) => f.conclusive)
   if (conclusive) return `${who}: one conclusive tell is enough, and "${conclusive.name}" is one.`
-  return `${who} would have seen ${v.seen[reach]} points of evidence among the checks they run, and act at ${CAUGHT_AT[reach]}.`
+  return `${v.seen[reach]} points were flagged among the checks that ${who.replace(/^./, (c) => c.toLowerCase())} run, and they act at ${CAUGHT_AT[reach]}.`
 }
 
 /**
