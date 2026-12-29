@@ -155,7 +155,7 @@ check('matrix starts compact and fits without scrolling', (await page.getAttribu
 await page.setViewportSize({ width: 1240, height: 900 })
 check('compact still fits with 40 px less room', (await page.$eval('[data-matrix-scroll]', (e) => e.scrollWidth - e.clientWidth)) <= 1)
 await page.setViewportSize({ width: 1280, height: 900 })
-check('compact shows the challenges and leaves out the fingerprints, which count toward no result', (await page.locator('[data-category-band=challenge]').count()) === 1 && (await page.locator('[data-category-band=fingerprint]').count()) === 0)
+check('compact shows the challenges and leaves out the fingerprints, which are not scored', (await page.locator('[data-category-band=challenge]').count()) === 1 && (await page.locator('[data-category-band=fingerprint]').count()) === 0)
 await page.hover(`[data-run-row="${r1.id}"] [data-signal-cell=webdriver]`)
 check('compact: hovering a cell names its column', (await page.textContent('[data-column-label]'))?.trim() === 'navigator.webdriver')
 await page.hover('[data-category-band=automation]')

@@ -113,7 +113,7 @@ function RunDetail() {
             <div className="grid items-start gap-4 lg:grid-cols-[260px_1fr]">
               <ResultBadge verdict={analysis.verdict} size="lg" />
               <div className="card p-5">
-                <h2 className="font-display font-semibold">Why this result</h2>
+                <h2 className="font-display font-semibold">Why this score</h2>
                 {analysis.verdict.pending ? (
                   <div className="mt-2" data-result-pending>
                     <ResultReasons verdict={analysis.verdict} />

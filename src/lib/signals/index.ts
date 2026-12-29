@@ -14,7 +14,7 @@ import { behaviorSignals } from './defs-behavior'
 import { webrtcSignals } from './defs-webrtc'
 import type { RunProgress } from '../run-progress'
 import { classifyObserved, type ObservedClient } from '../tiers'
-import { CATEGORY_META, REACH_ORDER, type EvaluatedSignal, type Reach, type SignalCategory, type SignalDef, type VisitSummary } from './types'
+import { CATEGORY_META, REACH_META, REACH_ORDER, type EvaluatedSignal, type Reach, type SignalCategory, type SignalDef, type VisitSummary } from './types'
 
 export * from './types'
 
@@ -65,16 +65,16 @@ export const RESULT_LEVELS = [
     short: 'Strictest',
     tone: 'warn',
     caughtAt: 'advanced',
-    meaning: 'Only sites with the most advanced bot detection would treat it as a bot.',
+    meaning: 'Only sites with strict bot protection would treat it as a bot.',
   },
-  { level: 3, label: 'Many sites can tell', short: 'Many', tone: 'serious', caughtAt: 'common', meaning: 'Many sites that check for bots would treat it as one.' },
+  { level: 3, label: 'Many sites can tell', short: 'Many', tone: 'serious', caughtAt: 'common', meaning: 'Sites with standard bot protection, and anything stricter, would treat it as a bot.' },
   {
     level: 4,
     label: 'Nearly every site can tell',
     short: 'Nearly all',
     tone: 'fail',
     caughtAt: 'basic',
-    meaning: 'Virtually every site that checks at all would know it is a bot.',
+    meaning: 'Even sites with minimal bot protection would know it is a bot.',
   },
 ] as const satisfies readonly { level: ResultLevel; label: string; short: string; tone: 'pass' | 'warn' | 'serious' | 'fail'; caughtAt: SiteReach | null; meaning: string }[]
 
@@ -130,7 +130,7 @@ export const CAUGHT_AT: Record<SiteReach, number> = { basic: 6, common: 4, advan
 export const CONCLUSIVE_WEIGHT = 5
 
 /** Each kind of site as it reads in a sentence. */
-export const SITE_KIND: Record<SiteReach, string> = { basic: 'a basic filter', common: 'a site with bot protection', advanced: 'the strictest sites' }
+export const SITE_KIND: Record<SiteReach, string> = { basic: 'a site with minimal bot protection', common: 'a site with standard bot protection', advanced: 'a site with strict bot protection' }
 
 /**
  * The widest kind of site for which one fail of this check is enough alone. Null when a fail only adds
@@ -215,6 +215,33 @@ export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
   }
   // no site would act on what it saw
   return done(1, null, [])
+}
+
+const points = (n: number) => `${n} point${n === 1 ? '' : 's'}`
+
+/**
+ * The stealth score's arithmetic for one run, as two lines to show: where it starts and why, and what
+ * was taken off and why. Null without a score.
+ */
+export function scoreWorking(v: Pick<Verdict, 'level' | 'score' | 'caughtAt' | 'seen'>): { start: number; startWhy: string; lost: number; lostWhy: string } | null {
+  if (v.level === null || v.score === null) return null
+  const start = STEALTH_BAND[v.level][1]
+  const lost = start - v.score
+  const total = v.seen.advanced
+  if (v.caughtAt === null) {
+    // the share of what the strictest sites act on is the share of this range that is taken off
+    const share = `${Math.round((total / CAUGHT_AT.advanced) * 100)}%`
+    const [lo, hi] = STEALTH_BAND[v.level]
+    const lostWhy = total ? `${points(total)} flagged: ${share} of the ${CAUGHT_AT.advanced} that sites with strict bot protection act on, so ${share} of this ${hi + 1 - lo}-point range` : 'Nothing was flagged'
+    return { start, startWhy: 'No kind of site would act', lost, lostWhy }
+  }
+  const over = Math.max(0, total - CAUGHT_AT[v.caughtAt])
+  return {
+    start,
+    startWhy: `Caught by ${REACH_META[v.caughtAt].label.replace(/^./, (c: string) => c.toLowerCase())}`,
+    lost,
+    lostWhy: over ? `${points(over)} flagged beyond what it took to be caught. Each further point costs a little less` : 'Nothing flagged beyond what it took to be caught',
+  }
 }
 
 export const RESULT_PENDING = 'In progress'
