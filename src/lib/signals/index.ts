@@ -64,7 +64,7 @@ export const RESULT_LEVELS = [
     short: 'Only us',
     tone: 'info',
     caughtAt: 'beyond',
-    meaning: 'This benchmark can tell it is automated, but only through checks that go past what websites run. Virtually no site would notice.',
+    meaning: 'It gave itself away only on a check that websites are not known to run, such as typing a word that is in the page\'s code but never shown on screen. Virtually no site would notice.',
   },
   {
     level: 3,
@@ -100,6 +100,19 @@ export const CAUGHT_AT: Record<SiteReach, number> = { basic: 6, common: 4, advan
 /** A fail at this weight is conclusive alone: no person's browser ever produces it. */
 export const CONCLUSIVE_WEIGHT = 5
 
+/** Each kind of site as it reads in a sentence. */
+export const SITE_KIND: Record<SiteReach, string> = { basic: 'a basic filter', common: 'a site with bot protection', advanced: 'the strictest sites' }
+
+/**
+ * The widest kind of site for which one fail of this check is enough alone. Null when a fail only adds
+ * to other tells, and for checks no site runs.
+ */
+export function enoughAlone(def: Pick<SignalDef, 'weight' | 'reach'>): SiteReach | null {
+  if (!def.weight || def.reach === 'beyond') return null
+  if (def.weight >= CONCLUSIVE_WEIGHT) return def.reach
+  return SITE_REACH.slice(SITE_REACH.indexOf(def.reach)).find((r) => def.weight >= CAUGHT_AT[r]) ?? null
+}
+
 /** One flagged check, as it counts toward the result. */
 export interface Flag {
   id: string
@@ -113,8 +126,10 @@ export interface Flag {
 }
 
 export interface Verdict {
-  /** null when nothing was observed yet */
+  /** null when nothing was observed yet, or while the run is still in progress */
   level: ResultLevel | null
+  /** the run is still in progress: what was flagged so far is listed, but there is no result to show yet */
+  pending: boolean
   label: string
   meaning: string
   /** the widest kind of site that would catch the run; 'beyond' at level 2; null at level 1 or with no data */
@@ -156,11 +171,11 @@ export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
   const within = (reach: SiteReach) => flags.filter((f) => rank(f.reach) <= rank(reach))
   for (const reach of SITE_REACH) seen[reach] = within(reach).reduce((n, f) => n + f.points, 0)
 
-  if (!measured) return { level: null, label: NO_RESULT, meaning: 'Nothing has been observed for this run.', caughtAt: null, flags, deciding: [], seen, measured }
+  if (!measured) return { level: null, pending: false, label: NO_RESULT, meaning: 'Nothing has been observed for this run.', caughtAt: null, flags, deciding: [], seen, measured }
 
   const done = (level: ResultLevel, caughtAt: Reach | null, deciding: Flag[]): Verdict => {
     const r = resultLevel(level)
-    return { level, label: r.label, meaning: r.meaning, caughtAt, flags, deciding, seen, measured }
+    return { level, pending: false, label: r.label, meaning: r.meaning, caughtAt, flags, deciding, seen, measured }
   }
   for (const reach of SITE_REACH) {
     const its = within(reach)
@@ -170,6 +185,17 @@ export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
   const ours = flags.filter((f) => f.reach === 'beyond' && f.status === 'fail')
   if (ours.length) return done(2, 'beyond', ours)
   return done(1, null, [])
+}
+
+export const RESULT_PENDING = 'In progress'
+
+/**
+ * A run that is still going has no result. Checks flip both ways while a visit is under way (JavaScript
+ * has not reported yet, nothing has been typed yet), so anything shown before the end would be a guess:
+ * a browser reads as a fetcher for its first moments, and an agent as a person until it starts typing.
+ */
+export function pendingVerdict(v: Verdict): Verdict {
+  return { ...v, level: null, pending: true, label: RESULT_PENDING, meaning: 'The result appears when the task is finished, or five minutes after the visitor was last heard from.', caughtAt: null, deciding: [] }
 }
 
 export interface RunAnalysis {
@@ -196,5 +222,6 @@ export function analyzeRun(run: Run, events: RunEvent[], now = Date.now()): RunA
   })
   const counts = { pass: 0, warn: 0, fail: 0, info: 0, na: 0 }
   for (const s of signals) counts[s.status]++
-  return { signals, counts, verdict: computeVerdict(signals), progress: ctx.progress, observed: classifyObserved(ctx), visits: ctx.visits }
+  const verdict = computeVerdict(signals)
+  return { signals, counts, verdict: ctx.progress.state === 'in_progress' ? pendingVerdict(verdict) : verdict, progress: ctx.progress, observed: classifyObserved(ctx), visits: ctx.visits }
 }

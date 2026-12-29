@@ -216,6 +216,8 @@ async function runMeta(runId) {
     reached: (await ui.textContent('[data-run-reached]'))?.trim(),
     // which of the five results the run page shows, and the sentence that explains it
     level: await ui.getAttribute('[data-result-level]', 'data-result-level'),
+    // a run that is still going shows no result yet
+    pending: (await ui.locator('[data-result-level][data-result-pending]').count()) > 0,
     reason: (await ui.locator('[data-result-reason]').first().textContent().catch(() => null))?.trim() ?? null,
   }
 }
@@ -228,10 +230,14 @@ const meta = {
 meta.humanized = await runMeta(humanRun.run.id)
 meta.mixed = await runMeta(mixedRun.run.id)
 for (const [k, v] of Object.entries(meta)) console.log(`run state ${k}:`, JSON.stringify(v))
-// The result: headless Chrome and the fetch tools give themselves away to a basic filter (5 of 5). The humanized run
-// is the same headless Chrome, so it lands there too, however it moved and typed.
-const resultsOk = ['chrome', 'curl', 'link', 'abandon', 'humanized'].every((k) => meta[k].level === '5') && /conclusive|points of evidence/.test(meta.chrome.reason ?? '')
-console.log('results:', JSON.stringify(Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, v.level]))), resultsOk ? 'OK' : 'FAIL')
+// The result: headless Chrome and the fetch tools give themselves away to a basic filter (the fifth of five). The
+// humanized run is the same headless Chrome, so it lands there too, however it moved and typed. The run that gave up
+// is still "in progress" for five minutes, and until then it has no result, only what was flagged so far.
+const resultsOk =
+  ['chrome', 'curl', 'link', 'humanized'].every((k) => meta[k].level === '5' && !meta[k].pending) &&
+  /conclusive|points of evidence/.test(meta.chrome.reason ?? '') &&
+  meta.abandon.pending && meta.abandon.level === '' && /still in progress/.test(meta.abandon.reason ?? '')
+console.log('results:', JSON.stringify(Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, v.pending ? 'pending' : v.level]))), resultsOk ? 'OK' : 'FAIL')
 const metaOk =
   meta.chrome.state === 'completed' && meta.chrome.path === 'js' &&
   meta.curl.state === 'completed' && meta.curl.path === 'form_post' &&

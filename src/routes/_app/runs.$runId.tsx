@@ -113,7 +113,11 @@ function RunDetail() {
               <ResultBadge verdict={analysis.verdict} size="lg" />
               <div className="card p-5">
                 <h2 className="font-display font-semibold">Why this result</h2>
-                {analysis.verdict.level === null ? (
+                {analysis.verdict.pending ? (
+                  <div className="mt-2" data-result-pending>
+                    <ResultReasons verdict={analysis.verdict} />
+                  </div>
+                ) : analysis.verdict.level === null ? (
                   <p className="mt-2 text-sm text-ink-400">Nothing observed yet. Results appear here automatically once the run page is visited.</p>
                 ) : (
                   <>

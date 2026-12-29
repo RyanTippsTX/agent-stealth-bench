@@ -39,7 +39,7 @@ export function ResultBadge({
   const tone = TONE_STYLE[verdictTone(verdict)]
   if (size === 'lg')
     return (
-      <div className={`rounded-2xl border ${tone.border} px-5 py-4`} data-result-level={verdict.level ?? ''}>
+      <div className={`rounded-2xl border ${tone.border} px-5 py-4`} data-result-level={verdict.level ?? ''} data-result-pending={verdict.pending ? '' : undefined}>
         <div className="text-xs uppercase tracking-wider text-ink-400">Result</div>
         <div className={`mt-1 font-display text-2xl leading-tight font-semibold ${tone.text}`}>{verdict.label}</div>
         <ResultMeter verdict={verdict} className="mt-3 flex w-full" />
@@ -48,11 +48,12 @@ export function ResultBadge({
     )
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs whitespace-nowrap ${tone.text} ${tone.border}`}
+      className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs whitespace-nowrap ${tone.text} ${tone.border} ${verdict.pending ? 'animate-pulse' : ''}`}
       title={nativeTitle ? verdict.label : undefined}
       data-result-level={verdict.level ?? ''}
+      data-result-pending={verdict.pending ? '' : undefined}
     >
-      {verdict.level === null ? '—' : resultLevel(verdict.level).short}
+      {verdict.pending ? 'Running' : verdict.level === null ? '—' : resultLevel(verdict.level).short}
     </span>
   )
 }
@@ -62,8 +63,8 @@ export function ResultScale({ current }: { current?: number | null }) {
   return (
     <ul className="space-y-1.5" data-result-scale>
       {RESULT_LEVELS.map((r) => (
-        <li key={r.level} className={`grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 ${current != null && current !== r.level ? 'opacity-60' : ''}`}>
-          <span className={`font-mono ${TONE_STYLE[r.tone].text}`}>{r.level}/5</span>
+        <li key={r.level} className={`grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2 ${current != null && current !== r.level ? 'opacity-60' : ''}`} data-level={r.level}>
+          <ResultMeter verdict={r} className="mt-[0.45em] flex" />
           <span>
             <span className="font-medium text-ink-100">{r.label}</span>
             <span className="block text-ink-400">{r.meaning}</span>
@@ -102,6 +103,7 @@ function FlagChip({ flag, anchor }: { flag: Flag; anchor: (id: string) => string
 
 /** One sentence on why the run sits at its level. */
 export function resultReason(v: Verdict): string {
+  if (v.pending) return v.flags.length ? 'The run is still in progress. This is what has been flagged so far, and it can change before the end.' : 'The run is still in progress. Nothing has been flagged so far.'
   if (v.level === null) return 'Nothing observed yet.'
   if (v.level === 1) return v.flags.length ? `${v.flags.length === 1 ? 'One small tell' : `${v.flags.length} small tells`}, too little for any site to act on.` : 'No check flagged the visit.'
   if (v.level === 2) return 'No site would act on what it saw, but a check of our own shows the visitor is a program.'

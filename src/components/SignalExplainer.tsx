@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
-import { CATEGORY_META, CONCLUSIVE_WEIGHT, REACH_META, type EvaluatedSignal, type SignalDef } from '~/lib/signals'
+import { CATEGORY_META, CAUGHT_AT, CONCLUSIVE_WEIGHT, REACH_META, SITE_KIND, enoughAlone, type EvaluatedSignal, type SignalDef } from '~/lib/signals'
 import { EvidenceBox } from './Evidence'
 import { ExplainerSection } from './ExplainerSection'
 import { HoverTip } from './HoverTip'
@@ -44,13 +44,22 @@ function Observed({ observed }: { observed: ObservedSignal }) {
 /** Anchor id of a signal's row on /signals (used by "See all signals" links). */
 export const signalAnchor = (id: string) => `sig-${id}`
 
-/** How much one result of a signal proves, as a word plus its points. */
-export function weightTier(weight: number): { tier: string; detail: string } {
-  const pts = `fail +${weight}, warn +${weight / 2}`
-  if (!weight) return { tier: 'Not scored', detail: "recorded for comparison; never counts against a run" }
-  if (weight >= CONCLUSIVE_WEIGHT) return { tier: 'Conclusive', detail: `${pts} · a fail alone is enough for the sites that check it` }
-  if (weight >= 3) return { tier: 'Strong', detail: pts }
-  return { tier: 'Minor', detail: `${pts} · a small hint on its own` }
+/**
+ * How much one result of a signal proves: a word, then what its points do. The points only mean something
+ * against what it takes for a kind of site to act, so the sentence says which sites one fail is enough for.
+ */
+export function weightTier(def: Pick<SignalDef, 'weight' | 'reach'>): { tier: string; detail: string } {
+  const w = def.weight
+  if (!w) return { tier: 'Not scored', detail: 'recorded for comparison; never counts against a run' }
+  if (def.reach === 'beyond') return { tier: 'Ours only', detail: 'no site is known to run a check like this, so a fail can bring a run to "Only we can tell" and no further' }
+  const tier = w >= CONCLUSIVE_WEIGHT ? 'Conclusive' : w >= 3 ? 'Strong' : 'Minor'
+  const pts = `a fail counts ${w} point${w === 1 ? '' : 's'} and a warn ${w / 2}`
+  const stricter = (r: keyof typeof SITE_KIND) => (r === 'advanced' ? '' : ' and anything stricter')
+  const alone = enoughAlone(def)
+  if (alone === def.reach) return { tier, detail: `${pts}. One fail is enough alone for ${SITE_KIND[alone]}${stricter(alone)}.` }
+  const toward = `${pts}, toward the ${CAUGHT_AT[def.reach]} it takes for ${SITE_KIND[def.reach]}`
+  if (alone) return { tier, detail: `${toward}. One fail is enough alone only for ${SITE_KIND[alone]}${stricter(alone)}.` }
+  return { tier, detail: `${toward}. One fail is not enough alone for any site.` }
 }
 
 /** A small robot head, for "How agents get around it". */
@@ -88,7 +97,7 @@ function WeightMeter({ weight }: { weight: number }) {
 
 /** "How much it counts": who runs a check like it, and how much one result proves. */
 function HowMuch({ def }: { def: SignalDef }) {
-  const t = weightTier(def.weight)
+  const t = weightTier(def)
   const reach = REACH_META[def.reach]
   return (
     <ExplainerSection label="How much it counts" data-how-much={t.tier}>
@@ -103,20 +112,17 @@ function HowMuch({ def }: { def: SignalDef }) {
   )
 }
 
-/** Who runs a check like this one and its weight ("Common · w3", or "info" when it never counts), explained on hover. */
+/** Who runs a check like this one and its points ("Common · 3 pts"; "Ours only" for a check no site runs; "info" when it never counts), explained on hover. */
 export function WeightTag({ def, className = '' }: { def: SignalDef; className?: string }) {
   const reach = REACH_META[def.reach]
+  const t = weightTier(def)
   return (
     <HoverTip
       className={`shrink-0 cursor-help font-mono text-xs whitespace-nowrap text-ink-500 ${className}`}
-      tip={
-        def.weight
-          ? `Checked by: ${reach.label.toLowerCase()}. Weight ${def.weight} of 5: a fail counts ${def.weight} points, a warn ${def.weight / 2}`
-          : 'Informational: never counts against a run'
-      }
+      tip={def.weight ? `Checked by: ${reach.label.toLowerCase()}. ${t.tier}: ${t.detail}` : 'Informational: never counts against a run'}
     >
       <span data-weight={def.weight} data-reach={def.reach}>
-        {def.weight ? `${reach.short} · w${def.weight}` : 'info'}
+        {!def.weight ? 'info' : def.reach === 'beyond' ? t.tier : `${reach.short} · ${def.weight} pt${def.weight === 1 ? '' : 's'}`}
       </span>
     </HoverTip>
   )

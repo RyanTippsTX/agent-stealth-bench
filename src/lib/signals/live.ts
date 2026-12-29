@@ -6,7 +6,7 @@
  */
 import type { Run, RunEvent } from '../types'
 import type { BehaviorData, FingerprintData, ServerRequestData, WebRtcData } from '../probe-types'
-import { analyzeRun, type RunAnalysis } from './index'
+import { analyzeRun, computeVerdict, type RunAnalysis } from './index'
 
 export interface LiveObservation {
   /** server capture of the document request for the page */
@@ -58,5 +58,7 @@ export function analyzeLive(obs: LiveObservation, startedAt: number, now = Date.
     pinned_at: null,
     archived_at: null,
   }
-  return analyzeRun(run, liveEvents(obs, now), now)
+  const a = analyzeRun(run, liveEvents(obs, now), now)
+  // A live session never finishes, and the page shows it as live, so its result is worked out as it stands.
+  return { ...a, verdict: computeVerdict(a.signals) }
 }
