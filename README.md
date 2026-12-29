@@ -100,7 +100,7 @@ If it needs new raw data, add the field in `src/probe/*` and to `src/lib/probe-t
 
 ## Results
 
-A run gets a bot risk from 0 to 100, lower being better, and one of four results that says who would be able to tell that the visitor was a bot. The result sets the range the number falls in, and how much was flagged sets where in it, so the two never disagree. They are shown as the number, a four-bar meter on which more is worse, and the result by name:
+A run gets a bot risk from 0 to 100, lower being better, and one of four results that says who would be able to tell that the visitor was a bot. The result sets the range the number falls in, and how much was flagged sets where in it, so the two never disagree. The matrix shows the number alone, in its result's color. The hover card and the run page add a four-bar meter on which more is worse, and the result by name:
 
 | Result | Bot risk | Meter | Who would catch it |
 |---|---|---|---|

@@ -353,11 +353,12 @@ const doneRow = {
   pill: await page.innerText(`[data-run-row="${r2.id}"] [data-run-state]`),
   score: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-score]`, 'data-result-score')),
   level: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-level]`, 'data-result-level')),
-  bars: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-meter]`, 'data-result-meter')),
+  shown: (await page.innerText(`[data-run-row="${r2.id}"] [data-result-cell]`)).trim(),
+  meters: await page.locator(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-meter]`).count(),
   head: (await page.innerText('[data-result-header]')).trim().toLowerCase(),
 }
 const band = { 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] }[doneRow.level]
-check('a finished run has a "Completed" pill, and a bot risk number in the range its result sets, with a bar per level', doneRow.pill === 'Completed' && doneRow.head === 'bot risk' && !!band && doneRow.score >= band[0] && doneRow.score <= band[1] && doneRow.bars === doneRow.level, JSON.stringify(doneRow))
+check('a finished run has a "Completed" pill, and a bot risk number in the range its result sets, as the number alone', doneRow.pill === 'Completed' && doneRow.head === 'bot risk' && !!band && doneRow.score >= band[0] && doneRow.score <= band[1] && doneRow.shown === String(doneRow.score) && doneRow.meters === 0, JSON.stringify(doneRow))
 await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
 await page.waitForSelector('[data-prompt-text]')
 check('run page: notes kept after reload', (await page.inputValue('[data-run-notes-input]')).endsWith('Edited with the keyboard'))

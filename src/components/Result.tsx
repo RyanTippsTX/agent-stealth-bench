@@ -56,17 +56,16 @@ export function ResultBadge({
         <div className="mt-1 text-sm text-ink-300">{verdict.meaning}</div>
       </div>
     )
-  // no result: an empty box. The pill beside the run's title says why.
-  if (verdict.score === null)
-    return (
-      <span className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs ${tone.text} ${tone.border}`} title={nativeTitle ? verdict.label : undefined} data-result-level="" data-result-pending={verdict.pending ? '' : undefined}>
-        —
-      </span>
-    )
+  // the number alone, in its result's color; with no result an empty box, and the pill beside the title says why
   return (
-    <span className="inline-flex w-9 flex-col items-stretch gap-1" title={nativeTitle ? `Bot risk ${verdict.score} of 100: ${verdict.label}` : undefined} data-result-level={verdict.level ?? ''} data-result-score={verdict.score}>
-      <span className={`text-center font-mono text-sm leading-none font-semibold tabular-nums ${tone.text}`}>{verdict.score}</span>
-      <ResultMeter verdict={verdict} className="flex" />
+    <span
+      className={`inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-xs tabular-nums ${tone.text} ${tone.border}`}
+      title={nativeTitle ? (verdict.score === null ? verdict.label : `Bot risk ${verdict.score} of 100: ${verdict.label}`) : undefined}
+      data-result-level={verdict.level ?? ''}
+      data-result-score={verdict.score ?? undefined}
+      data-result-pending={verdict.pending ? '' : undefined}
+    >
+      {verdict.score ?? '—'}
     </span>
   )
 }

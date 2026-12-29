@@ -47,7 +47,7 @@ A run that is still in progress has no result. Checks flip both ways during a vi
 
 ## The number
 
-Each result is shown as "bot risk": a number from 0 to 100, a four-bar meter on which more is worse (one green bar for a run that looks human, and a bar more for each kind of site that would catch it, up to four red ones), and the result by name. An empty meter means there is no result yet.
+Each result is shown as "bot risk": a number from 0 to 100, a four-bar meter on which more is worse (one green bar for a run that looks human, and a bar more for each kind of site that would catch it, up to four red ones), and the result by name. The matrix shows the number alone, in its result's color; the meter and the name are on its hover card and on the run page. An empty box or meter means there is no result yet.
 
 The number exists so that two runs with the same result can be told apart. The result sets its range, and what was flagged sets the place inside:
 
