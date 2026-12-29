@@ -264,6 +264,24 @@ describe("the vendors' published agent addresses", () => {
   })
 })
 
+describe('a run that has not finished', () => {
+  const started: Run = { ...run, status: 'started', completed_at: null }
+  const fetched = events([0, 'server_request', curlPage('aaaaaaaaaaaa')])
+  it('has no result while the visitor may still be working, and no note for the agent', () => {
+    const a = analyzeRun(started, fetched, T0 + 60_000)
+    expect(a.progress.state).toBe('in_progress')
+    expect(a.verdict).toMatchObject({ level: null, pending: true, label: 'In progress' })
+    expect(a.verdict.flags.length).toBeGreaterThan(0)
+    expect(agentSummary(a)).toBe(null)
+  })
+  it('gets its result once the visitor has gone quiet for five minutes', () => {
+    const a = analyzeRun(started, fetched, T0 + 6 * 60_000)
+    expect(a.progress.state).toBe('not_completed')
+    expect(a.verdict.pending).toBe(false)
+    expect(a.verdict.level).toBe(5)
+  })
+})
+
 describe('the note for the agent', () => {
   it('is empty before anything was observed', () => {
     expect(agentSummary(analyze([]))).toBeNull()

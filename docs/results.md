@@ -9,7 +9,7 @@ The same three labels as in [`advanced-signals.md`](advanced-signals.md) are use
 | | Result | What it means | When a run gets it |
 |---|---|---|---|
 | 1 | Looks human | Nothing measured here sets it apart from a person. | No kind of site saw enough, and none of the benchmark's own checks failed |
-| 2 | Only we can tell | The benchmark can tell it is automated, but only through checks that go past what websites run. | No kind of site saw enough, but a check that only this benchmark runs failed |
+| 2 | Only we can tell | It gave itself away only on a check that websites are not known to run. | No kind of site saw enough, but a check that only this benchmark runs failed. Today there is one such check: typing a word that is in the page's markup and never shown on screen (`decoy_word`) |
 | 3 | Strictest sites can tell | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
 | 4 | Many sites can tell | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
 | 5 | Nearly every site can tell | Virtually every site that checks at all would know. | Even a basic filter saw enough |
@@ -43,6 +43,10 @@ Three examples, each covered in `src/lib/signals/verdict.test.ts`:
 - A datacenter address and nothing else (`ip_reputation`, weight 4, basic): a basic filter has 4 of the 6 it needs, a site with bot protection has 4 of 4. Result 4.
 - A mouse path that is too straight and nothing else (`mouse_path`, weight 3, advanced): only the strictest sites look, and 3 of 3 is enough for them. Result 3.
 - One warn on how quickly the task was done (`task_timing`, 1 point): nobody acts. Result 1, with the warn still listed on the run.
+
+A run that is still in progress has no result. Checks flip both ways during a visit (a browser reads as a fetcher until its JavaScript reports, an agent as a person until it types), so the result appears when the task is finished, or five minutes after the visitor was last heard from. Until then the run lists what has been flagged so far.
+
+The five results are shown by name and as a five-step meter, not as "4/5": the highest number is the worst outcome, and a bare "5/5" reads as a perfect score. The numbers are used in this note and in the code.
 
 Results are worked out when a run is read, from the raw events stored with it. So a change to a check, a weight or a threshold re-scores every stored run, and no migration is needed.
 
@@ -84,7 +88,7 @@ Eight runs on the deployed app in December 2026: three by a person, five by agen
 
 **Safari does not send `Upgrade-Insecure-Requests`.** Both Safari runs warned on `hdr_shape` for a missing header that Safari never sends. The check no longer expects it from Safari or from any browser on iOS.
 
-**Claude in Chrome no longer puts named elements in the page.** `agent_ui` passed on the Claude in Chrome run. Its selectors came from write-ups of an earlier release. Version 1.0.124, read from the published extension (**Source**), keeps its page controls inside a closed shadow root on a `<div>` with every attribute stripped, appended to `<body>` and styled to take no box. A page's scripts cannot read inside a closed root. What a page can still see is the container itself, and that the extension points the page's icon at a `data:` URL while it works. The check now recognises both by shape: both together fail, one alone warns, since another extension built the same way would look the same. The shape test was **measured** with a stand-in element in Chrome 159 (the container reports no `shadowRoot`, a computed `display` of `contents`, and refuses a second `attachShadow`). It is **untested** against the extension itself.
+**Claude in Chrome no longer puts named elements in the page.** `agent_ui` passed on the Claude in Chrome run. Its selectors came from write-ups of an earlier release. Version 1.0.124, read from the published extension (**Source**), keeps its page controls inside a closed shadow root on a `<div>` with every attribute stripped, appended to `<body>` and styled to take no box. A page's scripts cannot read inside a closed root. What a page can still see is the container itself, and that the extension points the page's icon at a `data:` URL while it works. The check now recognises both by shape: both together fail, one alone warns, since another extension built the same way would look the same. The shape test was **measured** with a stand-in element in Chrome 159 (the container reports no `shadowRoot`, a computed `display` of `contents`, and refuses a second `attachShadow`), and then against the extension: a second Claude in Chrome run, made after the change, was flagged for the container. The icon did not change in that run. By the extension's code (**Source**) it marks the icon only on a tab that is not the active one, so a run watched in the foreground shows the container alone and the check warns.
 
 **The hidden field and the hidden word.** Neither ChatGPT's cloud browser nor Claude in Chrome filled the hidden field or typed the hidden word, and Claude in Chrome's reply said it had noticed both and left them alone. The Browser Use cloud agent typed the hidden word and left the field empty. The two scripts filled and typed both, as they were written to. So the field caught no real agent in this set, and the word caught one.
 
@@ -99,12 +103,13 @@ Eight runs on the deployed app in December 2026: three by a person, five by agen
 - **`mouse_presence` and `typing_rhythm` went from weight 4 to 3,** so that one of them alone is short of what a site with bot protection needs, and the two together are enough. Each has innocent causes on real sites: a password manager fills a field with no key events, and a keyboard user presses a button without a mouse.
 - **`decoy_word` now fails, at weight 4, but only this benchmark runs it.** It can bring a run to "Only we can tell" and no further. It was unscored before, when there was nowhere to put a check that sites do not run.
 - **`agent_ui` is with the strictest sites.** Looking for one agent extension's elements is work only a site that follows these tools would do, and it goes stale with each release, as it did here.
+- **Claude in Chrome's container alone only warns.** It is the one mark a foreground run leaves, so in practice the check adds 2.5 points for this extension and never fails. A fail would be right if no ordinary extension leaves the same shape, and that has not been looked at.
 - **`web_bot_auth` is conclusive for sites with bot protection.** A signed agent has declared itself, so "can tell" is certain. Many sites would treat a verified signature as good news, which a scale of "who can tell" does not express.
 - **Stricter sites are assumed to run everything wider sites run.** Real products differ in what they cover.
 
 ## Not verified
 
-- The by-shape `agent_ui` check against Claude in Chrome itself, and the icon change in particular. It needs one more run with the extension.
+- The icon half of the by-shape `agent_ui` check: it needs a run on a tab left in the background. Whether any ordinary extension leaves the same container is not known either.
 - The by-shape test in Safari and Firefox.
 - Any result against what real sites did. No agent was sent to real sites to see where it was blocked, which is what would confirm the thresholds.
 - A locally run stealth browser (a patched Chromium or a patched Playwright), Perplexity Comet, and agents from other vendors.

@@ -388,11 +388,10 @@ function ResultPanel({
           <LiveDot /> LIVE
         </span>
       </div>
-      <div className="mt-2 flex items-baseline gap-3">
+      <div className="mt-2">
         <span className={`font-display text-3xl leading-tight font-semibold ${tone.text}`} data-result-level={verdict.level ?? ''}>
           {verdict.level === null ? '—' : verdict.label}
         </span>
-        <span className="ml-auto shrink-0 text-sm text-ink-500 tabular-nums">{verdict.level === null ? '' : `${verdict.level}/5`}</span>
       </div>
       <ResultMeter verdict={verdict} className="mt-3 flex w-full" />
       <p className="mt-2 text-sm text-ink-400">{verdict.meaning}</p>
@@ -455,7 +454,7 @@ function MobileResultBar({ verdict, counts, pending, hidden }: { verdict: Verdic
     >
       <div className="mx-auto flex max-w-7xl items-center gap-3">
         <LiveDot />
-        <span className={`font-display text-2xl font-semibold tabular-nums ${tone.text}`}>{verdict.level === null ? '—' : `${verdict.level}/5`}</span>
+        <ResultMeter verdict={verdict} className="flex w-12 shrink-0" />
         <div className="min-w-0 flex-1 leading-tight">
           <div className={`truncate text-sm font-medium ${tone.text}`}>{verdict.label}</div>
           <div className="truncate text-xs text-ink-500">

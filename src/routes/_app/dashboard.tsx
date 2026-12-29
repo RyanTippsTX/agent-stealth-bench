@@ -320,7 +320,7 @@ function ArchivedRun({ run }: { run: DashboardRun }) {
       </td>
       <td className={`${td} hidden md:table-cell`}>{detected}</td>
       <td className={`${td} text-right`} title={verdict.level === null ? undefined : verdict.meaning}>
-        {verdict.level === null ? '—' : verdict.label}
+        {verdict.level === null && !verdict.pending ? '—' : verdict.label}
       </td>
       <td className="py-2 text-right">
         <RowMenu

@@ -6,7 +6,7 @@ import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalStatus, type Verdict } f
 import { HoverTip } from './HoverTip'
 import { setRunPlacement, updateRun, type DashboardRun } from '~/server/data.functions'
 import { RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
-import { ResultBadge, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
+import { ResultBadge, ResultMeter, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
 import { runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { useDeleteRun } from './DeleteRunButton'
@@ -754,16 +754,34 @@ function ResultHeadBody() {
 
 /** A run's result cell card: its level, what that means, and the tells that put it there. */
 function ResultCellBody({ verdict }: { verdict: Verdict }) {
+  if (verdict.pending)
+    return (
+      <div data-result-detail="pending">
+        <p className="mt-0.5 text-ink-300">This run is still in progress. {verdict.meaning}</p>
+        {verdict.flags.length > 0 && (
+          <>
+            <div className="mt-2 text-[10px] font-medium uppercase tracking-wider text-ink-500">Flagged so far</div>
+            <ul className="mt-0.5 space-y-0.5">
+              {verdict.flags.slice(0, 4).map((c) => (
+                <li key={c.id} className="flex justify-between gap-3">
+                  <span className="text-ink-200">{c.name}</span>
+                  <span className={`shrink-0 font-mono ${STATUS_STYLE[c.status].text}`}>{c.status}</span>
+                </li>
+              ))}
+              {verdict.flags.length > 4 && <li className="text-ink-500">and {verdict.flags.length - 4} more</li>}
+            </ul>
+          </>
+        )}
+      </div>
+    )
   if (verdict.level === null) return <p className="mt-0.5 text-ink-300">No result yet: nothing has been observed for this run.</p>
   const tone = TONE_STYLE[verdictTone(verdict)]
   const top = (verdict.deciding.length ? verdict.deciding : verdict.flags).slice(0, 4)
   const more = (verdict.deciding.length ? verdict.deciding : verdict.flags).length - top.length
   return (
     <div data-result-detail>
-      <p className="mt-0.5">
-        <span className={`font-mono font-medium ${tone.text}`}>{verdict.level}</span>
-        <span className="text-ink-500">/5</span>
-        <span className="mx-1.5 text-ink-600">·</span>
+      <p className="mt-0.5 flex items-center gap-2">
+        <ResultMeter verdict={verdict} className="flex w-9 shrink-0" />
         <span className={`font-medium ${tone.text}`}>{verdict.label}</span>
       </p>
       <p className="mt-0.5 text-ink-300">{verdict.meaning}</p>

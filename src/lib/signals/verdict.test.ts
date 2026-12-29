@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, SIGNALS, SIGNALS_BY_ID, computeVerdict, type EvaluatedSignal, type SignalStatus } from './index'
+import { CAUGHT_AT, REACH_ORDER, RESULT_LEVELS, SIGNALS, SIGNALS_BY_ID, computeVerdict, enoughAlone, pendingVerdict, type EvaluatedSignal, type SignalStatus } from './index'
 
 /** Every scored signal passing, except the ones named. */
 function signals(flagged: Record<string, SignalStatus> = {}): EvaluatedSignal[] {
@@ -126,5 +126,40 @@ describe('the first real runs', () => {
     expect(level({ typing_rhythm: 'fail', key_dwell: 'fail', mouse_presence: 'warn' })).toBe(4)
     // typing like a person would leave one partial tell, short of what any site acts on
     expect(level({ mouse_presence: 'warn' })).toBe(1)
+  })
+})
+
+describe('a run that is still going', () => {
+  it('has no result yet, whatever has been flagged so far', () => {
+    const v = pendingVerdict(verdict({ webdriver: 'fail' }))
+    expect(v).toMatchObject({ level: null, pending: true, label: 'In progress', caughtAt: null, deciding: [] })
+    // what was flagged so far is still listed
+    expect(v.flags.map((f) => f.id)).toEqual(['webdriver'])
+    // and a visit with nothing flagged yet is not called human
+    expect(pendingVerdict(verdict())).toMatchObject({ level: null, pending: true })
+  })
+  it('is not pending once worked out', () => {
+    expect(verdict().pending).toBe(false)
+    expect(verdict({ webdriver: 'fail' }).pending).toBe(false)
+  })
+})
+
+describe('what one fail is enough for', () => {
+  const alone = (id: string) => enoughAlone(SIGNALS_BY_ID[id])
+  it('agrees with the result a lone fail gets', () => {
+    const levelOf = { basic: 5, common: 4, advanced: 3 } as const
+    for (const s of SIGNALS) {
+      if (!s.weight || s.reach === 'beyond') continue
+      const a = enoughAlone(s)
+      expect(level({ [s.id]: 'fail' }), s.id).toBe(a ? levelOf[a] : 1)
+    }
+  })
+  it('names the widest kind of site, which is not always the one that runs the check', () => {
+    expect(alone('webdriver')).toBe('basic')
+    expect(alone('ip_reputation')).toBe('common') // a basic check, but a basic filter does not act on it alone
+    expect(alone('typing_rhythm')).toBe('advanced')
+    expect(alone('hdr_accept')).toBe(null)
+    expect(alone('decoy_word')).toBe(null) // no site runs it
+    expect(alone('fp_canvas')).toBe(null) // not scored
   })
 })
