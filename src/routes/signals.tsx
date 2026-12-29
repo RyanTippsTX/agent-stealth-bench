@@ -71,7 +71,7 @@ const STAGES: { key: StageKey; step: string; title: string; when: string; blurb:
     when: 'Live, while you use this page',
     blurb:
       'Now the page is watching how you use it: mouse paths, clicks, typing rhythm, scrolling, focus. A human hand is messy; automation is too perfect, too fast, or not there at all. Move around and watch these change.',
-    categories: ['behavior'],
+    categories: ['behavior', 'challenge'],
   },
 ]
 const STAGE_OF = new Map<string, StageKey>(
@@ -383,18 +383,20 @@ function ResultPanel({
   return (
     <section ref={panelRef} className="card shrink-0 p-5" data-result-panel aria-live="polite">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-400">Who could tell you are a bot</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-400">Your bot risk</h2>
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-signal">
           <LiveDot /> LIVE
         </span>
       </div>
-      <div className="mt-2">
-        <span className={`font-display text-3xl leading-tight font-semibold ${tone.text}`} data-result-level={verdict.level ?? ''}>
-          {verdict.level === null ? '—' : verdict.label}
+      <div className="mt-2 flex items-baseline gap-1.5">
+        <span className={`font-display text-4xl leading-none font-semibold tabular-nums ${tone.text}`} data-result-level={verdict.level ?? ''} data-result-score={verdict.score ?? ''}>
+          {verdict.score ?? '—'}
         </span>
+        {verdict.score !== null && <span className="text-sm text-ink-500">of 100</span>}
       </div>
       <ResultMeter verdict={verdict} className="mt-3 flex w-full" />
-      <p className="mt-2 text-sm text-ink-400">{verdict.meaning}</p>
+      <p className={`mt-3 font-medium ${tone.text}`}>{verdict.level === null ? 'No result yet' : verdict.label}</p>
+      <p className="mt-1 text-sm text-ink-400">{verdict.meaning}</p>
       <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs">
         {(['pass', 'warn', 'fail'] as const).map((k) => (
           <span key={k} className={STATUS_STYLE[k].text} data-count={k}>
@@ -456,7 +458,7 @@ function MobileResultBar({ verdict, counts, pending, hidden }: { verdict: Verdic
         <LiveDot />
         <ResultMeter verdict={verdict} className="flex w-12 shrink-0" />
         <div className="min-w-0 flex-1 leading-tight">
-          <div className={`truncate text-sm font-medium ${tone.text}`}>{verdict.label}</div>
+          <div className={`truncate text-sm font-medium ${tone.text}`}>{verdict.score === null ? verdict.label : `Bot risk ${verdict.score} · ${verdict.label}`}</div>
           <div className="truncate text-xs text-ink-500">
             {counts.pass} pass · {counts.warn} warn · {counts.fail} fail{pending ? ` · ${pending} checking` : ''}
           </div>

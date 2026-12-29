@@ -12,7 +12,8 @@ import { useLiveRefresh } from '~/hooks/useLiveRefresh'
 import { copyText } from '~/components/PromptCard'
 import { RunStatusBadge } from '~/components/Status'
 import { useNewRun } from '~/hooks/useNewRun'
-import { RUN_STATE_LABEL, isLive } from '~/lib/run-progress'
+import { RUN_STATE_LABEL } from '~/lib/run-progress'
+import { noteCopied, useWatching } from '~/lib/watch'
 import { SIGNALS } from '~/lib/signals'
 import { TITLE_MAX } from '~/lib/types'
 import { TIER_META } from '~/lib/tiers'
@@ -43,7 +44,8 @@ function Dashboard() {
   const archived = data.runs.filter((r) => r.archived_at)
 
   // Live updates while any run is in flight (or was just created and is waiting for its first visit).
-  const inFlight = active.some((r) => isLive(r.analysis.progress.state, r.created_at))
+  const watching = useWatching()
+  const inFlight = active.some((r) => watching({ id: r.id, created_at: r.created_at, state: r.analysis.progress.state }))
   useLiveRefresh(inFlight)
   const { view, pref, setView } = useMatrixView()
 
@@ -185,7 +187,9 @@ function StartCard({
             data-start-copy
             onClick={async () => {
               if (!current) return
-              setCopied((await copyText(current.prompt)) ? 'copied' : 'failed')
+              const ok = await copyText(current.prompt)
+              if (ok) noteCopied(current.id)
+              setCopied(ok ? 'copied' : 'failed')
             }}
           >
             {copied === 'copied' ? 'Copied ✓' : copied === 'failed' ? 'Copy failed, use the run page' : 'Copy prompt'}
@@ -204,7 +208,7 @@ function StartCard({
                   </>
                 ) : (
                   <>
-                    <RunStatusBadge state={current.analysis.progress.state} title={current.analysis.progress.reached} />
+                    <RunStatusBadge progress={current.analysis.progress} />
                     <span className="truncate text-ink-400">{state === 'completed' ? 'See the matrix below.' : 'Results are filling in below.'}</span>
                   </>
                 )}

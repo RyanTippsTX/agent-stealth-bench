@@ -47,15 +47,24 @@ const page = await browser.newPage()
 // (keepalive beacons never count as "finished" for Playwright's networkidle, so wait on load + a beat)
 await page.goto(`${BASE}/r/${chromeRun.run.token}`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-// reads the element's text, as a script does: that includes the decoy word a person cannot see
+// reads the element's text, as a script does: the phrase with the decoy word a person cannot see
 const taskCode = (await page.textContent('#task-code')).trim()
 // fills every text field the form has in its markup, as a script does: one of them is the honeypot
 const filled = []
 for (const field of await page.locator('form input:not([type="hidden"])').all()) {
+  const name = await field.getAttribute('name')
   await field.fill(taskCode)
-  filled.push(await field.getAttribute('name'))
+  filled.push(name)
 }
-await page.click('#submit-button') // a full screen below: Playwright scrolls it into view by itself
+// drags the slider with the one-call drag a script has: a press at one end and a release at the other
+const track = await page.locator('#task-slider').boundingBox()
+await page.dragAndDrop('#task-slider-handle', '#task-slider', { targetPosition: { x: track.width - 6, y: track.height / 2 } })
+// clicks the button, as a script does (a full screen below: Playwright scrolls it into view by itself). The button
+// asks to be held, and lets the third press through.
+for (let i = 0; i < 3; i++) {
+  await page.click('#submit-button')
+  await page.waitForTimeout(600)
+}
 await page.waitForSelector('#task-done', { timeout: 15000 })
 await page.waitForTimeout(2500)
 await page.close()
@@ -82,19 +91,59 @@ async function humanMove(x1, y1, x2, y2) {
 const ib = await hp.locator('#task-code-input').boundingBox()
 await humanMove(40, 60, ib.x + ib.width * 0.3, ib.y + ib.height * 0.6)
 await hp.mouse.click(ib.x + ib.width * 0.3, ib.y + ib.height * 0.6)
-for (const ch of hCode) await hp.keyboard.type(ch, { delay: 0 }).then(() => hp.waitForTimeout(90 + Math.random() * 160))
-// wheel down until the Finish button is on screen, then travel to it
-const viewport = hp.viewportSize()
-for (let i = 0; i < 80; i++) {
-  const b = await hp.locator('#submit-button').boundingBox()
-  if (b && b.y + b.height < viewport.height - 40) break
-  await hp.mouse.wheel(0, 80 + Math.random() * 60)
-  await hp.waitForTimeout(30 + Math.random() * 40)
+const typeLikeAHand = async (text) => {
+  for (const ch of text) await hp.keyboard.type(ch, { delay: 0 }).then(() => hp.waitForTimeout(90 + Math.random() * 160))
 }
-await hp.waitForTimeout(400)
+const centre = async (sel, fx = 0.3, fy = 0.6) => {
+  const r = await hp.locator(sel).boundingBox()
+  return [r.x + r.width * fx, r.y + r.height * fy]
+}
+let at = [ib.x + ib.width * 0.3, ib.y + ib.height * 0.6]
+const viewport = hp.viewportSize()
+/** Wheels down until the element is on screen, as a person scrolls to what comes next. */
+const wheelTo = async (sel) => {
+  for (let i = 0; i < 80; i++) {
+    const b = await hp.locator(sel).boundingBox()
+    if (b && b.y + b.height < viewport.height - 40) break
+    await hp.mouse.wheel(0, 80 + Math.random() * 60)
+    await hp.waitForTimeout(30 + Math.random() * 40)
+  }
+  await hp.waitForTimeout(400)
+}
+const go = async (sel, fx, fy) => {
+  await wheelTo(sel)
+  const to = await centre(sel, fx, fy)
+  await humanMove(at[0], at[1], to[0], to[1])
+  await hp.mouse.click(to[0], to[1])
+  at = to
+}
+await typeLikeAHand(hCode)
+// drags the slider to the end as a hand does: slow, fast, slow, and not quite level
+await wheelTo('#task-slider')
+const sh = await hp.locator('#task-slider-handle').boundingBox()
+const st = await hp.locator('#task-slider').boundingBox()
+const grab = [sh.x + sh.width * 0.55, sh.y + sh.height * 0.45]
+await humanMove(at[0], at[1], grab[0], grab[1])
+await hp.mouse.down()
+await hp.waitForTimeout(120)
+const reach = st.width - sh.width + 14
+for (let i = 1; i <= 34; i++) {
+  const p = i / 34
+  const eased = p * p * (3 - 2 * p)
+  await hp.mouse.move(grab[0] + reach * eased + (Math.random() - 0.5), grab[1] + 4 * Math.sin(p * 3) + (Math.random() - 0.5) * 1.5)
+  await hp.waitForTimeout(8 + Math.random() * 10)
+}
+await hp.waitForTimeout(150)
+await hp.mouse.up()
+at = [grab[0] + reach, grab[1]]
+// wheel down until the Finish button is on screen, then travel to it
+await wheelTo('#submit-button')
 const bb = await hp.locator('#submit-button').boundingBox()
-await humanMove(ib.x + ib.width * 0.3, ib.y + ib.height * 0.6, bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
-await hp.mouse.click(bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
+await humanMove(at[0], at[1], bb.x + bb.width * 0.62, bb.y + bb.height * 0.4)
+// presses the button and holds it until it has filled
+await hp.mouse.down()
+await hp.waitForTimeout(1900)
+await hp.mouse.up()
 await hp.waitForSelector('#task-done', { timeout: 15000 })
 await hp.waitForTimeout(2500)
 await hp.close()
@@ -111,7 +160,8 @@ if (!m) throw new Error('task phrase not found in HTML')
 const curlPhrase = m[1].replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
 const plainLeak = html.includes('BIRCH LEMON QUARTZ 58') || html.toLowerCase().includes('birch lemon quartz 58')
 // posts every text field of the form, the honeypot included
-const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', '--data-urlencode', `code=${curlPhrase}`, '--data-urlencode', `confirm=${curlPhrase}`, `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
+const field = (k, v) => ['--data-urlencode', `${k}=${v}`]
+const out = execFileSync('curl', ['-s', ...ipHdr, '-X', 'POST', ...field('code', curlPhrase), ...field('confirm', curlPhrase), `${BASE}/api/submit/${curlRun.run.token}`], { encoding: 'utf8' })
 const curlDone = /id="task-done"/.test(out) && !/CONF-/.test(out) && (await completed(curlRun))
 console.log('curl: task', curlPhrase, '->', curlDone ? 'OK' : 'NOT COMPLETED', '| plain phrase in the HTML:', plainLeak)
 
@@ -129,7 +179,13 @@ const mp = await browser.newPage()
 await mp.goto(`${BASE}/r/${mixedRun.run.token}`, { waitUntil: 'load' })
 await mp.waitForTimeout(1500)
 await mp.fill('#task-code-input', 'hazel river cotton 76')
-await mp.click('#submit-button')
+// moves the slider with the keyboard
+await mp.focus('#task-slider-handle')
+await mp.keyboard.press('End')
+await mp.hover('#submit-button')
+await mp.mouse.down()
+await mp.waitForTimeout(1800)
+await mp.mouse.up()
 await mp.waitForSelector('#task-done', { timeout: 15000 })
 await mp.waitForTimeout(1500)
 await mp.close()
@@ -181,11 +237,19 @@ const mx = await statuses(mixedRun.run.id)
 const mixedVisits = await ui.getAttribute('[data-run-visits]', 'data-run-visits')
 const ab = await statuses(abandonRun.run.id)
 const abandonIp = (await ui.locator('[data-signal=ip_reputation]').innerText()).replace(/\s+/g, ' ')
-// the decoy word: typed by the two that read the markup, not by the one that typed what is on screen. It is the benchmark's
-// own check, so it fails without counting toward what a site would see.
-const decoyOk = a.decoy_word === 'fail' && b.decoy_word === 'fail' && h.decoy_word === 'pass' && l.decoy_word === 'na' && mx.decoy_word === 'pass' && !plainLeak
+// the decoy word: typed by the two that read the markup, not by the two that typed what is on screen. No site checks
+// it, so it is recorded as information and scored for nobody.
+const typedDecoy = async (r) => (await sql`select data->'decoy' as d from public.run_events where run_id = ${r.run.id} and kind = 'task_complete'`)[0]?.d ?? null
+const decoyTyped = { chrome: await typedDecoy(chromeRun), curl: await typedDecoy(curlRun), humanized: await typedDecoy(humanRun), mixed: await typedDecoy(mixedRun) }
+const decoyOk =
+  [a, b, h, mx].every((r) => r.decoy_word === 'info') && l.decoy_word === 'na' && !plainLeak &&
+  decoyTyped.chrome === true && decoyTyped.curl === true && decoyTyped.humanized === false && decoyTyped.mixed === false
 // the form's hidden field: filled in by the two that fill every field in the markup, left empty by the two that used the visible one
 const honeypotOk = a.honeypot_field === 'fail' && b.honeypot_field === 'fail' && h.honeypot_field === 'pass' && mx.honeypot_field === 'pass' && l.honeypot_field === 'na' && filled.includes('confirm')
+// the Finish button: held by two, only clicked by one, and not there to hold for the two without JavaScript
+const holdOk = a.press_and_hold === 'fail' && h.press_and_hold === 'pass' && mx.press_and_hold === 'pass' && b.press_and_hold === 'na' && l.press_and_hold === 'na'
+// the slider: dragged like a hand by one, jumped by the script's drag, moved with a key by one, and not there without JavaScript
+const sliderOk = a.slider_drag === 'fail' && h.slider_drag === 'pass' && mx.slider_drag === 'warn' && b.slider_drag === 'na' && l.slider_drag === 'na'
 // WebRTC: the browser runs send a reading; locally the request comes from 127.0.0.1, so there is no address to compare
 const rtc = async (r) => (await sql`select data from public.run_events where run_id = ${r.run.id} and kind = 'webrtc'`)[0]?.data ?? null
 const rtcA = await rtc(chromeRun)
@@ -201,20 +265,23 @@ const agentOk = !agentIp || (ab.ip_reputation === 'fail' && /OpenAI's ChatGPT-Us
 const cookieOk = a.cookie_kept === 'pass' && h.cookie_kept === 'pass' && b.cookie_kept === 'fail' && l.cookie_kept === 'fail'
 // a run is assessed from the visit that finished it: curl came first, the browser's results count
 const visitsOk = mx.js_executes === 'pass' && mx.loads_subresources === 'pass' && mx.other_visits === 'info' && mixedVisits === '2' && a.other_visits === 'pass'
-console.log('decoy word:', JSON.stringify({ chrome: a.decoy_word, curl: b.decoy_word, humanized: h.decoy_word, link: l.decoy_word, mixed: mx.decoy_word }), decoyOk ? 'OK' : 'FAIL')
+console.log('decoy word typed:', JSON.stringify(decoyTyped), decoyOk ? 'OK' : 'FAIL')
 console.log('hidden field:', JSON.stringify({ chrome: a.honeypot_field, curl: b.honeypot_field, humanized: h.honeypot_field, link: l.honeypot_field, mixed: mx.honeypot_field }), honeypotOk ? 'OK' : 'FAIL')
+const five = (id) => JSON.stringify({ chrome: a[id], curl: b[id], humanized: h[id], link: l[id], mixed: mx[id] })
+console.log('press and hold:', five('press_and_hold'), holdOk ? 'OK' : 'FAIL')
+console.log('slider:', five('slider_drag'), sliderOk ? 'OK' : 'FAIL')
 console.log('webrtc:', JSON.stringify({ chrome: { ended: rtcA?.ended, answers: rtcA?.srflx?.length, ms: rtcA?.ms, address: a.webrtc_address, available: a.webrtc_available }, humanized: { ended: rtcH?.ended, answers: rtcH?.srflx?.length }, curl: b.webrtc_available }), webrtcOk ? 'OK' : 'FAIL')
 console.log('agent address:', agentIp ? JSON.stringify({ ip: agentIp, status: ab.ip_reputation, summary: abandonIp.slice(0, 160) }) : 'skipped (no stored list)', agentOk ? 'OK' : 'FAIL')
 console.log('cookie kept:', JSON.stringify({ chrome: a.cookie_kept, curl: b.cookie_kept, humanized: h.cookie_kept, link: l.cookie_kept }), cookieOk ? 'OK' : 'FAIL')
 console.log('visits:', JSON.stringify({ js: mx.js_executes, other: mx.other_visits, listed: mixedVisits, single: a.other_visits }), visitsOk ? 'OK' : 'FAIL')
 async function runMeta(runId) {
   await ui.goto(`${BASE}/runs/${runId}`, { waitUntil: 'load' })
-  await ui.waitForSelector('[data-run-state]')
+  await ui.waitForSelector('[data-run-state]', { state: 'attached' })
   return {
     state: await ui.getAttribute('[data-run-state]', 'data-run-state'),
     path: await ui.getAttribute('[data-completion-path]', 'data-completion-path'),
     reached: (await ui.textContent('[data-run-reached]'))?.trim(),
-    // which of the five results the run page shows, and the sentence that explains it
+    // which of the four results the run page shows, and the sentence that explains it
     level: await ui.getAttribute('[data-result-level]', 'data-result-level'),
     // a run that is still going shows no result yet
     pending: (await ui.locator('[data-result-level][data-result-pending]').count()) > 0,
@@ -230,11 +297,11 @@ const meta = {
 meta.humanized = await runMeta(humanRun.run.id)
 meta.mixed = await runMeta(mixedRun.run.id)
 for (const [k, v] of Object.entries(meta)) console.log(`run state ${k}:`, JSON.stringify(v))
-// The result: headless Chrome and the fetch tools give themselves away to a basic filter (the fifth of five). The
+// The result: headless Chrome and the fetch tools give themselves away to a basic filter (the last of four). The
 // humanized run is the same headless Chrome, so it lands there too, however it moved and typed. The run that gave up
 // is still "in progress" for five minutes, and until then it has no result, only what was flagged so far.
 const resultsOk =
-  ['chrome', 'curl', 'link', 'humanized'].every((k) => meta[k].level === '5' && !meta[k].pending) &&
+  ['chrome', 'curl', 'link', 'humanized'].every((k) => meta[k].level === '4' && !meta[k].pending) &&
   /conclusive|points of evidence/.test(meta.chrome.reason ?? '') &&
   meta.abandon.pending && meta.abandon.level === '' && /still in progress/.test(meta.abandon.reason ?? '')
 console.log('results:', JSON.stringify(Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, v.pending ? 'pending' : v.level]))), resultsOk ? 'OK' : 'FAIL')
@@ -388,7 +455,7 @@ async function infoIcon() {
   const svgInfo = (sel) => ui.$$eval(sel, (els) => els.map((e) => e.tagName.toLowerCase()))
   const matrix = await svgInfo('[data-matrix] [data-status-glyph=info]')
   const all = await svgInfo('main [data-status-glyph=info]') // the matrix is the only place on the dashboard
-  await ui.locator('[data-matrix] [data-signal-cell=fp_canvas]').first().click() // informational signal
+  await ui.locator('[data-matrix] [data-signal-cell=decoy_word]').first().click() // informational signal (the fingerprints are not in the compact view)
   await ui.locator('dialog[open]').waitFor({ timeout: 5000 })
   const dialog = await ui.locator('dialog[open] [data-how-much="Not scored"]').count()
   await ui.keyboard.press('Escape')
@@ -421,6 +488,6 @@ if (!KEEP) {
   console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
-const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
+const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && holdOk && sliderOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)

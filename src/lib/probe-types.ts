@@ -165,6 +165,55 @@ export interface PressRecord {
   holdMs: number | null
 }
 
+/** One press of the Finish button. */
+export interface HoldAttempt {
+  /** ms after page start when the press began */
+  t: number
+  /**
+   * What pressed it: a pointer (mouse, finger, pen), a key (Space or Enter), or `click` for a click that
+   * arrived with no press before it, as a scripted click() and some assistive technology produce.
+   */
+  by: 'pointer' | 'key' | 'click'
+  pointerType?: string
+  /** how long it was held, in ms; 0 for a bare click */
+  ms: number
+  /** it was held for as long as the button asks */
+  full: boolean
+}
+
+export interface HoldData {
+  /** how long the button asked to be held, in ms */
+  needMs: number
+  attempts: HoldAttempt[]
+  /** the task was finished without a full hold, after the button gave up asking */
+  gaveUp: boolean
+}
+
+/** One go at the slider: a drag from press to release, or a run of arrow keys. */
+export interface SlideAttempt {
+  /** ms after page start when it began */
+  t: number
+  /** a pointer (mouse, finger, pen) dragging the handle, or the arrow keys moving it */
+  by: 'pointer' | 'key'
+  pointerType?: string
+  /** from the press to the release, in ms (for keys, from the first to the last) */
+  ms: number
+  /** the furthest the handle got, as a percentage of the track */
+  reached: number
+  /** it was let go at the end of the track */
+  full: boolean
+  /** pointer-move events during the drag (for keys, key presses) */
+  moves: number
+  /** the drag's path: [ms since the press, px right of where it was pressed, px below it], sampled */
+  points: [number, number, number][]
+}
+
+export interface SlideData {
+  attempts: SlideAttempt[]
+  /** the handle is at the end of the track */
+  done: boolean
+}
+
 /** An empty voice list means something only once the browser has had this long to fill it. */
 export const VOICES_SETTLE_MS = 4000
 
@@ -188,8 +237,14 @@ export interface BehaviorData {
   final: boolean
   mouse: { moves: number; untrustedMoves: number; points: [number, number, number][] }
   clicks: ClickRecord[]
-  keys: { t: number; type: 'down' | 'up'; isTrusted: boolean; kind: 'char' | 'control' }[]
+  /**
+   * Every key event on the page. `other` marks one that is not part of typing the phrase: a key pressed
+   * outside the phrase's box, or with Ctrl, Cmd or Alt held. Typing is judged from the rest.
+   */
+  keys: { t: number; type: 'down' | 'up'; isTrusted: boolean; kind: 'char' | 'control'; other?: true }[]
+  /** input events in the phrase's box */
   inputs: { t: number; inputType: string; isTrusted: boolean; hadKeydownWithin50ms: boolean }[]
+  /** pastes into the phrase's box */
   pastes: number
   scroll: {
     events: number
@@ -209,8 +264,12 @@ export interface BehaviorData {
   submitAt: number | null
   /** pointer button presses with their pressure and hold time (absent in runs recorded before this existed) */
   presses?: PressRecord[]
-  /** ms each character key was held, keydown to keyup. Which key is never recorded. */
+  /** ms each character key was held while typing the phrase, keydown to keyup. Which key is never recorded. */
   keyHolds?: number[]
+  /** every press of the Finish button (absent in runs recorded before it asked for a hold) */
+  hold?: HoldData
+  /** every go at the slider (absent in runs recorded before the step existed) */
+  slide?: SlideData
   /** agent UI the page saw injected into its DOM while it was open, e.g. "Claude in Chrome: #claude-agent-glow-border" */
   agentUi?: string[]
   /** null when the browser has no speech synthesis (absent in runs recorded before this existed) */

@@ -1,4 +1,4 @@
-import type { RunState } from '~/lib/run-progress'
+import type { RunProgress } from '~/lib/run-progress'
 
 /** Copies text and reports honestly whether it worked. */
 export async function copyText(text: string): Promise<boolean> {
@@ -24,28 +24,26 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 /** What the page knows about the visit, in words. Silence is never read as a block. */
-export function VisitStatus({ state, live }: { state: RunState; live: boolean }) {
+export function VisitStatus({ progress }: { progress: RunProgress }) {
+  const { state, stopped } = progress
   if (state === 'waiting')
-    return live ? (
+    return (
       <p className="inline-flex items-center gap-2 text-sm text-ink-300" data-visit-status="waiting">
-        <span className="h-2 w-2 rounded-full bg-signal animate-pulse" /> Waiting for a visit…
-      </p>
-    ) : (
-      <p className="text-sm text-ink-400" data-visit-status="no_visit">
-        No visit recorded. If you already pasted the prompt, your agent may not have opened the link yet, or it may not be able to browse.
+        <span className="h-2 w-2 rounded-full bg-signal animate-pulse" /> Waiting for your agent to open the link. Paste the prompt into it to start.
       </p>
     )
   if (state === 'in_progress')
     return (
       <p className="inline-flex items-center gap-2 text-sm text-warn" data-visit-status="in_progress">
-        <span className="h-2 w-2 rounded-full bg-warn animate-pulse" /> Visit in progress. Results update as they arrive.
+        <span className="h-2 w-2 rounded-full bg-warn" /> Visit in progress. Results update as they arrive.
       </p>
     )
   if (state === 'not_completed')
     return (
-      <p className="text-sm text-ink-300" data-visit-status="not_completed">
-        The visit stopped before the task was finished. Everything observed up to that point is recorded.
-      </p>
+      <div className={`rounded-lg border px-3 py-2 text-sm ${stopped?.why === 'page_error' ? 'border-fail/30 bg-fail/10 text-fail' : 'border-ink-700 bg-ink-900 text-ink-200'}`} data-visit-status="not_completed" data-run-stop={stopped?.why}>
+        <p className="font-medium">{stopped?.text ?? 'The visit stopped before the task was finished.'}</p>
+        <p className="mt-0.5 text-ink-400">{stopped?.action ?? 'Run it again.'} Everything observed up to that point is recorded.</p>
+      </div>
     )
   return (
     <p className="text-sm text-pass" data-visit-status="completed">
@@ -53,4 +51,3 @@ export function VisitStatus({ state, live }: { state: RunState; live: boolean })
     </p>
   )
 }
-

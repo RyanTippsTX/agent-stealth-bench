@@ -21,6 +21,8 @@
   --color-pass: #34d399;
   --color-warn: #fbbf24;
   --color-fail: #f87171;
+  /* between warn and fail: the third of the four results */
+  --color-serious: #fb923c;
   --color-info: #93c5fd;
 
   /* a bottom drawer opening */

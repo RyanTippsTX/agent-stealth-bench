@@ -111,6 +111,7 @@ await page.waitForTimeout(250)
 check('row ⋯ menu shows only on hover', hiddenIdle && (await menuBtn.evaluate((e) => getComputedStyle(e).opacity)) === '1')
 await page.click(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`)
 check('row "Copy prompt" copies that run\'s prompt', (await clipboard()) === r2.prompt)
+check('copying a prompt is remembered, so the page keeps checking that run for an hour', Number(await page.evaluate((id) => localStorage.getItem('asb:copied:' + id), r2.id)) > Date.now() - 60_000)
 
 // 6. Quick add: placeholder, Add button, pending row, then the real row
 await page.click('[data-add-row-button]')
@@ -150,6 +151,11 @@ await shot(page, 'matrix')
 
 // 8b. Views: compact by default (every column fits at 1280), Detailed is remembered, the full page sheet
 check('matrix starts compact and fits without scrolling', (await page.getAttribute('[data-matrix-view]', 'data-matrix-view')) === 'compact' && (await page.$eval('[data-matrix-scroll]', (e) => e.scrollWidth - e.clientWidth)) <= 1)
+// These few runs have short results, which make the result column narrow, so "fits" is also checked with 40 px less room.
+await page.setViewportSize({ width: 1240, height: 900 })
+check('compact still fits with 40 px less room', (await page.$eval('[data-matrix-scroll]', (e) => e.scrollWidth - e.clientWidth)) <= 1)
+await page.setViewportSize({ width: 1280, height: 900 })
+check('compact shows the challenges and leaves out the fingerprints, which count toward no result', (await page.locator('[data-category-band=challenge]').count()) === 1 && (await page.locator('[data-category-band=fingerprint]').count()) === 0)
 await page.hover(`[data-run-row="${r1.id}"] [data-signal-cell=webdriver]`)
 check('compact: hovering a cell names its column', (await page.textContent('[data-column-label]'))?.trim() === 'navigator.webdriver')
 await page.hover('[data-category-band=automation]')
@@ -158,6 +164,7 @@ await page.click('[data-matrix-view-option=detailed]')
 await page.reload({ waitUntil: 'networkidle' })
 await page.waitForFunction(() => document.querySelector('[data-matrix-view]')?.getAttribute('data-matrix-view') === 'detailed')
 check('Detailed is remembered after a reload', (await page.$eval('[data-signal-header=webdriver]', (e) => e.getBoundingClientRect().height)) > 100)
+check('Detailed shows the fingerprints', (await page.locator('[data-category-band=fingerprint]').count()) === 1 && (await page.locator('[data-signal-header=fp_canvas]').count()) === 1)
 await page.click('[data-matrix-view-option=compact]')
 await page.click('[data-matrix-fullpage]')
 await page.waitForURL('**/dashboard/matrix')
@@ -204,7 +211,10 @@ check('run page: prompt and notes are visible fields', (await page.textContent('
 await page.click('[data-copy-prompt]')
 check('run page copies the prompt', (await clipboard()) === r2.prompt)
 await page.click('[data-prompt-text]', { position: { x: 30, y: 50 } })
-check('clicking the prompt selects all of it', (await page.evaluate(() => getSelection()?.toString().trim())) === r2.prompt.trim())
+const afterClick = await page.evaluate(() => getSelection()?.toString() ?? '')
+await page.dblclick('[data-prompt-text]', { position: { x: 60, y: 18 } }) // a word on the first line
+const afterDouble = await page.evaluate(() => getSelection()?.toString().trim() ?? '')
+check('clicking the prompt selects nothing, and a part of it can be selected alone', afterClick === '' && afterDouble.length > 0 && afterDouble.length < r2.prompt.trim().length && r2.prompt.includes(afterDouble), JSON.stringify({ afterClick, afterDouble }))
 check('run page: no pencil, no side delete button; a ⋯ menu instead', (await page.locator('[data-row-menu]').count()) === 1 && (await page.locator('[data-run-aside] [data-delete-run]').count()) === 0)
 await page.click('[data-row-menu]')
 check('run page ⋯ menu: Rename and Delete only', (await page.locator('[data-row-menu-list] [role=menuitem]').allInnerTexts()).join() === 'Rename,Delete run…')
@@ -256,7 +266,7 @@ const shown = await human.evaluate(() => {
 })
 const copied = (await human.evaluate(() => navigator.clipboard.readText())).replace(/\s+/g, ' ').trim()
 const aria = await human.locator('#task-code').ariaSnapshot()
-check('the task page shows the phrase in lower case, with Finish a full screen below the field', shown.drawn === code && (await human.locator('#submit-button').boundingBox()).y > 900)
+check('the task page shows the phrase in lower case, with Finish a full screen below the other steps', shown.drawn === code && (await human.locator('#submit-button').boundingBox()).y > (await human.locator('#task-slider').boundingBox()).y + 900)
 check(
   'the decoy word is in the markup and in innerText, but not on screen, not in the accessibility tree and not copied',
   shown.decoy.length > 3 && shown.markup.includes(shown.decoy) && shown.innerText.includes(shown.decoy) && shown.width === 0 && shown.opacity === '0' && copied === code && aria.includes(code) && !aria.includes(shown.decoy),
@@ -275,17 +285,52 @@ await human.keyboard.press('Tab')
 const afterTab = await human.evaluate(() => document.activeElement?.id)
 check(
   'the hidden field is in the form markup, but off screen, out of the Tab order and out of the accessibility tree',
-  hp.name === 'confirm' && hp.type === 'text' && hp.right < 0 && hp.hiddenFromAt && hp.tabIndex === -1 && afterTab === 'submit-button' && !/confirm/i.test(formAria) && /Your answer/.test(formAria),
+  hp.name === 'confirm' && hp.type === 'text' && hp.right < 0 && hp.hiddenFromAt && hp.tabIndex === -1 && afterTab === 'task-slider-handle' && !/confirm/i.test(formAria) && /The phrase/.test(formAria),
   JSON.stringify({ ...hp, afterTab }),
 )
 check('the page did not scroll sideways to make room for it', (await human.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0)
+// Keyboard only from here: the phrase, the slider, then Space held on the button.
 await human.click('#task-code-input')
 await human.keyboard.type(code, { delay: 120 })
-await human.click('#submit-button')
+await human.keyboard.press('Enter')
+check('Enter in a box does not finish the task; it says where the button is', /press and hold/.test(await human.innerText('#task-hint')) && (await sql`select status from public.runs where id = ${r2.id}`)[0].status !== 'completed')
+await human.keyboard.press('Tab')
+const onSlider = await human.evaluate(() => document.activeElement?.id)
+await human.keyboard.press('Tab')
+const onButton = await human.evaluate(() => document.activeElement?.id)
+await human.keyboard.down('Space')
+await human.waitForTimeout(300)
+await human.keyboard.up('Space')
+await human.waitForTimeout(300)
+const afterShort = { hint: await human.innerText('#task-hint').catch(() => ''), status: (await sql`select status from public.runs where id = ${r2.id}`)[0].status }
+check('the slider and then the button are next in the Tab order, and letting go early asks for a longer hold', onSlider === 'task-slider-handle' && onButton === 'submit-button' && /Keep holding/.test(afterShort.hint) && afterShort.status !== 'completed', JSON.stringify({ onSlider, onButton, afterShort }))
+// a full hold with the slider still at its start: the task says which step is missing
+await human.keyboard.down('Space')
+await human.waitForTimeout(1800)
+await human.keyboard.up('Space')
+const unslid = { said: await human.innerText('#footer [role=alert]').catch(() => ''), status: (await sql`select status from public.runs where id = ${r2.id}`)[0].status }
+check('holding Finish before the slider is at its end names the missing step', /Step 2/.test(unslid.said) && unslid.status !== 'completed', JSON.stringify(unslid))
+// back to the slider: the arrow keys move it to the end
+await human.keyboard.press('Shift+Tab')
+for (let i = 0; i < 20; i++) await human.keyboard.press('ArrowRight', { delay: 30 })
+const slid = await human.evaluate(() => ({ on: document.activeElement?.id, now: document.activeElement?.getAttribute('aria-valuenow') }))
+check('the arrow keys move the slider to the end', slid.on === 'task-slider-handle' && slid.now === '100', JSON.stringify(slid))
+await human.keyboard.press('Tab')
+await human.keyboard.down('Space')
 await human.waitForSelector('#task-done', { timeout: 15000 })
+await human.keyboard.up('Space')
 check('human completes the task, and the page shows no result or code to report', (await sql`select status from public.runs where id = ${r2.id}`)[0].status === 'completed' && !/CONF-|risk|score/i.test(await human.innerText('body')))
 const [done] = await sql`select data from public.run_events where run_id = ${r2.id} and kind = 'task_complete'`
 check('the submission recorded the hidden field as empty', done?.data?.hidden === '', JSON.stringify(done?.data?.hidden))
+const beh = done?.data?.behavior
+check(
+  'it recorded that the hidden word was left out, the slider, and all three presses of the button',
+  done?.data?.decoy === false &&
+    beh?.hold?.attempts?.length === 3 && beh.hold.attempts.every((a) => a.by === 'key') && !beh.hold.attempts[0].full && beh.hold.attempts[1].full && beh.hold.attempts[2].full && !beh.hold.gaveUp &&
+    beh?.slide?.done === true && beh.slide.attempts.length === 1 && beh.slide.attempts[0].by === 'key' && beh.slide.attempts[0].full && beh.slide.attempts[0].moves === 20,
+  JSON.stringify({ decoy: done?.data?.decoy, hold: beh?.hold, slide: beh?.slide }),
+)
+check('typing is judged from the phrase alone: the other keys are marked and not timed', beh?.keyHolds?.length === code.length && beh.keys.filter((k) => !k.other && k.type === 'down' && k.kind === 'char').length === code.length && beh.keys.some((k) => k.other), JSON.stringify({ holds: beh?.keyHolds?.length, phrase: code.length }))
 await human.waitForTimeout(2000)
 await human.close()
 const events = async () => (await sql`select count(*)::int n from public.run_events where run_id = ${r2.id}`)[0].n
@@ -304,8 +349,24 @@ check('revisits, pixels and re-submits record nothing', (await events()) === bef
 await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
 await page.waitForTimeout(800)
 check('dashboard shows the run completed, without Copy prompt', (await page.getAttribute(`[data-run-row="${r2.id}"] [data-run-state]`, 'data-run-state')) === 'completed' && (await page.locator(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`).count()) === 0)
+const doneRow = {
+  pill: await page.innerText(`[data-run-row="${r2.id}"] [data-run-state]`),
+  score: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-score]`, 'data-result-score')),
+  level: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-level]`, 'data-result-level')),
+  shown: (await page.innerText(`[data-run-row="${r2.id}"] [data-result-cell]`)).trim(),
+  meters: await page.locator(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-meter]`).count(),
+  head: (await page.innerText('[data-result-header]')).trim().toLowerCase(),
+}
+const band = { 1: [0, 39], 2: [40, 59], 3: [60, 79], 4: [80, 100] }[doneRow.level]
+check('a finished run has a "Completed" pill, and a bot risk number in the range its result sets, as the number alone', doneRow.pill === 'Completed' && doneRow.head === 'bot risk' && !!band && doneRow.score >= band[0] && doneRow.score <= band[1] && doneRow.shown === String(doneRow.score) && doneRow.meters === 0, JSON.stringify(doneRow))
 await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
 await page.waitForSelector('[data-prompt-text]')
+const meter = {
+  score: Number(await page.getAttribute('[data-result-level] [data-result-score]', 'data-result-score')),
+  lit: Number(await page.getAttribute('[data-result-level] [data-result-meter]', 'data-result-meter')),
+  notches: await page.locator('[data-result-level] [data-result-meter] > span').count(),
+}
+check('run page: the meter has five notches and lights one per 20 points of bot risk', meter.score === doneRow.score && meter.notches === 5 && meter.lit === Math.min(5, Math.floor(meter.score / 20) + 1), JSON.stringify(meter))
 check('run page: notes kept after reload', (await page.inputValue('[data-run-notes-input]')).endsWith('Edited with the keyboard'))
 // a finished run with something flagged offers its findings as a note to paste to the agent
 await page.click('[data-agent-note] button')
@@ -386,10 +447,23 @@ await other.close()
 // 15. /signals: explainer + live demo, every signal live
 await page.goto(`${BASE}/signals`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
-check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 63, String(await page.locator('[data-signal]').count()))
+check('/signals: lists every signal', (await page.locator('[data-signal]').count()) === 65, String(await page.locator('[data-signal]').count()))
 check('/signals: live demo still gives this session a result', !!(await page.getAttribute('[data-result-panel] [data-result-level]', 'data-result-level')))
 
-// 16. Removed pages
+// 16. A wrong phrase is refused twice, and the third goes through, recording what was typed
+await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
+await page.click('[data-add-row-button]')
+await page.fill('[data-add-row-input]', 'Wrong phrase')
+await page.click('[data-add-row-submit]')
+let wrong
+for (let i = 0; i < 50 && !wrong; i++) (wrong = await runByTitle(userId, 'Wrong phrase')) || (await page.waitForTimeout(100))
+const tries = []
+for (let i = 0; i < 3; i++) tries.push((await fetch(`${BASE}/api/submit/${wrong.token}?code=NOT+THE+PHRASE`)).status)
+const [wrongDone] = await sql`select data from public.run_events where run_id = ${wrong.id} and kind = 'task_complete'`
+const wrongCount = (await sql`select count(*)::int as n from public.run_events where run_id = ${wrong.id} and kind = 'task_wrong_code'`)[0].n
+check('the third wrong phrase completes the run and records what was typed', tries.join() === '400,400,200' && wrongCount === 2 && wrongDone?.data?.wrongPhrase === 'NOT THE PHRASE', JSON.stringify({ tries, wrongCount, w: wrongDone?.data?.wrongPhrase }))
+
+// 17. Removed pages
 check('/login is gone', (await fetch(`${BASE}/login`)).status === 404)
 check('/results is gone', (await fetch(`${BASE}/results`)).status === 404)
 

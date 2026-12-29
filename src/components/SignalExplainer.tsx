@@ -50,8 +50,7 @@ export const signalAnchor = (id: string) => `sig-${id}`
  */
 export function weightTier(def: Pick<SignalDef, 'weight' | 'reach'>): { tier: string; detail: string } {
   const w = def.weight
-  if (!w) return { tier: 'Not scored', detail: 'recorded for comparison; never counts against a run' }
-  if (def.reach === 'beyond') return { tier: 'Ours only', detail: 'no site is known to run a check like this, so a fail can bring a run to "Only we can tell" and no further' }
+  if (!w || def.reach === 'beyond') return { tier: 'Not scored', detail: 'recorded for information; never counts against a run' }
   const tier = w >= CONCLUSIVE_WEIGHT ? 'Conclusive' : w >= 3 ? 'Strong' : 'Minor'
   const pts = `a fail counts ${w} point${w === 1 ? '' : 's'} and a warn ${w / 2}`
   const stricter = (r: keyof typeof SITE_KIND) => (r === 'advanced' ? '' : ' and anything stricter')
@@ -112,7 +111,7 @@ function HowMuch({ def }: { def: SignalDef }) {
   )
 }
 
-/** Who runs a check like this one and its points ("Common · 3 pts"; "Ours only" for a check no site runs; "info" when it never counts), explained on hover. */
+/** Who runs a check like this one and its points ("Common · 3 pts"; "info" when it never counts), explained on hover. */
 export function WeightTag({ def, className = '' }: { def: SignalDef; className?: string }) {
   const reach = REACH_META[def.reach]
   const t = weightTier(def)
@@ -122,7 +121,7 @@ export function WeightTag({ def, className = '' }: { def: SignalDef; className?:
       tip={def.weight ? `Checked by: ${reach.label.toLowerCase()}. ${t.tier}: ${t.detail}` : 'Informational: never counts against a run'}
     >
       <span data-weight={def.weight} data-reach={def.reach}>
-        {!def.weight ? 'info' : def.reach === 'beyond' ? t.tier : `${reach.short} · ${def.weight} pt${def.weight === 1 ? '' : 's'}`}
+        {!def.weight ? 'info' : `${reach.short} · ${def.weight} pt${def.weight === 1 ? '' : 's'}`}
       </span>
     </HoverTip>
   )

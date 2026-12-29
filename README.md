@@ -2,15 +2,15 @@
 
 **Which AI agent + browser tool combos get detected as bots, and how can a site tell?**
 
-Click **Test my agent**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a tiny task: type a short phrase, scroll down, press Finish. Meanwhile the page records the same signals a bot-detection system would use.
+Click **Test my agent**. A run is created right away: you get its prompt and its private URL. Paste the prompt into whatever AI you use (ChatGPT, Claude, Gemini, …), or open the link yourself for a human baseline. No account and no setup. On the run's page the visitor does a short task: type a phrase, drag a slider, scroll down, then press and hold Finish. Meanwhile the page records the same signals a bot-detection system would use.
 
-**Dashboard** (`/dashboard`) is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and a result on a five-step scale, from "Looks human" to "Nearly every site can tell". A finished run with something flagged also offers its findings as a short note to paste to your agent; the task page itself never shows a result, so an agent learns how it did only if you pass it on. **Signals** (`/signals`) explains every signal and runs the live ones on your own session. **Fingerprint** (`/fingerprint`) is a demo of recognising one device across different browsers.
+**Dashboard** (`/dashboard`) is a runs × signals matrix, one row per run, newest first. Each run has an auto title ("Run #3") and optional notes (handy for pasting the agent's report back); both are editable any time. Per run there is a drill-down with "how a site knows" explanations and one of four results, from "Looks human" to "Nearly every site can tell". Beside each run's title a pill gives its state: "Waiting for visit", "In progress", "Completed", "Didn't finish" or "Page error". A waiting run never expires. The page checks for its visit for an hour after it was created or its prompt was last copied, and for 15 minutes after the page is opened, so coming back to it later still picks the visit up. "Bot risk" stays empty until there is a result. The task lets every agent finish (the third try at the phrase, the slider or the hold goes through), so "Didn't finish" means the agent quit or the page broke, and the run is worth redoing. The run says which: the page hit an error, the agent read the page without using the form or the link, it opened the page and did nothing more, or it stopped at step 1, 2 or 3. Such a run keeps a result only if it was caught before it stopped. The matrix has a compact view, which fits every scored check on one screen and leaves out the fingerprints (they count toward no result), and a detailed view with every column named. A finished run with something flagged also offers its findings as a short note to paste to your agent; the task page itself never shows a result, so an agent learns how it did only if you pass it on. **Signals** (`/signals`) explains every signal and runs the live ones on your own session. **Fingerprint** (`/fingerprint`) is a demo of recognising one device across different browsers.
 
 Built for a Supabase hackathon. The docs:
 
 - [`docs/bot-detection-research.md`](docs/bot-detection-research.md): the detection reference the first signals came from.
 - [`docs/advanced-signals.md`](docs/advanced-signals.md): the signals added since, what a complete set would need, and what was measured.
-- [`docs/results.md`](docs/results.md): how a run gets one of its five results, and how the first runs against real agents came out.
+- [`docs/results.md`](docs/results.md): how a run gets one of its four results, and how the first runs against real agents came out.
 - [`docs/device-fingerprinting.md`](docs/device-fingerprinting.md): what survives a change of browser, and how the demo uses it.
 
 ## Stack
@@ -52,9 +52,14 @@ ip_reputation_cache
 - **Anonymous users.** A user is a random secret in an httpOnly cookie (`asb_user`), refreshed on every visit so it lasts indefinitely; the database stores only its sha256 (`src/server/user.server.ts`). The first run creates the user. Every run query filters by `user_id`, so nobody can see or edit someone else's runs.
 - **Runs.** `createRun` numbers the run per user (`users.runs_created`), titles it "Run #N", and stores the exact prompt and its template version (`src/lib/prompt.ts`). The prompt is two sentences: open the page in a browser and follow its steps, then say which browser or tool it was. Title and notes are editable; an empty title goes back to "Run #N". Runs aren't deleted.
 - `src/lib/tiers.ts` classifies what actually visited.
-- **Run page** `src/routes/r.$token.tsx` (public, no auth). Its server loader (`src/server/run.functions.ts`) validates the token, captures the request (headers with cookies and authorization redacted, IP, Vercel geo, any JA3/JA4 headers, IP reputation, and whether the address is on a list an AI vendor publishes for its own agents), and stores a `server_request` event. The phrase and the steps are plain server-rendered HTML.
+- **Run page** `src/routes/r.$token.tsx` (public, no auth). Its server loader (`src/server/run.functions.ts`) validates the token, captures the request (headers with cookies and authorization redacted, IP, Vercel geo, any JA3/JA4 headers, IP reputation, and whether the address is on a list an AI vendor publishes for its own agents), and stores a `server_request` event. The steps and what they ask for are plain server-rendered HTML.
 - **Visits.** Each load of the run page is a visit with its own id. Everything the page sends afterwards carries the id, and the page sets it in a cookie. A run is assessed from one visit: the one that finished the task, or the one that got furthest (`src/lib/signals/context.ts`). So an agent that fetches the link and then opens it in a browser is reported as two clients, not scored as one blended client, and requests that come back without the cookie show a client that keeps no state.
-- **The task** is shaped by what it lets the page measure. The phrase (`src/lib/task-phrase.ts`, about twenty keystrokes) is long enough to judge typing rhythm and key hold times. The Finish button sits a full screen below the field, so reaching it takes scrolling and a second pointer trip. The half minute it all takes gives late readings (speech voices, agent overlays) time to arrive. The form has a honeypot, as many real forms do: a second text field that is off screen, out of the Tab order and hidden from screen readers, so only something filling every field in the markup fills it. One decoy word also sits inside the phrase in the markup but is not drawn on screen; the phrase is accepted with or without it. Typing it shows the visitor read the markup and not the screen, but no site is known to check that, so alone it brings a run only to "Only we can tell". Neither stops the task from finishing. The page tells the visitor only that the task is done, never a result, so a second run by the same agent is not coached by the first.
+- **The task** is shaped by what it lets the page measure. It takes a person about a minute, which also gives late readings (speech voices, agent overlays) time to arrive. The page tells the visitor only that the task is done, never a result, so a second run by the same agent is not coached by the first. Its parts:
+  - **A phrase to type** (`src/lib/task-phrase.ts`, about twenty keystrokes): long enough to judge typing rhythm and key hold times. Typing is judged from the keys pressed in this box only.
+  - **Press and hold to finish.** The Finish button sits a full screen below the other steps, so reaching it takes scrolling and a second pointer trip, and it has to be held for a second and a half, by a pointer or by Space or Enter. This is the press-and-hold challenge some large sites show visitors they are unsure of, and a tool that can only click cannot do it. The third press that does not finish the task (let go too early, or held before the slider is at its end) finishes it anyway, so the run is still recorded, as one that never held the button or never moved the slider.
+  - **A slider to drag** from one end of its track to the other, the other challenge large sites show visitors they are unsure of. The page keeps each drag's path and timing: a press at one end and a release at the other with nothing between is a jump, and a level line at one speed is a program. The arrow keys move it too.
+  - **A honeypot**, as many real forms have: a text field that is off screen, out of the Tab order and hidden from screen readers, so only something filling every field in the markup fills it.
+  - **One trap of our own**, recorded and never scored, since no site is known to use it: one decoy word sits inside the phrase in the markup but is not drawn on screen. A visitor that types it read the page's code and not the screen. The phrase is accepted with or without it.
 - **Agent addresses.** `src/server/agent-ranges.server.ts` downloads the address lists AI vendors publish for their own agents, fetchers and crawlers (the sources are in `src/lib/agent-ranges.ts`), keeps each for a month in the `agent_ip_lists` table, and checks the page request's address against them. A match is named in the IP reputation signal. A list that cannot be downloaded is used from its last copy, or reported as not checked.
 - **No-JS detection:** an `<img>` pixel, a CSS background pixel and a `<noscript>` pixel (`/api/px/<token>/*.gif` → `pixel` events). The client sends a `js_beacon` on hydration.
 - **Client probes:**
@@ -80,9 +85,9 @@ Add an object to one of the arrays in `src/lib/signals/defs-*.ts`:
 {
   id: 'my_signal',
   name: 'Short name',
-  category: 'automation',        // identity | network | javascript | automation | consistency | fingerprint | behavior
+  category: 'automation',        // identity | network | javascript | automation | consistency | behavior | challenge | fingerprint
   weight: 3,                      // 0 = informational, 5 = conclusive alone
-  reach: 'common',                // who runs a check like it: basic | common | advanced | beyond
+  reach: 'common',                // who runs a check like it: basic | common | advanced (beyond = no site; never scored)
   how: 'How a site knows…',       // shown in drill-down and /signals
   evade: 'What agents do about it…',
   evaluate(ctx) {                 // ctx: page request, all requests, pixels, jsBeacon, fingerprint, behavior, completion…
@@ -95,17 +100,18 @@ If it needs new raw data, add the field in `src/probe/*` and to `src/lib/probe-t
 
 ## Results
 
-A run gets one of five results. Each says who would be able to tell that the visitor was a bot:
+A run gets a bot risk from 0 to 100, lower being better, and one of four results that says who would be able to tell that the visitor was a bot. The result sets the range the number falls in, and how much was flagged sets where in it, so the two never disagree. The matrix shows the number alone, in its result's color. The hover card and the run page add a meter and the result by name. The meter has five notches of 20 points each and more is worse, so a run that looks human lights one or two and every other run three or more:
 
-| | Result | Who would catch it |
-|---|---|---|
-| 1 | Looks human | Nobody |
-| 2 | Only we can tell | Only checks that go past what websites run |
-| 3 | Strictest sites can tell | Sites with the most advanced bot detection |
-| 4 | Many sites can tell | Sites with bot protection |
-| 5 | Nearly every site can tell | Any site that checks at all |
+| Result | Bot risk | Meter | Who would catch it |
+|---|---|---|---|
+| Looks human | 0–39 | 1 or 2 notches, green | Nobody |
+| Strictest sites can tell | 40–59 | 3 notches, amber | Sites with the most advanced bot detection |
+| Many sites can tell | 60–79 | 4 notches, orange | Sites with bot protection |
+| Nearly every site can tell | 80–100 | 5 notches, red | Any site that checks at all |
 
-Each signal has a weight from 1 to 5 and a `reach`: whether nearly every site that checks runs a check like it (`basic`), sites with bot protection do (`common`), only the strictest sites do (`advanced`), or only this benchmark does (`beyond`). A fail counts the weight and a warn half. A kind of site acts once the checks it runs add up to enough: 6 for a basic filter, 4 for a site with bot protection, 3 for the strictest sites. One weight-5 fail, such as a bot User-Agent, `webdriver=true` or synthetic events, is enough alone. The result is the widest kind of site that would act.
+The number is for telling apart two runs with the same result. It is not a probability: a higher one means more was flagged.
+
+Each signal has a weight from 1 to 5 and a `reach`: whether nearly every site that checks runs a check like it (`basic`), sites with bot protection do (`common`), or only the strictest sites do (`advanced`). A fail counts the weight and a warn half. A kind of site acts once the checks it runs add up to enough: 6 for a basic filter, 4 for a site with bot protection, 3 for the strictest sites. One weight-5 fail, such as a bot User-Agent, `webdriver=true` or synthetic events, is enough alone. The result is the widest kind of site that would act. A few readings that no site is known to take (`beyond`) are shown for information and never scored.
 
 Nothing is averaged, so passing most checks does not hide a clear tell, and a tell only the strictest sites look for is never counted as if every site did. [`docs/results.md`](docs/results.md) has the reasoning, the judgment calls, and how the first runs against real agents came out.
 

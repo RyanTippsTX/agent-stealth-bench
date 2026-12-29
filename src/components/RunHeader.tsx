@@ -5,6 +5,7 @@ import { updateRun } from '~/server/data.functions'
 import { NOTES_MAX, TITLE_MAX } from '~/lib/types'
 import { defaultRunTitle } from '~/lib/prompt'
 import { copyText } from './PromptCard'
+import { noteCopied } from '~/lib/watch'
 import { RowMenu } from './RowMenu'
 import { useDeleteRun } from './DeleteRunButton'
 
@@ -19,7 +20,7 @@ export function RunFields({ run, waiting }: { run: HeaderRun; waiting: boolean }
   return (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-1">
       <RunNotes run={run} />
-      <RunPrompt prompt={run.prompt} waiting={waiting} />
+      <RunPrompt prompt={run.prompt} runId={run.id} waiting={waiting} />
     </div>
   )
 }
@@ -197,7 +198,7 @@ export function RunNotes({
  * all or nothing: clicking the text selects the whole prompt, so a manual copy can't grab part of it.
  * Scroll it, or drag its corner taller, to read more.
  */
-export function RunPrompt({ prompt, waiting, tall = false }: { prompt: string; waiting: boolean; tall?: boolean }) {
+export function RunPrompt({ prompt, runId, waiting, tall = false }: { prompt: string; runId: string; waiting: boolean; tall?: boolean }) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const boxRef = useRef<HTMLDivElement>(null)
   const selectAll = () => {
@@ -224,8 +225,7 @@ export function RunPrompt({ prompt, waiting, tall = false }: { prompt: string; w
           aria-multiline
           aria-labelledby="run-prompt-label"
           tabIndex={0}
-          onFocus={selectAll}
-          className={`${tall ? 'h-48' : 'h-22'} min-h-14 resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 select-all [overflow-wrap:anywhere] focus:border-signal focus:outline-none`}
+          className={`${tall ? 'h-48' : 'h-22'} min-h-14 resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 [overflow-wrap:anywhere] focus:border-signal focus:outline-none`}
           data-prompt-text
         >
           {/* keeps the first lines clear of the Copy button */}
@@ -244,6 +244,7 @@ export function RunPrompt({ prompt, waiting, tall = false }: { prompt: string; w
           data-copy-prompt
           onClick={async () => {
             const ok = await copyText(prompt)
+            if (ok) noteCopied(runId)
             setCopy(ok ? 'copied' : 'failed')
             if (ok) setTimeout(() => setCopy('idle'), 2000)
             else selectAll()

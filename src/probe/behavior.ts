@@ -1,4 +1,4 @@
-import { VOICES_SETTLE_MS, type BehaviorData, type ClickRecord, type PressRecord, type VoiceReading } from '~/lib/probe-types'
+import { VOICES_SETTLE_MS, type BehaviorData, type ClickRecord, type HoldAttempt, type PressRecord, type SlideAttempt, type VoiceReading } from '~/lib/probe-types'
 
 const MAX_POINTS = 600
 const MAX_KEYS = 300
@@ -34,11 +34,23 @@ function describe(el: EventTarget | null): string {
   return `${el.tagName.toLowerCase()}${id}`.slice(0, 60)
 }
 
+const MAX_HOLD_ATTEMPTS = 30
+const MAX_SLIDE_ATTEMPTS = 20
+
 /**
  * Records pointer, keyboard, scroll, focus and visibility behavior. Snapshots are cumulative,
  * so the server only needs the latest one.
+ *
+ * `taskInput` is the box the phrase is typed into: typing is judged from the keys pressed there, so keys
+ * pressed anywhere else are marked. `holdMs` is how long the Finish button asks to be held, and `slider`
+ * says the page has the slider step; pages without these steps leave them out and record nothing for them.
  */
-export function createBehaviorRecorder(opts: { footer: Element | null; taskInput: HTMLInputElement | null }) {
+export function createBehaviorRecorder(opts: {
+  footer: Element | null
+  taskInput: HTMLInputElement | null
+  holdMs?: number
+  slider?: boolean
+}) {
   const now = () => Math.round(performance.now())
   const d: BehaviorData = {
     elapsedMs: 0,
@@ -58,6 +70,8 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     presses: [],
     keyHolds: [],
     agentUi: [],
+    ...(opts.holdMs ? { hold: { needMs: opts.holdMs, attempts: [], gaveUp: false } } : {}),
+    ...(opts.slider ? { slide: { attempts: [], done: false } } : {}),
   }
   const presses = d.presses!
   const keyHolds = d.keyHolds!
@@ -145,10 +159,14 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     const t = now()
     countUntrusted(e)
     const isChar = !!e.key && e.key.length === 1
+    // Typing is judged from the phrase alone: a shortcut such as Ctrl+V, a key held on the Finish button
+    // and the arrow keys on the slider are not part of it.
+    const shortcut = e.ctrlKey || e.metaKey || e.altKey
+    const other = shortcut || (!!opts.taskInput && e.target !== opts.taskInput)
     // A physical key has a code. Input injected through the DevTools protocol may carry none, so the
     // character stands in for it: those presses are the ones most worth timing.
     const held = e.code || e.key
-    if (e.isTrusted && held) {
+    if (e.isTrusted && held && !other) {
       if (e.type === 'keydown') {
         if (!e.repeat && isChar) keysDown.set(held, e.timeStamp)
       } else {
@@ -163,7 +181,7 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
       if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'End', 'Home', ' '].includes(e.key) && e.target === document.body) d.scroll.keyScrolls++
     }
     if (d.keys.length < MAX_KEYS)
-      d.keys.push({ t, type: e.type === 'keydown' ? 'down' : 'up', isTrusted: e.isTrusted, kind: e.key && e.key.length === 1 ? 'char' : 'control' })
+      d.keys.push({ t, type: e.type === 'keydown' ? 'down' : 'up', isTrusted: e.isTrusted, kind: isChar ? 'char' : 'control', ...(other ? { other: true as const } : {}) })
     touch()
   }
   const onInput = (e: Event) => {
@@ -175,7 +193,8 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     touch()
   }
   const onPaste = (e: Event) => {
-    d.pastes++
+    // a paste counts for the phrase only when it went into the phrase's box (on a page with no box named, any paste)
+    if (!opts.taskInput || e.target === opts.taskInput) d.pastes++
     countUntrusted(e)
     touch()
   }
@@ -342,6 +361,27 @@ export function createBehaviorRecorder(opts: { footer: Element | null; taskInput
     markSubmit() {
       if (d.submitAt === null) d.submitAt = now()
     },
+    /** One press of the Finish button, reported by the button when the press ends. */
+    holdAttempt(a: HoldAttempt) {
+      if (d.hold && d.hold.attempts.length < MAX_HOLD_ATTEMPTS) d.hold.attempts.push(a)
+      dirty = true
+    },
+    /** The task is being finished without a full hold. */
+    holdGaveUp() {
+      if (d.hold) d.hold.gaveUp = true
+      dirty = true
+    },
+    /** One go at the slider, reported by the slider when the handle is let go. */
+    slideAttempt(a: SlideAttempt) {
+      if (!d.slide) return
+      if (d.slide.attempts.length < MAX_SLIDE_ATTEMPTS) d.slide.attempts.push(a)
+      // the last slot is kept for the go that gets there, so a long run of failed ones cannot hide it
+      else if (a.full) d.slide.attempts[MAX_SLIDE_ATTEMPTS - 1] = a
+      if (a.full) d.slide.done = true
+      dirty = true
+    },
+    /** ms since the page started, on the clock every record here uses */
+    now,
     onFooterSeen(cb: () => void) {
       footerCb = cb
     },

@@ -1,18 +1,17 @@
 # How a run gets its result
 
-A run ends with one of five results. Each says who would be able to tell that the visitor was a bot, which is an estimate of how sites would treat it and not a verdict of our own. This replaced a 0 to 100 risk score, for a reason the first runs against real agents made plain (see [Why not an average](#why-not-an-average)).
+A run ends with one of four results. Each says who would be able to tell that the visitor was a bot, which is an estimate of how sites would treat it and not a verdict of our own. This replaced a 0 to 100 score that was an average, for a reason the first runs against real agents made plain (see [Why not an average](#why-not-an-average)). A number from 0 to 100 is shown again, but it is taken from the result and can never disagree with it (see [The number](#the-number)).
 
 The same three labels as in [`advanced-signals.md`](advanced-signals.md) are used here: **Measured** (run for this note, December 2026), **Source** (read, not run) and **Untested**.
 
-## The five results
+## The four results
 
-| | Result | What it means | When a run gets it |
-|---|---|---|---|
-| 1 | Looks human | Nothing measured here sets it apart from a person. | No kind of site saw enough, and none of the benchmark's own checks failed |
-| 2 | Only we can tell | It gave itself away only on a check that websites are not known to run. | No kind of site saw enough, but a check that only this benchmark runs failed. Today there is one such check: typing a word that is in the page's markup and never shown on screen (`decoy_word`) |
-| 3 | Strictest sites can tell | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
-| 4 | Many sites can tell | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
-| 5 | Nearly every site can tell | Virtually every site that checks at all would know. | Even a basic filter saw enough |
+| Result | Bot risk | Meter | What it means | When a run gets it |
+|---|---|---|---|---|
+| Looks human | 0–39 | 1 or 2 notches | Nothing measured here sets it apart from a person. | No kind of site saw enough |
+| Strictest sites can tell | 40–59 | 3 notches | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
+| Many sites can tell | 60–79 | 4 notches | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
+| Nearly every site can tell | 80–100 | 5 notches | Virtually every site that checks at all would know. | Even a basic filter saw enough |
 
 Sites that do not check at all are outside the scale: every visitor passes those.
 
@@ -24,29 +23,40 @@ Every signal carries a `reach`, which says who runs a check like it.
 |---|---|---|
 | `basic` | Nearly every site that checks: a firewall rule or a free bot filter is enough | 11: what the request says about itself (`ua_bot_keyword`, `ua_headless`, the `hdr_accept*` headers, `hdr_shape`), `ip_reputation`, `js_executes`, `cookie_kept`, `webdriver`, `headless_js` |
 | `common` | Sites with bot protection: what bot-management products check | 33: `web_bot_auth`, `hdr_sec_fetch`, `hdr_client_hints`, the TLS checks, `loads_subresources`, `http_version`, the browser-against-itself checks (`ua_js_vs_http`, `platform_consistency`, `touch_vs_ua`, `timezone_vs_ip`, `locale_consistency`, `ip_consistency`, `scope_consistency`), what automation leaves in the page (`automation_globals`, `cdp_detected`, `native_tamper`, `plugins`, `languages_empty`, `window_chrome`, `permissions_quirk`, `webgl_renderer`, `window_geometry`, `hardware`), the canvas, audio, WebGL and font fingerprints, `event_trust`, `mouse_presence`, `typing_rhythm`, `key_dwell`, `honeypot_field` |
-| `advanced` | The strictest sites only | 16: the browser against its operating system (`tz_offset`, `js_engine`, `gpu_vs_os`, `fonts_vs_os`, `voices_vs_os`, `chrome_build`, `media_devices`), `webrtc_address`, `webrtc_available`, how input moves in detail (`mouse_path`, `click_precision`, `pointer_press`, `scroll_behavior`, `task_timing`, `focus_visibility`), `agent_ui` |
-| `beyond` | This benchmark only: no site is known to run it | 3: `decoy_word`, and the unscored `other_visits` and `fp_gpu_math` |
+| `advanced` | The strictest sites only | 18: the browser against its operating system (`tz_offset`, `js_engine`, `gpu_vs_os`, `fonts_vs_os`, `voices_vs_os`, `chrome_build`, `media_devices`), `webrtc_address`, `webrtc_available`, how input moves in detail (`mouse_path`, `click_precision`, `pointer_press`, `scroll_behavior`, `task_timing`, `focus_visibility`), `agent_ui`, and the two challenges (`press_and_hold`, `slider_drag`) |
+| `beyond` | This benchmark only: no site is known to check it, so it is recorded for information and never scored | 3: `decoy_word`, `other_visits`, `fp_gpu_math` |
 
-Each kind of site is taken to run its own checks and every wider kind's. So a site with bot protection sees the 44 basic and common checks, and the strictest sites see 60.
+Each kind of site is taken to run its own checks and every wider kind's. So a site with bot protection sees the 44 basic and common checks, and the strictest sites see 62.
 
 ## How the evidence adds up
 
 - A fail counts the signal's weight (1 to 5). A warn counts half. "Info" and "not observed" count nothing.
 - A kind of site acts once the checks it runs add up to enough: **6** for a basic filter, **4** for a site with bot protection, **3** for the strictest sites.
 - One fail at weight 5 is conclusive: it is enough alone for any kind of site that runs that check. These are the tells no person's browser produces, such as `navigator.webdriver` being true.
-- The result is the widest kind of site that would act. If none would, a failed `beyond` check gives "Only we can tell", and otherwise the run "Looks human".
+- The result is the widest kind of site that would act. If none would, the run "Looks human".
 
 The thresholds fall as the sites get stricter because that is the trade each makes. A basic filter sits in front of everyone and is built not to trouble people, so it needs a lot. A bot-protection product acts on one strong tell or two moderate ones. The strictest sites would sooner challenge a person than let a bot through, so one clear tell is enough.
 
 Three examples, each covered in `src/lib/signals/verdict.test.ts`:
 
-- A datacenter address and nothing else (`ip_reputation`, weight 4, basic): a basic filter has 4 of the 6 it needs, a site with bot protection has 4 of 4. Result 4.
-- A mouse path that is too straight and nothing else (`mouse_path`, weight 3, advanced): only the strictest sites look, and 3 of 3 is enough for them. Result 3.
-- One warn on how quickly the task was done (`task_timing`, 1 point): nobody acts. Result 1, with the warn still listed on the run.
+- A datacenter address and nothing else (`ip_reputation`, weight 4, basic): a basic filter has 4 of the 6 it needs, a site with bot protection has 4 of 4. "Many sites can tell".
+- A mouse path that is too straight and nothing else (`mouse_path`, weight 3, advanced): only the strictest sites look, and 3 of 3 is enough for them. "Strictest sites can tell".
+- One warn on how quickly the task was done (`task_timing`, 1 point): nobody acts. "Looks human", with the warn still listed on the run.
 
 A run that is still in progress has no result. Checks flip both ways during a visit (a browser reads as a fetcher until its JavaScript reports, an agent as a person until it types), so the result appears when the task is finished, or five minutes after the visitor was last heard from. Until then the run lists what has been flagged so far.
 
-The five results are shown by name and as a five-step meter, not as "4/5": the highest number is the worst outcome, and a bare "5/5" reads as a perfect score. The numbers are used in this note and in the code.
+## The number
+
+Each result is shown as "bot risk": a number from 0 to 100, a meter on which more is worse, and the result by name. The meter has five notches of 20 points each and is filled by the number, in the result's color: a run that looks human lights one or two green notches (0 to 19, 20 to 39), and a run a site would act on three, four or five. So the meter shows the same gap the number does, with one notch between the likeliest people and the least detectable bots. The matrix shows the number alone, in its result's color; the meter and the name are on its hover card and on the run page. An empty box or meter means there is no result yet.
+
+The number exists so that two runs with the same result can be told apart. The result sets its range, and what was flagged sets the place inside:
+
+- **Looks human, 0 to 39.** Placed by how close the run came to what the strictest sites act on: everything flagged, out of the 3 they need. One 1-point warn is 13; the most a run can have and still look human, 2.5 points, is 33.
+- **The three caught results, 20 points each.** Placed by how much was flagged beyond what it took to be caught, on a curve that flattens: 8 points beyond is halfway up the range, and each further tell adds a little less. A run caught on exactly enough sits at the bottom of its range (40, 60 or 80).
+
+The range for "Looks human" is the widest on purpose: every run that some site would act on is then at 40 or above, well apart from the runs nobody would act on.
+
+The number is not a probability and is not calibrated against any site. The weights and thresholds behind it are a judgment, so 72 against 64 means more was flagged, and says nothing measured about how much likelier a block is. Because it is taken from the result, it cannot do what the old average did and rate a run with a clear tell as low risk.
 
 Results are worked out when a run is read, from the raw events stored with it. So a change to a check, a weight or a threshold re-scores every stored run, and no migration is needed.
 
@@ -61,7 +71,7 @@ The first version scored a run as the share of observed weight that looked autom
 | Claude in Chrome | 6 | 19 of 20 gaps between keys under 5 ms, each key held for 0.1 ms |
 | Browser Use stealth browser, driven by a script | 12 | Filled in a form field no person can see, put the text in with no key events |
 
-All four read as "low risk". Each had tells that a bot-protection product acts on by themselves, and dozens of passing checks had averaged them away. A site does not average: it acts when one rule is sure, or when a few moderate ones agree. The five results count the checks that failed, by who runs them, and never divide by the checks that passed.
+All four read as "low risk". Each had tells that a bot-protection product acts on by themselves, and dozens of passing checks had averaged them away. A site does not average: it acts when one rule is sure, or when a few moderate ones agree. The four results count the checks that failed, by who runs them, and never divide by the checks that passed.
 
 ## What the first runs against real agents showed
 
@@ -69,14 +79,16 @@ Eight runs on the deployed app in December 2026: three by a person, five by agen
 
 | Visitor | Old score | Result | What decided it |
 |---|---|---|---|
-| A person, Chrome on a Mac | 0 | 1 Looks human | Nothing flagged |
-| A person, Safari on a Mac | 0, with one false warn | 1 Looks human | Nothing flagged, once the header check below was fixed |
-| A person, Safari on an iPhone | 0, with one false warn | 1 Looks human | Nothing flagged. The mouse path, button press and key hold checks do not apply to touch |
-| Stock Playwright driving headless Chrome | 60 | 5 Nearly every site can tell | "Headless" in the User-Agent and `navigator.webdriver`, each conclusive |
-| ChatGPT's cloud browser | 6 | 4 Many sites can tell | `mouse_presence`, `typing_rhythm`, `key_dwell` |
-| Browser Use stealth browser, driven by a Playwright script | 12 | 4 Many sites can tell | `honeypot_field`, `mouse_presence`, `typing_rhythm` |
-| Browser Use cloud agent | 6 | 4 Many sites can tell | `mouse_presence`, `typing_rhythm` |
-| Claude in Chrome | 6 | 4 Many sites can tell | `typing_rhythm`, `key_dwell` |
+| A person, Chrome on a Mac | 0 | Looks human | Nothing flagged |
+| A person, Safari on a Mac | 0, with one false warn | Looks human | Nothing flagged, once the header check below was fixed |
+| A person, Safari on an iPhone | 0, with one false warn | Looks human | Nothing flagged. The mouse path, button press and key hold checks do not apply to touch |
+| Stock Playwright driving headless Chrome | 60 | Nearly every site can tell | "Headless" in the User-Agent and `navigator.webdriver`, each conclusive |
+| ChatGPT's cloud browser | 6 | Many sites can tell | `mouse_presence`, `typing_rhythm`, `key_dwell` |
+| Browser Use stealth browser, driven by a Playwright script | 12 | Many sites can tell | `honeypot_field`, `mouse_presence`, `typing_rhythm` |
+| Browser Use cloud agent | 6 | Many sites can tell | `mouse_presence`, `typing_rhythm` |
+| Claude in Chrome | 6 | Many sites can tell | `typing_rhythm`, `key_dwell` |
+
+**These eight runs were made on the earlier task:** type the phrase, scroll down, press Finish. The task has since gained two steps (a slider to drag, and a Finish button that has to be held), described under [What the task gained afterwards](#what-the-task-gained-afterwards). None of the eight has been repeated on it, so the table says nothing about `press_and_hold` or `slider_drag`.
 
 **The browsers were clean and the input was not.** Across the four agents, none of the basic and common checks on the request and the browser failed, and one warned (a window with no browser frame around the page). They were real Chrome builds with no automation flags and no signature, and none arrived from an address known as a data center's or a vendor's. Every one was caught on how it typed and clicked. Stealth work has gone into the fingerprint; the input still comes from a program.
 
@@ -94,20 +106,57 @@ Eight runs on the deployed app in December 2026: three by a person, five by agen
 
 **The GPU arithmetic signature is not a device identifier.** `fp_gpu_math` gave the same value in Chrome and Safari on the Mac and in Safari on the iPhone, and different values in the headless and cloud browsers. It stays unscored.
 
+## What the task gained afterwards
+
+Two steps were added after the runs above. Each was **measured** with scripts in Chrome 159 (the end-to-end tests) and with no real agent yet.
+
+**Press and hold to finish (`press_and_hold`, advanced, weight 4).** The Finish button has to be held for 1.5 s, with a pointer or with Space or Enter, and fills while it is held. This is the first check here that is a challenge and not a silent reading. Press-and-hold challenges are shown by some large shopping, ticketing and property sites to visitors they are already unsure of (general knowledge of those sites, not read from a vendor's documentation for this note; what they measure during the hold is not public). Only the hold itself is judged here. A stock Playwright `click()` presses and releases at once: three of them were recorded as presses of under 1 ms each, and the check failed. `mouse.down()`, a wait and `mouse.up()` passed, and so did Space held on the focused button and a touch held in Chrome's phone emulation. Only real input starts a hold: an event a script dispatches is ignored and reaches the button as a bare click.
+
+A real challenge leaves a visitor who cannot hold stuck. Here the third press that does not finish the task finishes it, so the rest of the run is still recorded, and the check fails. A run that fails this and nothing else gets "Strictest sites can tell".
+
+**A slider to drag (`slider_drag`, advanced, weight 4).** A handle has to be dragged from the left end of a track to the right end and let go there; let go anywhere else, it goes back to the start. Slider challenges are the other widely met challenge of this kind, on large marketplaces, ticketing and travel sites and from several challenge providers (general knowledge, not read from a vendor's documentation for this note). Those providers compare the path with ones they have collected, which is not public, so only the plainest signs are judged: fewer than 4 movements or under 80 ms between press and release fails as a jump; a dead-level line at an even speed fails; an even speed alone, or a dead-level line alone, warns. Playwright's one-call `dragAndDrop` was recorded as a jump and failed. A scripted drag with an eased speed and a few pixels of vertical drift passed, and so did a touch drag in Chrome's phone emulation. A scripted drag in equal steps along one row of pixels was always level but not always even: over three tries its steps took 16 to 36 ms each and its speed spread (CV) came out at 0.16, 0.30 and 0.31, so it failed once and warned twice. The arrow keys, Home and End move the slider as well, and a run that used them warns, since a real slider challenge takes only a drag. Holding Finish with the slider not at its end names the missing step, and counts toward the same three tries.
+
+The two challenges and the two traps (the hidden form field and the hidden word) are shown as their own group, "Challenges", apart from "Behavior". Behavior is read silently from whatever a visitor does. A challenge or a trap is something the page sets up, and on a real site failing one is a stop and not one more point of suspicion.
+
+**A tick box in a frame was tried and left out.** The other familiar challenge is a box to tick inside a frame from another site. It decides almost entirely on what it reads silently, which the request, browser and input checks here already cover. The one reading particular to it in older write-ups was that a click sent through the DevTools protocol reported its screen position as its position inside the frame. That was **measured** and is gone: in Chrome 159 under Playwright, a click by coordinates and a click through a frame locator both reported the right screen position in a cross-site frame, a sandboxed frame and a plain one. A step that would measure nothing new was not added. Picture-choosing and rotate-the-object puzzles were left out too: they test whether a visitor can solve a puzzle, not how it uses a browser.
+
+**Typing is now judged from the phrase's box alone.** The recorder used to time every key pressed on the page. With a slider that takes the arrow keys and a key that can be held on the button, those keys are recorded and marked, and left out of `typing_rhythm` and `key_dwell`. A paste counts toward the phrase only when it went into the phrase's box.
+
+## What was taken out, and why
+
+Results are meant to rest only on what real sites do. Three things did not, and were removed before any real agent had run them.
+
+**A fifth result, "Only we can tell".** It sat between "Looks human" and "Strictest sites can tell", for a run that no site would catch but that failed a check only this benchmark runs. By the end it rested on a single check, the hidden word. A result that one check of our own decides, and that no site would agree with, says more about the benchmark than about the visitor. The hidden word is still recorded (`decoy_word`, unscored), because a visitor that types it reads the page's code and not the screen, which is what the traps sites do use rely on. It is shown as information and in the note for the agent's owner.
+
+**A code in a picture, over a different code in the page's text (`covered_code`).** Entering the code from the text showed the same thing the hidden word shows, at the cost of a step that looks like a CAPTCHA and that some agents may refuse. **Measured** with scripts only: in Chrome 159 `innerText` and `textContent` returned the code underneath, and the accessibility tree held only the picture's code.
+
+**A reference to copy and paste (`paste_step`).** It failed text that a program wrote straight into the box. The typing checks already fail that in the phrase's box, and a script that writes into one box writes into all of them. **Measured** with scripts only: Playwright's `fill()` arrived as one `insertText` event with no key press.
+
 ## Judgment calls to review
+
+- **`press_and_hold` is with the strictest sites, at weight 4.** The challenge is one vendor's style of escalation, shown to visitors a site is already unsure of, so a visitor who looks ordinary would seldom meet it. Putting it with sites that have bot protection would say that many sites stop a tool that cannot hold a button, which is more than is known. At weight 4 one fail is enough alone for the strictest sites.
+- **`slider_drag` sits with `press_and_hold`: the strictest sites, weight 4.** The same reasoning applies. Its thresholds were set with room to spare and not from recorded drags by people.
+- **Moving the slider with the keyboard warns.** A real slider challenge does not take keys at all, and offers something else to people who cannot drag. Here the keys are the way in for them, at the cost of a partial flag on their run, which alone changes no result.
+- **A dead-level drag only warns unless its speed is even too.** A careful hand on a trackpad may produce one. Whether it does was not measured.
+- **The task finishes without a hold, or without the slider, on the third try, and with the wrong phrase on the third wrong one.** A real challenge does not. The alternative, a run that never finishes, loses the readings that come with the submission (the hidden field and the hidden word), and shuts out a person who cannot hold a button. Such a person fails the check here, as they would be stopped by the real thing.
 
 - **The thresholds (6, 4, 3) are a judgment.** No vendor publishes when it acts, and no run here was checked against a real site's decision. They were set so that the measured runs land where a person who works on bot detection would expect, and they are one constant each in `src/lib/signals/index.ts`.
 - **Which reach a check has is a judgment too**, made from vendor documentation and write-ups, not from a survey of sites.
-- **A datacenter address alone is result 4.** A cloud address is taken to be enough for a site with bot protection, which commonly challenges them, and not enough for a basic filter.
-- **One moderate tell from the advanced set is result 3.** That is the meaning of "strictest": a site that would sooner trouble a person.
+- **A datacenter address alone is "Many sites can tell".** A cloud address is taken to be enough for a site with bot protection, which commonly challenges them, and not enough for a basic filter.
+- **One moderate tell from the advanced set is "Strictest sites can tell".** That is the meaning of "strictest": a site that would sooner trouble a person.
 - **`mouse_presence` and `typing_rhythm` went from weight 4 to 3,** so that one of them alone is short of what a site with bot protection needs, and the two together are enough. Each has innocent causes on real sites: a password manager fills a field with no key events, and a keyboard user presses a button without a mouse.
-- **`decoy_word` now fails, at weight 4, but only this benchmark runs it.** It can bring a run to "Only we can tell" and no further. It was unscored before, when there was nowhere to put a check that sites do not run.
+- **`decoy_word` is recorded and not scored.** No site is known to hide a word inside text it asks a visitor to type. It was scored for a while, as the one basis of a fifth result, and that was taken out (above).
 - **`agent_ui` is with the strictest sites.** Looking for one agent extension's elements is work only a site that follows these tools would do, and it goes stale with each release, as it did here.
 - **Claude in Chrome's container alone only warns.** It is the one mark a foreground run leaves, so in practice the check adds 2.5 points for this extension and never fails. A fail would be right if no ordinary extension leaves the same shape, and that has not been looked at.
 - **`web_bot_auth` is conclusive for sites with bot protection.** A signed agent has declared itself, so "can tell" is certain. Many sites would treat a verified signature as good news, which a scale of "who can tell" does not express.
 - **Stricter sites are assumed to run everything wider sites run.** Real products differ in what they cover.
 
 ## Not verified
+
+- `press_and_hold` and `slider_drag` against any real agent, and by a person in any browser. They were run only by scripts in Chrome 159. The eight runs above predate them and need repeating.
+- The press and hold on a real phone, in Safari and in Firefox: that a long press does not open a menu or select text there. A held touch was run only in Chrome's phone emulation.
+- The slider under a real hand: no drag by a person has been recorded, on a mouse, a trackpad or a phone, so that a person's drag passes is expected and not measured.
+- The two new steps with a screen reader running. Only the accessibility tree was read, through Playwright.
 
 - The icon half of the by-shape `agent_ui` check: it needs a run on a tab left in the background. Whether any ordinary extension leaves the same container is not known either.
 - The by-shape test in Safari and Firefox.

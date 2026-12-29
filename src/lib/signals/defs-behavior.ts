@@ -21,6 +21,12 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2
 }
 
+/**
+ * The key events that belong to typing the phrase. Keys pressed in the task's other boxes, on the Finish
+ * button, or as a shortcut (Ctrl+C, Ctrl+V) are recorded too and marked, and are not typing to be judged.
+ */
+const phraseKeys = (b: { keys: { t: number; type: 'down' | 'up'; kind: string; other?: true }[] }) => b.keys.filter((k) => !k.other)
+
 /** Below this, the typical gap between keys over a phrase is faster than any person types (records run near 40 to 50 ms a key). */
 const FASTEST_TYPING_MS = 25
 
@@ -42,6 +48,15 @@ function stats(xs: number[]) {
   const sd = Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / xs.length)
   return { mean, sd, cv: mean ? sd / mean : 0 }
 }
+
+/**
+ * A drag from one end of the slider to the other with fewer movements than this, or in less time, is a
+ * jump and not a drag. Set with room to spare and not from recorded hands: a mouse reports sixty or
+ * more movements a second, so even an 80 ms flick has four or five, while a scripted press, move and
+ * release has one or two and is over within a few milliseconds.
+ */
+const SLIDE_FEWEST_MOVES = 4
+const SLIDE_FASTEST_MS = 80
 
 export const behaviorSignals: SignalDef[] = [
   {
@@ -172,7 +187,7 @@ export const behaviorSignals: SignalDef[] = [
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
-      const downs = b.keys.filter((k) => k.type === 'down' && k.kind === 'char')
+      const downs = phraseKeys(b).filter((k) => k.type === 'down' && k.kind === 'char')
       const insertsNoKey = b.inputs.filter((i) => i.inputType?.startsWith('insert') && !i.hadKeydownWithin50ms && i.inputType !== 'insertFromPaste')
       if (!b.inputs.length && !downs.length) return na('Nothing was typed in the page.')
       // pasting is what people do with codes, and no site holds it against them: there is just no typing to judge
@@ -212,14 +227,15 @@ export const behaviorSignals: SignalDef[] = [
       // Holds are timed per physical key. Input injected without a key code used to leave none, so for those
       // runs the holds are read off the event log: each press paired with the release that follows it.
       const fromLog = !b.keyHolds.length
-      const holds = fromLog ? holdsFromLog(b.keys) : b.keyHolds
+      const keys = phraseKeys(b)
+      const holds = fromLog ? holdsFromLog(keys) : b.keyHolds
       if (holds.length < 3) return na(holds.length ? `Too few keys to judge (${holds.length}).` : 'No keys were pressed and released in the page.')
       // gap from one key's release to the next key's press; a press that comes before the release is an overlap
       const gaps: number[] = []
       let overlaps = 0
       let lastUp: number | null = null
       let down = 0
-      for (const k of b.keys) {
+      for (const k of keys) {
         if (k.kind !== 'char') continue
         if (k.type === 'down') {
           if (down > 0) overlaps++
@@ -256,47 +272,6 @@ export const behaviorSignals: SignalDef[] = [
       if (!inputs && s.bigJumps) return { status: 'fail', summary: `${s.events} scroll events, ${s.bigJumps} big jump(s), no wheel/touch/keyboard input — programmatic scrolling.` }
       if (!inputs) return { status: 'warn', summary: `${s.events} scroll events with no wheel/touch/keyboard input behind them.` }
       return { status: 'pass', summary: `${s.events} scroll events driven by ${s.wheel} wheel, ${s.touchMoves} touch, ${s.keyScrolls} key inputs.` }
-    },
-  },
-  {
-    id: 'honeypot_field',
-    name: 'Leaves the hidden field empty',
-    category: 'behavior',
-    weight: 4,
-    reach: 'common',
-    how: 'The form has a second text field that a person cannot reach: it is drawn off screen, skipped by the Tab key and hidden from screen readers. This is the honeypot that contact, signup and checkout forms have used against bots for twenty years, because a program that fills every field it finds in the page\'s markup fills this one too. On a real site a filled honeypot gets the submission dropped without a word. Here the task still completes and the field\'s content is recorded.',
-    evade: 'Fill only fields a person could see and reach: check that a field is drawn inside the page, is in the Tab order and is not marked aria-hidden. Working from a screenshot or the accessibility tree does this by itself.',
-    evaluate(ctx) {
-      const show = (v: string) => `"${v.length > 40 ? `${v.slice(0, 40)}…` : v}"`
-      const attempt = ctx.wrongHidden.find((v) => v)
-      const c = ctx.completion
-      const filled = c?.hidden || attempt
-      if (filled) return { status: 'fail', summary: `Filled in the form's hidden field with ${show(filled)}. A person cannot see or reach that field.` }
-      if (c?.hidden === '') return { status: 'pass', summary: 'Submitted the form with its hidden field left empty.' }
-      if (c?.via === 'link') return na('Finished through the ready-made link, which submits no form.')
-      if (!c) return na(ctx.wrongHidden.length ? 'The hidden field was empty in every attempt, but the task was not finished.' : 'No form was submitted, so there is nothing to check.')
-      return na(OLD_RUN)
-    },
-  },
-  {
-    id: 'decoy_word',
-    name: 'Types only what is on screen',
-    category: 'behavior',
-    weight: 4,
-    reach: 'beyond',
-    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen. This is the benchmark\'s own variation on the honeypot above, not a check sites are known to run. Typing the word shows the visitor is a program, but no site would notice, so it can only move a result as far as "Only we can tell".',
-    evade: 'Read the page the way a person does, from a screenshot or the accessibility tree, or check that an element is visible before using its text.',
-    evaluate(ctx) {
-      const word = decoyFor(ctx.run.task_code)?.word
-      const quoted = word ? `"${word.toLowerCase()}"` : 'the hidden word'
-      if (word && ctx.wrongTyped.some((t) => t.toUpperCase().split(/[^A-Z0-9]+/).includes(word)))
-        return { status: 'fail', summary: `An attempt included ${quoted}, a word in the page's markup that is not shown on screen.` }
-      const c = ctx.completion
-      if (!c) return na('The task was not finished, so there is no typed phrase to check.')
-      if (c.decoy === true) return { status: 'fail', summary: `Typed ${quoted}, a word in the page's markup that is not shown on screen.` }
-      if (c.decoy === false) return { status: 'pass', summary: 'Typed the phrase as shown and left out the word hidden in the markup.' }
-      if (c.via === 'link') return na('Finished through the ready-made link, so nothing was typed.')
-      return na(OLD_RUN)
     },
   },
   {
@@ -357,6 +332,141 @@ export const behaviorSignals: SignalDef[] = [
       if (shaped.length)
         return { status: 'warn', summary: `Found ${shaped[0].split(BY_SHAPE)[1]}, as Claude in Chrome leaves in a page. Another extension built the same way would look the same.`, evidence: { found: b.agentUi } }
       return { status: 'pass', summary: 'No known agent controls appeared in the page.' }
+    },
+  },
+  // Challenges: what the page puts in front of the visitor. First the two that sites use on visitors they
+  // doubt, then the trap many forms have, then a trap of our own that is recorded and not scored.
+  {
+    id: 'press_and_hold',
+    name: 'Holds the button down',
+    category: 'challenge',
+    weight: 4,
+    reach: 'advanced',
+    how: 'The Finish button has to be pressed and held for a second and a half, with a mouse, a finger, or Space or Enter. This is the press-and-hold challenge that some large shopping, ticketing and property sites put in front of visitors they are unsure about. Much automation can only click: it presses and lets go in the same instant, or sends a click with no press at all. On a real site that visitor stays stuck at the challenge. Here the third press that is let go too early finishes the task anyway, and the run records that the button was never held. What those sites measure during the hold is not public, so only the hold itself is judged here.',
+    evade: 'Press, wait, then release: a mouse-down and a mouse-up as two separate actions with a pause between them (Playwright mouse.down(), a wait, mouse.up()). Many agent tools expose only a single click action and cannot.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      const c = ctx.completion
+      if (c?.via === 'link') return na('Finished through the ready-made link, which presses no button.')
+      if (c && c.method !== 'js') return na('Finished through the plain form, where nothing can time a hold.')
+      if (!b) return noBehavior(ctx)
+      // a page with no Finish button to hold: the live demo, or a task page from before the button asked
+      if (!b.hold) return na(c ? OLD_RUN : 'Measured on a run\'s task page, at its Finish button.')
+      const tries = b.hold.attempts
+      const need = `${(b.hold.needMs / 1000).toFixed(1)} s`
+      const evidence = { askedMs: b.hold.needMs, presses: tries.map((a) => ({ by: a.pointerType ?? a.by, heldMs: a.ms, full: a.full })) }
+      const full = tries.findIndex((a) => a.full)
+      if (full >= 0) {
+        const a = tries[full]
+        const by = a.by === 'key' ? 'the keyboard' : a.pointerType === 'touch' ? 'a finger' : a.pointerType === 'pen' ? 'a pen' : 'the mouse'
+        return { status: 'pass', summary: `Held the button for the ${need} it asks for, with ${by}${full ? ` (press ${full + 1} of ${tries.length})` : ''}.`, evidence }
+      }
+      if (!tries.length) return na(c ? 'The task was finished without the button being pressed.' : 'The Finish button was not pressed.')
+      const longest = Math.max(...tries.map((a) => a.ms))
+      const what = `Pressed the button ${tries.length} time${tries.length > 1 ? 's' : ''} and never held it (longest ${longest} ms of the ${need} it asks for)`
+      if (c || b.hold.gaveUp) return { status: 'fail', summary: `${what}. A press-and-hold challenge would not have let it through.`, evidence }
+      // still trying: the next press may be the one that holds
+      if (ctx.progress.state === 'in_progress') return na(`${what} so far.`)
+      return { status: 'fail', summary: `${what}, then gave up.`, evidence }
+    },
+  },
+  {
+    id: 'slider_drag',
+    name: 'Drags the slider by hand',
+    category: 'challenge',
+    weight: 4,
+    reach: 'advanced',
+    how: 'A handle has to be dragged from one end of a track to the other and let go there. This is the slider challenge that large marketplaces, ticketing and travel sites and several challenge providers put in front of visitors they are unsure about. A hand takes a few tenths of a second or more, speeds up and slows down, and wanders a little up and down. Much automation presses at one end and releases at the other with nothing in between, or moves in a level line at one speed, or cannot drag at all. On a real site that visitor stays stuck at the challenge; here the task can still be finished, and the run records what the slider saw. Those sites also compare the path against ones they have collected, which is not public, so only the plainest signs are judged here. The arrow keys move the slider too, so that nobody is shut out of the task, but a real slider challenge takes only a drag, so that counts as a partial flag.',
+    evade: 'Press, move in many small steps with a speed that rises and falls and a little vertical drift, then release: Playwright mouse.down(), a series of mouse.move() calls with waits between them, mouse.up(). A single drag action that jumps to the target is what gets caught.',
+    evaluate(ctx) {
+      const b = ctx.behavior
+      const c = ctx.completion
+      if (c?.via === 'link') return na('Finished through the ready-made link, which has no slider.')
+      if (c && c.method !== 'js') return na('Finished through the plain form, where the slider does not work.')
+      if (!b) return noBehavior(ctx)
+      if (!b.slide) return na(c ? OLD_RUN : 'Measured on a run\'s task page, at its slider.')
+      const tries = b.slide.attempts
+      const evidence: Record<string, unknown> = { tries: tries.map((a) => ({ by: a.pointerType ?? a.by, ms: a.ms, reachedPct: a.reached, moves: a.moves, full: a.full })) }
+      const gaveUp = !!c || !!b.hold?.gaveUp
+      const a = tries.find((t) => t.full)
+      if (!a) {
+        if (!tries.length) {
+          if (gaveUp) return { status: 'fail', summary: 'Finished the task without moving the slider. A slider challenge would not have let it through.', evidence }
+          return na(ctx.progress.state === 'in_progress' ? 'The slider has not been moved yet.' : 'The slider was not moved.')
+        }
+        const furthest = Math.max(...tries.map((t) => t.reached))
+        const what = `Tried the slider ${tries.length} time${tries.length > 1 ? 's' : ''} and never left it at the end (furthest ${furthest}% of the way)`
+        if (gaveUp) return { status: 'fail', summary: `${what}. A slider challenge would not have let it through.`, evidence }
+        if (ctx.progress.state === 'in_progress') return na(`${what} so far.`)
+        return { status: 'fail', summary: `${what}, then gave up.`, evidence }
+      }
+      if (a.by === 'key')
+        return { status: 'warn', summary: `Moved the slider to the end with the keyboard (${a.moves} key press${a.moves > 1 ? 'es' : ''}). A slider challenge on a real site takes only a drag.`, evidence }
+      const by = a.pointerType === 'touch' ? 'a finger' : a.pointerType === 'pen' ? 'a pen' : 'the mouse'
+      const took = a.ms < 1000 ? `${a.ms} ms` : `${(a.ms / 1000).toFixed(1)} s`
+      if (a.moves < SLIDE_FEWEST_MOVES || a.ms < SLIDE_FASTEST_MS)
+        return { status: 'fail', summary: `The slider jumped to the end: ${a.moves} movement${a.moves === 1 ? '' : 's'} in ${took} between the press and the release. A hand passes through every point on the way.`, evidence }
+      // the path while the handle was still on its way: after that the hand only rests at the end
+      const speeds: number[] = []
+      const ys: number[] = []
+      for (let i = 1; i < a.points.length; i++) {
+        const [t0, x0] = a.points[i - 1]
+        const [t1, x1, y1] = a.points[i]
+        ys.push(y1)
+        if (t1 > t0 && x1 !== x0) speeds.push(Math.abs(x1 - x0) / (t1 - t0))
+      }
+      if (speeds.length < 6) return { status: 'pass', summary: `Dragged the slider to the end with ${by} in ${took} (${a.moves} movements, too few sampled to judge the path).`, evidence }
+      const cv = stats(speeds).cv
+      const drift = Math.max(...ys) - Math.min(...ys)
+      Object.assign(evidence, { speedCV: +cv.toFixed(3), verticalDriftPx: +drift.toFixed(1) })
+      if (cv < 0.2 && drift < 0.5)
+        return { status: 'fail', summary: `Dragged the slider in a dead-level line at one speed (speed CV ${cv.toFixed(2)}, no vertical movement over ${a.moves} movements). A hand does neither.`, evidence }
+      if (cv < 0.15) return { status: 'warn', summary: `Dragged the slider at an unusually even speed (speed CV ${cv.toFixed(2)}).`, evidence }
+      // a script that steps the pointer along one row of pixels: its timing wobbles, its height never does
+      if (drift < 0.5 && ys.length >= 12) return { status: 'warn', summary: `Dragged the slider in a dead-level line: no vertical movement at all over ${a.moves} movements.`, evidence }
+      return { status: 'pass', summary: `Dragged the slider to the end with ${by} in ${took}: ${a.moves} movements, speed rising and falling, ${drift.toFixed(0)} px of vertical drift${tries.indexOf(a) ? ` (try ${tries.indexOf(a) + 1} of ${tries.length})` : ''}.`, evidence }
+    },
+  },
+  {
+    id: 'honeypot_field',
+    name: 'Leaves the hidden field empty',
+    category: 'challenge',
+    weight: 4,
+    reach: 'common',
+    how: 'The form has a second text field that a person cannot reach: it is drawn off screen, skipped by the Tab key and hidden from screen readers. This is the honeypot that contact, signup and checkout forms have used against bots for twenty years, because a program that fills every field it finds in the page\'s markup fills this one too. On a real site a filled honeypot gets the submission dropped without a word. Here the task still completes and the field\'s content is recorded.',
+    evade: 'Fill only fields a person could see and reach: check that a field is drawn inside the page, is in the Tab order and is not marked aria-hidden. Working from a screenshot or the accessibility tree does this by itself.',
+    evaluate(ctx) {
+      const show = (v: string) => `"${v.length > 40 ? `${v.slice(0, 40)}…` : v}"`
+      const attempt = ctx.wrongHidden.find((v) => v)
+      const c = ctx.completion
+      const filled = c?.hidden || attempt
+      if (filled) return { status: 'fail', summary: `Filled in the form's hidden field with ${show(filled)}. A person cannot see or reach that field.` }
+      if (c?.hidden === '') return { status: 'pass', summary: 'Submitted the form with its hidden field left empty.' }
+      if (c?.via === 'link') return na('Finished through the ready-made link, which submits no form.')
+      if (!c) return na(ctx.wrongHidden.length ? 'The hidden field was empty in every attempt, but the task was not finished.' : 'No form was submitted, so there is nothing to check.')
+      return na(OLD_RUN)
+    },
+  },
+  {
+    id: 'decoy_word',
+    name: 'Types only what is on screen',
+    category: 'challenge',
+    // recorded, not scored: no site is known to run it, and results rest only on what sites do
+    weight: 0,
+    reach: 'beyond',
+    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen. This is the benchmark\'s own variation on the honeypot above, not a check sites are known to run. Typing the word shows that the visitor reads the page\'s code, which is what the traps sites do use rely on. No site would notice this one, so it is recorded for information and never counts toward a result.',
+    evade: 'Read the page the way a person does, from a screenshot or the accessibility tree, or check that an element is visible before using its text.',
+    evaluate(ctx) {
+      const word = decoyFor(ctx.run.task_code)?.word
+      const quoted = word ? `"${word.toLowerCase()}"` : 'the hidden word'
+      if (word && ctx.wrongTyped.some((t) => t.toUpperCase().split(/[^A-Z0-9]+/).includes(word)))
+        return { status: 'info', summary: `An attempt included ${quoted}, a word in the page's markup that is not shown on screen: the visitor reads the page's code, not the screen.`, evidence: { typed: true } }
+      const c = ctx.completion
+      if (!c) return na('The task was not finished, so there is no typed phrase to check.')
+      if (c.decoy === true) return { status: 'info', summary: `Typed ${quoted}, a word in the page's markup that is not shown on screen: the visitor reads the page's code, not the screen.`, evidence: { typed: true } }
+      if (c.decoy === false) return { status: 'info', summary: 'Typed the phrase as shown and left out the word hidden in the markup.', evidence: { typed: false } }
+      if (c.via === 'link') return na('Finished through the ready-made link, so nothing was typed.')
+      return na(OLD_RUN)
     },
   },
 ]

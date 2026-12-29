@@ -2,7 +2,7 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalStatus, type Verdict } from '~/lib/signals'
+import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
 import { setRunPlacement, updateRun, type DashboardRun } from '~/server/data.functions'
 import { RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
@@ -12,6 +12,7 @@ import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { useDeleteRun } from './DeleteRunButton'
 import { RowMenu } from './RowMenu'
 import { copyText } from './PromptCard'
+import { noteCopied } from '~/lib/watch'
 import { TITLE_MAX } from '~/lib/types'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
 
@@ -75,6 +76,7 @@ export function ViewToggle({ value, onChange, className = '' }: { value: MatrixV
           aria-pressed={value === v}
           data-matrix-view-option={v}
           onClick={() => onChange(v)}
+          title={v === 'compact' ? 'Every scored check at a glance. Leaves out the fingerprints, which count toward no result.' : 'Every column with its name, fingerprints included.'}
           className={`cursor-pointer rounded-md px-2.5 py-1 font-medium capitalize transition-colors focus-visible:outline-2 focus-visible:outline-signal ${value === v ? 'bg-ink-700 text-ink-100' : 'text-ink-400 hover:text-ink-200'}`}
         >
           {v}
@@ -117,7 +119,7 @@ export function Matrix({
 }) {
   const compact = view === 'compact'
   // the run cell's content width: titles wrap inside it
-  const inner = compact ? 'w-38 sm:w-48' : 'w-38 sm:w-62'
+  const inner = compact ? 'w-38 sm:w-46' : 'w-38 sm:w-62'
   const router = useRouter()
   // pinned runs first (most recently pinned on top), then the rest oldest first
   const at = (d: string | null) => (d ? new Date(d).getTime() : 0)
@@ -125,7 +127,8 @@ export function Matrix({
     ...newestFirst.filter((r) => r.pinned_at).sort((a, b) => at(b.pinned_at) - at(a.pinned_at)),
     ...newestFirst.filter((r) => !r.pinned_at).reverse(),
   ]
-  const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length)
+  // compact is for reading results at a glance, so it leaves out the fingerprints: they identify a browser and count toward no result
+  const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length && !(compact && COMPACT_LEAVES_OUT.includes(c.category)))
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
   const [open, setOpen] = useState<{ signal: string; runId?: string; observed?: ObservedSignal } | null>(null)
@@ -265,7 +268,7 @@ export function Matrix({
         >
           <thead className={`select-none [-webkit-touch-callout:none] ${sheet ? 'sticky top-0 z-30' : ''}`}>
             <tr>
-              <th data-matrix-run-col className={`w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 ${sheet ? 'sticky left-0 z-20' : ''} ${compact ? 'sm:w-56 sm:min-w-56' : 'sm:w-[280px] sm:min-w-[280px]'}`} rowSpan={2}>
+              <th data-matrix-run-col className={`w-44 min-w-44 bg-ink-900 border-r border-b border-ink-700 sm:sticky sm:left-0 sm:z-20 ${sheet ? 'sticky left-0 z-20' : ''} ${compact ? 'sm:w-54 sm:min-w-54' : 'sm:w-[280px] sm:min-w-[280px]'}`} rowSpan={2}>
                 <div className="px-3 py-3 text-left text-xs sm:px-4 font-semibold uppercase tracking-wider text-ink-400">Run</div>
               </th>
               <th
@@ -278,7 +281,7 @@ export function Matrix({
                   if (touched(e) && !preview(e, RESULT_HEAD_TIP, NO_HOVER)) setTip(null)
                 }}
               >
-                Caught by
+                Bot risk
               </th>
               {cats.map((c) => {
                 const on = c.signals.some((s) => s.id === hl.col)
@@ -365,7 +368,7 @@ export function Matrix({
               const byId = new Map(run.analysis.signals.map((s) => [s.id, s]))
               const rowOn = hl.row === run.id
               const title = run.title
-              const resultTip = { key: `result:${run.id}`, name: 'Who can tell it is a bot', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} /> }
+              const resultTip = { key: `result:${run.id}`, name: 'Bot risk', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} waiting={run.analysis.progress.state === 'waiting'} /> }
               return (
                 <tr key={run.id} data-run-row={run.id} data-pinned={run.pinned_at ? '' : undefined} className="group/row">
                   <td
@@ -377,13 +380,13 @@ export function Matrix({
                     <div className={inner}>
                     <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-400">
-                      <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
+                      <RunStatusBadge progress={run.analysis.progress} />
                       {/* relative time differs between the server render and hydration */}
                       <span className="whitespace-nowrap" suppressHydrationWarning>
                         {runTime(run.created_at)}
                       </span>
                     </div>
-                    {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} />}
+                    {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} runId={run.id} />}
                     </div>
                   </td>
                   <td
@@ -396,7 +399,8 @@ export function Matrix({
                       if (touched(e) && !preview(e, resultTip, { row: run.id, col: null })) setTip(null)
                     }}
                   >
-                    <ResultBadge verdict={run.analysis.verdict} nativeTitle={false} />
+                    {/* no result until the run is over: an empty box, as the pill beside the title says why */}
+                    <ResultBadge verdict={run.analysis.verdict.pending ? { ...run.analysis.verdict, pending: false } : run.analysis.verdict} nativeTitle={false} />
                   </td>
                   {cats.flatMap((c) =>
                     c.signals.map((s, i) => {
@@ -536,7 +540,7 @@ function ScrollX({ children }: { children: React.ReactNode }) {
 }
 
 /** While a run waits for its first visit: copy its prompt for an agent. Gone once the run starts. */
-function CopyPromptButton({ prompt }: { prompt: string }) {
+function CopyPromptButton({ prompt, runId }: { prompt: string; runId: string }) {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle')
   return (
     <button
@@ -545,6 +549,7 @@ function CopyPromptButton({ prompt }: { prompt: string }) {
       data-copy-row-prompt
       onClick={async () => {
         const ok = await copyText(prompt)
+        if (ok) noteCopied(runId)
         setCopied(ok ? 'copied' : 'failed')
         setTimeout(() => setCopied('idle'), 2000)
       }}
@@ -716,8 +721,10 @@ const SHORT_CATEGORY: Partial<Record<string, string>> = {
   network: 'Net',
   javascript: 'JS',
   automation: 'Automation',
-  fingerprint: 'Fingerprint',
 }
+
+/** Categories the compact view does not show. Every signal in them must be unscored (weight 0). */
+const COMPACT_LEAVES_OUT: SignalCategory[] = ['fingerprint']
 
 interface CellTipData {
   /** what it belongs to, so a second tap on the same thing opens it */
@@ -739,11 +746,11 @@ interface CellTipData {
   wide?: boolean
 }
 
-/** The result column header's card: what the column says, then the five results. */
+/** The result column header's card: what the column says, then the four results. */
 function ResultHeadBody() {
   return (
     <div data-result-explainer>
-      <p className="mt-0.5 text-ink-300">Who would be able to tell that each run was a bot: an estimate of how sites would treat it, from the checks it failed.</p>
+      <p className="mt-0.5 text-ink-300">How much each run gave itself away as a bot, from 0 to 100, lower being better. It estimates how sites would treat the run, from the checks it failed: the range says who could tell, and the place in it how much was flagged.</p>
       <div className="mt-2">
         <ResultScale />
       </div>
@@ -753,7 +760,8 @@ function ResultHeadBody() {
 }
 
 /** A run's result cell card: its level, what that means, and the tells that put it there. */
-function ResultCellBody({ verdict }: { verdict: Verdict }) {
+function ResultCellBody({ verdict, waiting }: { verdict: Verdict; waiting?: boolean }) {
+  if (waiting) return <p className="mt-0.5 text-ink-300">No result yet: nobody has opened the link.</p>
   if (verdict.pending)
     return (
       <div data-result-detail="pending">
@@ -774,14 +782,15 @@ function ResultCellBody({ verdict }: { verdict: Verdict }) {
         )}
       </div>
     )
-  if (verdict.level === null) return <p className="mt-0.5 text-ink-300">No result yet: nothing has been observed for this run.</p>
+  if (verdict.level === null) return <p className="mt-0.5 text-ink-300">{verdict.label === RESULT_UNFINISHED ? verdict.meaning : 'No result yet: nothing has been observed for this run.'}</p>
   const tone = TONE_STYLE[verdictTone(verdict)]
   const top = (verdict.deciding.length ? verdict.deciding : verdict.flags).slice(0, 4)
   const more = (verdict.deciding.length ? verdict.deciding : verdict.flags).length - top.length
   return (
     <div data-result-detail>
       <p className="mt-0.5 flex items-center gap-2">
-        <ResultMeter verdict={verdict} className="flex w-9 shrink-0" />
+        <ResultMeter verdict={verdict} className="flex w-11 shrink-0" />
+        <span className={`font-mono font-semibold ${tone.text}`}>{verdict.score}</span>
         <span className={`font-medium ${tone.text}`}>{verdict.label}</span>
       </p>
       <p className="mt-0.5 text-ink-300">{verdict.meaning}</p>
@@ -804,7 +813,7 @@ function ResultCellBody({ verdict }: { verdict: Verdict }) {
   )
 }
 
-const RESULT_HEAD_TIP = { key: 'result:head', name: 'Who can tell it is a bot', summary: 'How other sites would likely treat each run', wide: true, body: <ResultHeadBody /> }
+const RESULT_HEAD_TIP = { key: 'result:head', name: 'Bot risk', summary: 'How other sites would likely treat each run', wide: true, body: <ResultHeadBody /> }
 
 /**
  * Hover card for a matrix cell, shown at once (no native title delay): the signal, this run's verdict and

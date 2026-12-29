@@ -364,7 +364,8 @@ export const fingerprintSignals: SignalDef[] = [
   {
     id: 'fp_fonts',
     name: 'Installed fonts',
-    category: 'fingerprint',
+    // scored, unlike the fingerprints proper, so it sits with the other signs of a bare server
+    category: 'automation',
     weight: 1,
     reach: 'common',
     how: 'A page can tell which fonts are installed by measuring text. Desktops ship dozens; bare cloud servers have only a couple, which stands out next to a "Windows" identity.',
