@@ -276,7 +276,7 @@ console.log('cookie kept:', JSON.stringify({ chrome: a.cookie_kept, curl: b.cook
 console.log('visits:', JSON.stringify({ js: mx.js_executes, other: mx.other_visits, listed: mixedVisits, single: a.other_visits }), visitsOk ? 'OK' : 'FAIL')
 async function runMeta(runId) {
   await ui.goto(`${BASE}/runs/${runId}`, { waitUntil: 'load' })
-  await ui.waitForSelector('[data-run-state]')
+  await ui.waitForSelector('[data-run-state]', { state: 'attached' })
   return {
     state: await ui.getAttribute('[data-run-state]', 'data-run-state'),
     path: await ui.getAttribute('[data-completion-path]', 'data-completion-path'),

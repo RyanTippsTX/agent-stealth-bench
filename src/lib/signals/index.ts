@@ -67,7 +67,7 @@ export const RESULT_LEVELS = [
     caughtAt: 'advanced',
     meaning: 'Only sites with the most advanced bot detection would treat it as a bot.',
   },
-  { level: 3, label: 'Many sites can tell', short: 'Many', tone: 'fail', caughtAt: 'common', meaning: 'Many sites that check for bots would treat it as one.' },
+  { level: 3, label: 'Many sites can tell', short: 'Many', tone: 'serious', caughtAt: 'common', meaning: 'Many sites that check for bots would treat it as one.' },
   {
     level: 4,
     label: 'Nearly every site can tell',
@@ -76,7 +76,7 @@ export const RESULT_LEVELS = [
     caughtAt: 'basic',
     meaning: 'Virtually every site that checks at all would know it is a bot.',
   },
-] as const satisfies readonly { level: ResultLevel; label: string; short: string; tone: 'pass' | 'warn' | 'fail'; caughtAt: SiteReach | null; meaning: string }[]
+] as const satisfies readonly { level: ResultLevel; label: string; short: string; tone: 'pass' | 'warn' | 'serious' | 'fail'; caughtAt: SiteReach | null; meaning: string }[]
 
 export type ResultTone = (typeof RESULT_LEVELS)[number]['tone']
 

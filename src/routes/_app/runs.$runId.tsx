@@ -53,8 +53,8 @@ function RunDetail() {
         <div>
           <RunTitleEdit key={run.id} run={run} />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-400" data-run-meta>
-            <RunStatusBadge state={progress.state} title={progress.reached} />
-            <span aria-hidden>·</span>
+            <RunStatusBadge state={progress.state} createdAt={run.created_at} title={progress.reached} />
+            {progress.state !== 'completed' && <span aria-hidden>·</span>}
             {/* local date and time: differs between the server render and hydration */}
             <span suppressHydrationWarning>Created {fullDate(run.created_at)}</span>
           </div>

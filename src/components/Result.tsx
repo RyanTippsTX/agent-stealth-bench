@@ -7,6 +7,7 @@ import { CAUGHT_AT, CONCLUSIVE_WEIGHT, REACH_META, RESULT_LEVELS, SITE_REACH, re
 export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: string; bar: string }> = {
   pass: { text: 'text-pass', border: 'border-pass/40', bar: 'bg-pass' },
   warn: { text: 'text-warn', border: 'border-warn/40', bar: 'bg-warn' },
+  serious: { text: 'text-serious', border: 'border-serious/40', bar: 'bg-serious' },
   fail: { text: 'text-fail', border: 'border-fail/40', bar: 'bg-fail' },
   none: { text: 'text-ink-500', border: 'border-ink-700', bar: 'bg-ink-600' },
 }
