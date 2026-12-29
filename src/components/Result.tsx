@@ -2,7 +2,7 @@
  * A run's result: which of the four it got, and what put it there. Shared by the matrix, the
  * run page and the live /signals page, so the same words explain it everywhere.
  */
-import { CAUGHT_AT, CONCLUSIVE_WEIGHT, REACH_META, RESULT_LEVELS, SITE_REACH, resultLevel, type Flag, type ResultTone, type SiteReach, type Verdict } from '~/lib/signals'
+import { CAUGHT_AT, CONCLUSIVE_WEIGHT, RESULT_UNFINISHED, REACH_META, RESULT_LEVELS, SITE_REACH, resultLevel, type Flag, type ResultTone, type SiteReach, type Verdict } from '~/lib/signals'
 
 export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: string; bar: string }> = {
   pass: { text: 'text-pass', border: 'border-pass/40', bar: 'bg-pass' },
@@ -110,7 +110,7 @@ function FlagChip({ flag, anchor }: { flag: Flag; anchor: (id: string) => string
 /** One sentence on why the run sits at its level. */
 export function resultReason(v: Verdict): string {
   if (v.pending) return v.flags.length ? 'The run is still in progress. This is what has been flagged so far, and it can change before the end.' : 'The run is still in progress. Nothing has been flagged so far.'
-  if (v.level === null) return 'Nothing observed yet.'
+  if (v.level === null) return v.label === RESULT_UNFINISHED ? 'The agent stopped before finishing the task, and nothing it did so far gave it away. Too few checks ran to give a result, so the run is worth repeating.' : 'Nothing observed yet.'
   if (v.level === 1) return v.flags.length ? `${v.flags.length === 1 ? 'One small tell' : `${v.flags.length} small tells`}, too little for any site to act on.` : 'No check flagged the visit.'
   const reach = v.caughtAt as SiteReach
   const who = REACH_META[reach].label

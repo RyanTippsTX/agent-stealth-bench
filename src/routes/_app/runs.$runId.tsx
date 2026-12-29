@@ -11,7 +11,7 @@ import { SignalExplainer, WeightTag } from '~/components/SignalExplainer'
 import { Collapse } from '~/components/Collapse'
 import { EvidenceBox } from '~/components/Evidence'
 import { TierChip } from '~/components/TierChip'
-import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
+import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSignal } from '~/lib/signals'
 import type { ServerRequestData } from '~/lib/probe-types'
 import { fullDate, timeAgo } from '~/lib/time'
 import { COMPLETION_PATH_LABEL, STALE_AFTER_MS, isLive } from '~/lib/run-progress'
@@ -53,7 +53,7 @@ function RunDetail() {
         <div>
           <RunTitleEdit key={run.id} run={run} />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-400" data-run-meta>
-            <RunStatusBadge state={progress.state} createdAt={run.created_at} title={progress.reached} />
+            <RunStatusBadge state={progress.state} title={progress.reached} />
             {progress.state !== 'completed' && <span aria-hidden>·</span>}
             {/* local date and time: differs between the server render and hydration */}
             <span suppressHydrationWarning>Created {fullDate(run.created_at)}</span>
@@ -117,7 +117,7 @@ function RunDetail() {
                   <div className="mt-2" data-result-pending>
                     <ResultReasons verdict={analysis.verdict} />
                   </div>
-                ) : analysis.verdict.level === null ? (
+                ) : analysis.verdict.level === null && analysis.verdict.label !== RESULT_UNFINISHED ? (
                   <p className="mt-2 text-sm text-ink-400">Nothing observed yet. Results appear here automatically once the run page is visited.</p>
                 ) : (
                   <>

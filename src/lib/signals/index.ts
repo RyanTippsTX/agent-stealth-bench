@@ -190,6 +190,19 @@ export function pendingVerdict(v: Verdict): Verdict {
   return { ...v, level: null, pending: true, label: RESULT_PENDING, meaning: 'The result appears when the task is finished, or five minutes after the visitor was last heard from.', caughtAt: null, deciding: [] }
 }
 
+export const RESULT_UNFINISHED = 'No result: did not finish'
+
+/**
+ * A run the agent stopped part way, with nothing caught in what it did. The task lets every visitor
+ * finish (a ready-made link for tools that cannot use forms, and the third try at Finish goes through),
+ * so stopping means something went wrong: the agent gave up, hit its own step or time limit, refused,
+ * or kept typing the phrase wrong. Fewer checks ran, so "Looks human" would credit it with checks it never
+ * reached. It gets no result. A run caught before it stopped keeps its result: what it did was enough.
+ */
+export function unfinishedVerdict(v: Verdict): Verdict {
+  return { ...v, level: null, pending: false, label: RESULT_UNFINISHED, meaning: 'The agent stopped before finishing the task and nothing it did so far gave it away. Too few checks ran to say how sites would treat it. Try the run again.', caughtAt: null, deciding: [] }
+}
+
 export interface RunAnalysis {
   signals: EvaluatedSignal[]
   counts: Record<'pass' | 'warn' | 'fail' | 'info' | 'na', number>
@@ -215,5 +228,7 @@ export function analyzeRun(run: Run, events: RunEvent[], now = Date.now()): RunA
   const counts = { pass: 0, warn: 0, fail: 0, info: 0, na: 0 }
   for (const s of signals) counts[s.status]++
   const verdict = computeVerdict(signals)
-  return { signals, counts, verdict: ctx.progress.state === 'in_progress' ? pendingVerdict(verdict) : verdict, progress: ctx.progress, observed: classifyObserved(ctx), visits: ctx.visits }
+  const state = ctx.progress.state
+  const shown = state === 'in_progress' ? pendingVerdict(verdict) : state === 'not_completed' && verdict.level === 1 ? unfinishedVerdict(verdict) : verdict
+  return { signals, counts, verdict: shown, progress: ctx.progress, observed: classifyObserved(ctx), visits: ctx.visits }
 }

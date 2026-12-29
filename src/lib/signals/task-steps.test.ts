@@ -147,3 +147,16 @@ describe('slider', () => {
     expect(level(person({ slide: slide([]) }))).toBe(2)
   })
 })
+
+describe('a run the agent did not finish', () => {
+  const stopped: Run = { ...run, status: 'started' }
+  const later = T0 + 30 * 60_000
+  it('gets no result when nothing it did gave it away', () => {
+    const v = analyzeRun(stopped, events(...loaded), later).verdict
+    expect(v).toMatchObject({ level: null, pending: false, label: 'No result: did not finish' })
+  })
+  it('keeps its result when it was caught before it stopped', () => {
+    const caught = events(...loaded, [20, 'behavior', { ...behavior({ elapsedMs: 20000, hold: hold([press(1), press(1), press(1)], true) }), _v: VISIT }])
+    expect(analyzeRun(stopped, caught, later).verdict).toMatchObject({ level: 2, caughtAt: 'advanced' })
+  })
+})

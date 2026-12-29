@@ -2,10 +2,10 @@ import { Link, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
+import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
 import { setRunPlacement, updateRun, type DashboardRun } from '~/server/data.functions'
-import { STATUS_STYLE, StatusGlyph, runStatusNote } from './Status'
+import { RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { ResultBadge, ResultMeter, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
 import { runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
@@ -367,8 +367,7 @@ export function Matrix({
               const byId = new Map(run.analysis.signals.map((s) => [s.id, s]))
               const rowOn = hl.row === run.id
               const title = run.title
-              const note = runStatusNote(run.analysis.progress.state, run.created_at)
-              const resultTip = { key: `result:${run.id}`, name: 'Who can tell it is a bot', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} note={note} /> }
+              const resultTip = { key: `result:${run.id}`, name: 'Who can tell it is a bot', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} waiting={run.analysis.progress.state === 'waiting'} /> }
               return (
                 <tr key={run.id} data-run-row={run.id} data-pinned={run.pinned_at ? '' : undefined} className="group/row">
                   <td
@@ -380,6 +379,7 @@ export function Matrix({
                     <div className={inner}>
                     <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-400">
+                      <RunStatusBadge state={run.analysis.progress.state} title={run.analysis.progress.reached} />
                       {/* relative time differs between the server render and hydration */}
                       <span className="whitespace-nowrap" suppressHydrationWarning>
                         {runTime(run.created_at)}
@@ -398,7 +398,8 @@ export function Matrix({
                       if (touched(e) && !preview(e, resultTip, { row: run.id, col: null })) setTip(null)
                     }}
                   >
-                    <RunResultCell verdict={run.analysis.verdict} note={note} state={run.analysis.progress.state} />
+                    {/* no result until the run is over: an empty box, as the pill beside the title says why */}
+                    <ResultBadge verdict={run.analysis.verdict.pending ? { ...run.analysis.verdict, pending: false } : run.analysis.verdict} nativeTitle={false} />
                   </td>
                   {cats.flatMap((c) =>
                     c.signals.map((s, i) => {
@@ -756,40 +757,9 @@ function ResultHeadBody() {
   )
 }
 
-type RunNote = ReturnType<typeof runStatusNote>
-
-/**
- * The Caught by cell, which is also where a run's state shows: before there is a result it says why there
- * is none (waiting for the agent, running, never opened), and a run the agent did not finish gets its
- * result with "Didn't finish" under it. A finished run shows its result alone.
- */
-function RunResultCell({ verdict, note, state }: { verdict: Verdict; note: RunNote; state: string }) {
-  const inner =
-    note && (note.key === 'waiting' || note.key === 'not_opened' || note.key === 'in_progress') ? (
-      <span
-        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs whitespace-nowrap ${note.tone === 'act' ? 'bg-signal/15 text-signal' : note.tone === 'quiet' ? 'text-ink-300' : 'border border-ink-700 text-ink-500'}`}
-        data-result-level=""
-        data-result-pending={verdict.pending ? '' : undefined}
-      >
-        {note.tone !== 'muted' && <span className={`h-1.5 w-1.5 shrink-0 animate-pulse rounded-full ${note.tone === 'act' ? 'bg-signal' : 'bg-ink-300'}`} aria-hidden />}
-        {note.key === 'waiting' ? 'Waiting' : note.key === 'in_progress' ? 'Running' : note.label}
-      </span>
-    ) : (
-      <span className="inline-flex flex-col items-center gap-1">
-        <ResultBadge verdict={verdict} nativeTitle={false} />
-        {note && <span className="text-[10px] leading-none whitespace-nowrap text-ink-500">{note.label}</span>}
-      </span>
-    )
-  return (
-    <span data-run-state={state} data-run-note={note?.key} suppressHydrationWarning>
-      {inner}
-    </span>
-  )
-}
-
 /** A run's result cell card: its level, what that means, and the tells that put it there. */
-function ResultCellBody({ verdict, note }: { verdict: Verdict; note?: RunNote }) {
-  if (note && note.key !== 'in_progress' && note.key !== 'not_completed' && verdict.level === null) return <p className="mt-0.5 text-ink-300">{note.detail}</p>
+function ResultCellBody({ verdict, waiting }: { verdict: Verdict; waiting?: boolean }) {
+  if (waiting) return <p className="mt-0.5 text-ink-300">No result yet: nobody has opened the link.</p>
   if (verdict.pending)
     return (
       <div data-result-detail="pending">
@@ -810,13 +780,12 @@ function ResultCellBody({ verdict, note }: { verdict: Verdict; note?: RunNote })
         )}
       </div>
     )
-  if (verdict.level === null) return <p className="mt-0.5 text-ink-300">No result yet: nothing has been observed for this run.</p>
+  if (verdict.level === null) return <p className="mt-0.5 text-ink-300">{verdict.label === RESULT_UNFINISHED ? verdict.meaning : 'No result yet: nothing has been observed for this run.'}</p>
   const tone = TONE_STYLE[verdictTone(verdict)]
   const top = (verdict.deciding.length ? verdict.deciding : verdict.flags).slice(0, 4)
   const more = (verdict.deciding.length ? verdict.deciding : verdict.flags).length - top.length
   return (
     <div data-result-detail>
-      {note && <p className="mb-1.5 text-ink-400">{note.detail}</p>}
       <p className="mt-0.5 flex items-center gap-2">
         <ResultMeter verdict={verdict} className="flex w-9 shrink-0" />
         <span className={`font-medium ${tone.text}`}>{verdict.label}</span>

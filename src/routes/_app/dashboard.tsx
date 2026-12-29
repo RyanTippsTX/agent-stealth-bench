@@ -204,7 +204,7 @@ function StartCard({
                   </>
                 ) : (
                   <>
-                    <RunStatusBadge state={current.analysis.progress.state} createdAt={current.created_at} title={current.analysis.progress.reached} />
+                    <RunStatusBadge state={current.analysis.progress.state} title={current.analysis.progress.reached} />
                     <span className="truncate text-ink-400">{state === 'completed' ? 'See the matrix below.' : 'Results are filling in below.'}</span>
                   </>
                 )}
