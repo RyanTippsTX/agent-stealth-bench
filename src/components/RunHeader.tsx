@@ -196,7 +196,7 @@ export function RunNotes({
 /**
  * The prompt as a read-only code block with a Copy button in its corner (docs-site style). Selection is
  * all or nothing: clicking the text selects the whole prompt, so a manual copy can't grab part of it.
- * Scroll it, or drag its corner taller, to read more.
+ * Sized to its text, so the whole prompt shows without scrolling; its corner still drags.
  */
 export function RunPrompt({ prompt, runId, waiting, tall = false }: { prompt: string; runId: string; waiting: boolean; tall?: boolean }) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -225,7 +225,7 @@ export function RunPrompt({ prompt, runId, waiting, tall = false }: { prompt: st
           aria-multiline
           aria-labelledby="run-prompt-label"
           tabIndex={0}
-          className={`${tall ? 'h-48' : 'h-22'} min-h-14 resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 [overflow-wrap:anywhere] focus:border-signal focus:outline-none`}
+          className={`${tall ? 'min-h-48' : 'min-h-14'} resize-y overflow-auto rounded-lg border border-ink-600 bg-ink-950 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-ink-300 [overflow-wrap:anywhere] focus:border-signal focus:outline-none`}
           data-prompt-text
         >
           {/* keeps the first lines clear of the Copy button */}
