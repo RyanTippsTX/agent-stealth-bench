@@ -21,7 +21,7 @@ const run: Run = {
   created_at: new Date(T0).toISOString(),
   started_at: new Date(T0).toISOString(),
   completed_at: null,
-  pinned_at: null,
+  position: null,
   archived_at: null,
 }
 
