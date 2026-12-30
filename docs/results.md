@@ -9,9 +9,9 @@ The same three labels as in [`advanced-signals.md`](advanced-signals.md) are use
 | Result | Stealth score | Meter | What it means | When a run gets it |
 |---|---|---|---|---|
 | Looks human | 61–100 | 4 or 5 notches | Nothing measured here sets it apart from a person. | No kind of site saw enough |
-| Strictest sites can tell | 41–60 | 3 notches | Only sites with the most advanced bot detection would treat it as a bot. | The strictest sites saw enough |
-| Many sites can tell | 21–40 | 2 notches | Many sites that check for bots would treat it as one. | A site with bot protection saw enough |
-| Nearly every site can tell | 0–20 | 1 notch | Virtually every site that checks at all would know. | Even a basic filter saw enough |
+| Strictest sites can tell | 41–60 | 3 notches | Only sites with strict bot protection would treat it as a bot. | Strict protection saw enough |
+| Many sites can tell | 21–40 | 2 notches | Sites with standard bot protection, and anything stricter, would treat it as a bot. | Standard protection saw enough |
+| Nearly every site can tell | 0–20 | 1 notch | Even sites with minimal bot protection would know it is a bot. | Even minimal protection saw enough |
 
 Sites that do not check at all are outside the scale: every visitor passes those.
 
@@ -21,26 +21,26 @@ Every signal carries a `reach`, which says who runs a check like it.
 
 | Reach | Who | Signals |
 |---|---|---|
-| `basic` | Nearly every site that checks: a firewall rule or a free bot filter is enough | 11: what the request says about itself (`ua_bot_keyword`, `ua_headless`, the `hdr_accept*` headers, `hdr_shape`), `ip_reputation`, `js_executes`, `cookie_kept`, `webdriver`, `headless_js` |
-| `common` | Sites with bot protection: what bot-management products check | 33: `web_bot_auth`, `hdr_sec_fetch`, `hdr_client_hints`, the TLS checks, `loads_subresources`, `http_version`, the browser-against-itself checks (`ua_js_vs_http`, `platform_consistency`, `touch_vs_ua`, `timezone_vs_ip`, `locale_consistency`, `ip_consistency`, `scope_consistency`), what automation leaves in the page (`automation_globals`, `cdp_detected`, `native_tamper`, `plugins`, `languages_empty`, `window_chrome`, `permissions_quirk`, `webgl_renderer`, `window_geometry`, `hardware`), the canvas, audio, WebGL and font fingerprints, `event_trust`, `mouse_presence`, `typing_rhythm`, `key_dwell`, `honeypot_field` |
-| `advanced` | The strictest sites only | 18: the browser against its operating system (`tz_offset`, `js_engine`, `gpu_vs_os`, `fonts_vs_os`, `voices_vs_os`, `chrome_build`, `media_devices`), `webrtc_address`, `webrtc_available`, how input moves in detail (`mouse_path`, `click_precision`, `pointer_press`, `scroll_behavior`, `task_timing`, `focus_visibility`), `agent_ui`, and the two challenges (`press_and_hold`, `slider_drag`) |
+| `basic` | Sites with minimal bot protection: a firewall rule or a free bot filter is enough | 11: what the request says about itself (`ua_bot_keyword`, `ua_headless`, the `hdr_accept*` headers, `hdr_shape`), `ip_reputation`, `js_executes`, `cookie_kept`, `webdriver`, `headless_js` |
+| `common` | Sites with standard bot protection: what bot-management products check | 33: `web_bot_auth`, `hdr_sec_fetch`, `hdr_client_hints`, the TLS checks, `loads_subresources`, `http_version`, the browser-against-itself checks (`ua_js_vs_http`, `platform_consistency`, `touch_vs_ua`, `timezone_vs_ip`, `locale_consistency`, `ip_consistency`, `scope_consistency`), what automation leaves in the page (`automation_globals`, `cdp_detected`, `native_tamper`, `plugins`, `languages_empty`, `window_chrome`, `permissions_quirk`, `webgl_renderer`, `window_geometry`, `hardware`), the canvas, audio, WebGL and font fingerprints, `event_trust`, `mouse_presence`, `typing_rhythm`, `key_dwell`, `honeypot_field` |
+| `advanced` | Sites with strict bot protection only | 18: the browser against its operating system (`tz_offset`, `js_engine`, `gpu_vs_os`, `fonts_vs_os`, `voices_vs_os`, `chrome_build`, `media_devices`), `webrtc_address`, `webrtc_available`, how input moves in detail (`mouse_path`, `click_precision`, `pointer_press`, `scroll_behavior`, `task_timing`, `focus_visibility`), `agent_ui`, and the two challenges (`press_and_hold`, `slider_drag`) |
 | `beyond` | This benchmark only: no site is known to check it, so it is recorded for information and never scored | 3: `decoy_word`, `other_visits`, `fp_gpu_math` |
 
-Each kind of site is taken to run its own checks and every wider kind's. So a site with bot protection sees the 44 basic and common checks, and the strictest sites see 62.
+Each kind of site is taken to run its own checks and every wider kind's. So a site with standard bot protection sees the 44 basic and common checks, and sites with strict bot protection see 62.
 
 ## How the evidence adds up
 
 - A fail counts the signal's weight (1 to 5). A warn counts half. "Info" and "not observed" count nothing.
-- A kind of site acts once the checks it runs add up to enough: **6** for a basic filter, **4** for a site with bot protection, **3** for the strictest sites.
+- A kind of site acts once the checks it runs add up to enough: **6** for minimal bot protection, **4** for standard, **3** for strict.
 - One fail at weight 5 is conclusive: it is enough alone for any kind of site that runs that check. These are the tells no person's browser produces, such as `navigator.webdriver` being true.
 - The result is the widest kind of site that would act. If none would, the run "Looks human".
 
-The thresholds fall as the sites get stricter because that is the trade each makes. A basic filter sits in front of everyone and is built not to trouble people, so it needs a lot. A bot-protection product acts on one strong tell or two moderate ones. The strictest sites would sooner challenge a person than let a bot through, so one clear tell is enough.
+The thresholds fall as the sites get stricter because that is the trade each makes. Minimal bot protection sits in front of everyone and is built not to trouble people, so it needs a lot. Standard bot protection acts on one strong tell or two moderate ones. Sites with strict bot protection would sooner challenge a person than let a bot through, so one clear tell is enough.
 
 Three examples, each covered in `src/lib/signals/verdict.test.ts`:
 
-- A datacenter address and nothing else (`ip_reputation`, weight 4, basic): a basic filter has 4 of the 6 it needs, a site with bot protection has 4 of 4. "Many sites can tell".
-- A mouse path that is too straight and nothing else (`mouse_path`, weight 3, advanced): only the strictest sites look, and 3 of 3 is enough for them. "Strictest sites can tell".
+- A datacenter address and nothing else (`ip_reputation`, weight 4, basic): minimal protection has 4 of the 6 it needs, a site with standard bot protection has 4 of 4. "Many sites can tell".
+- A mouse path that is too straight and nothing else (`mouse_path`, weight 3, advanced): only sites with strict bot protection look, and 3 of 3 is enough for them. "Strictest sites can tell".
 - One warn on how quickly the task was done (`task_timing`, 1 point): nobody acts. "Looks human", with the warn still listed on the run.
 
 A run that is still in progress has no result. Checks flip both ways during a visit (a browser reads as a fetcher until its JavaScript reports, an agent as a person until it types), so the result appears when the task is finished, or five minutes after the visitor was last heard from. Until then the run lists what has been flagged so far.
@@ -51,7 +51,7 @@ Each result is shown as a "stealth score": a number from 0 to 100 on which highe
 
 The number exists so that two runs with the same result can be told apart. The result sets its range, and what was flagged takes it down inside that range:
 
-- **Looks human, 61 to 100.** A run with nothing flagged is 100. It loses points by how close it came to what the strictest sites act on: everything flagged, out of the 3 they need. One 1-point warn gives 87; the most a run can have flagged and still look human, 2.5 points, gives 67.
+- **Looks human, 61 to 100.** A run with nothing flagged is 100. It loses points by how close it came to what sites with strict bot protection act on: everything flagged, out of the 3 they need. One 1-point warn gives 87; the most a run can have flagged and still look human, 2.5 points, gives 67.
 - **The three caught results, 20 points each.** A run caught on exactly enough sits at the top of its range (60, 40 or 20). It loses points by how much was flagged beyond what it took to be caught, on a curve that flattens: 8 points beyond is halfway down the range, and each further tell costs a little less.
 
 The range for "Looks human" is the widest on purpose: every run that some site would act on is then at 60 or below, well apart from the runs nobody would act on.
@@ -136,21 +136,21 @@ Results are meant to rest only on what real sites do. Three things did not, and 
 
 ## Judgment calls to review
 
-- **`press_and_hold` is with the strictest sites, at weight 4.** The challenge is one vendor's style of escalation, shown to visitors a site is already unsure of, so a visitor who looks ordinary would seldom meet it. Putting it with sites that have bot protection would say that many sites stop a tool that cannot hold a button, which is more than is known. At weight 4 one fail is enough alone for the strictest sites.
-- **`slider_drag` sits with `press_and_hold`: the strictest sites, weight 4.** The same reasoning applies. Its thresholds were set with room to spare and not from recorded drags by people.
+- **`press_and_hold` is with sites with strict bot protection, at weight 4.** The challenge is one vendor's style of escalation, shown to visitors a site is already unsure of, so a visitor who looks ordinary would seldom meet it. Putting it with standard bot protection would say that many sites stop a tool that cannot hold a button, which is more than is known. At weight 4 one fail is enough alone for sites with strict bot protection.
+- **`slider_drag` sits with `press_and_hold`: sites with strict bot protection, weight 4.** The same reasoning applies. Its thresholds were set with room to spare and not from recorded drags by people.
 - **Moving the slider with the keyboard warns.** A real slider challenge does not take keys at all, and offers something else to people who cannot drag. Here the keys are the way in for them, at the cost of a partial flag on their run, which alone changes no result.
 - **A dead-level drag only warns unless its speed is even too.** A careful hand on a trackpad may produce one. Whether it does was not measured.
 - **The task finishes without a hold, or without the slider, on the third try, and with the wrong phrase on the third wrong one.** A real challenge does not. The alternative, a run that never finishes, loses the readings that come with the submission (the hidden field and the hidden word), and shuts out a person who cannot hold a button. Such a person fails the check here, as they would be stopped by the real thing.
 
 - **The thresholds (6, 4, 3) are a judgment.** No vendor publishes when it acts, and no run here was checked against a real site's decision. They were set so that the measured runs land where a person who works on bot detection would expect, and they are one constant each in `src/lib/signals/index.ts`.
 - **Which reach a check has is a judgment too**, made from vendor documentation and write-ups, not from a survey of sites.
-- **A datacenter address alone is "Many sites can tell".** A cloud address is taken to be enough for a site with bot protection, which commonly challenges them, and not enough for a basic filter.
-- **One moderate tell from the advanced set is "Strictest sites can tell".** That is the meaning of "strictest": a site that would sooner trouble a person.
-- **`mouse_presence` and `typing_rhythm` went from weight 4 to 3,** so that one of them alone is short of what a site with bot protection needs, and the two together are enough. Each has innocent causes on real sites: a password manager fills a field with no key events, and a keyboard user presses a button without a mouse.
+- **A datacenter address alone is "Many sites can tell".** A cloud address is taken to be enough for a site with standard bot protection, which commonly challenges them, and not enough for a site with minimal bot protection.
+- **One moderate tell from the advanced set is "Strictest sites can tell".** That is the meaning of strict bot protection: a site that would sooner trouble a person.
+- **`mouse_presence` and `typing_rhythm` went from weight 4 to 3,** so that one of them alone is short of what a site with standard bot protection needs, and the two together are enough. Each has innocent causes on real sites: a password manager fills a field with no key events, and a keyboard user presses a button without a mouse.
 - **`decoy_word` is recorded and not scored.** No site is known to hide a word inside text it asks a visitor to type. It was scored for a while, as the one basis of a fifth result, and that was taken out (above).
-- **`agent_ui` is with the strictest sites.** Looking for one agent extension's elements is work only a site that follows these tools would do, and it goes stale with each release, as it did here.
+- **`agent_ui` is with sites with strict bot protection.** Looking for one agent extension's elements is work only a site that follows these tools would do, and it goes stale with each release, as it did here.
 - **Claude in Chrome's container alone only warns.** It is the one mark a foreground run leaves, so in practice the check adds 2.5 points for this extension and never fails. A fail would be right if no ordinary extension leaves the same shape, and that has not been looked at.
-- **`web_bot_auth` is conclusive for sites with bot protection.** A signed agent has declared itself, so "can tell" is certain. Many sites would treat a verified signature as good news, which a scale of "who can tell" does not express.
+- **`web_bot_auth` is conclusive for sites with standard bot protection.** A signed agent has declared itself, so "can tell" is certain. Many sites would treat a verified signature as good news, which a scale of "who can tell" does not express.
 - **Stricter sites are assumed to run everything wider sites run.** Real products differ in what they cover.
 
 ## Not verified
