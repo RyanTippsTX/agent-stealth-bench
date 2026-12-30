@@ -1,5 +1,6 @@
 /**
- * Baseline: a plain Playwright script driving the installed Chrome, headless. It takes a run the way the
+ * Baseline: a plain Playwright script driving Playwright's own Chromium, headless (its stripped-down
+ * headless shell, the default), with nothing changed from the defaults. It takes a run the way the
  * simplest bot would: reads the phrase from the page's text, fills every field directly (no key presses),
  * drags the slider in one call and clicks the button that asks to be held. Nothing decides anything along
  * the way, so the same run gives the same readings each time: use it to see how a change to the benchmark
@@ -7,8 +8,10 @@
  *
  * Create a run on the dashboard, then pass its link or the whole prompt:
  *
- *   node scripts/baselines/playwright-chrome.mjs --check                 launch Chrome, print its version, exit
- *   node scripts/baselines/playwright-chrome.mjs "<run url or prompt>"   take the task once
+ *   node scripts/baselines/playwright-chromium.mjs --check                 launch Chrome, print its version, exit
+ *   node scripts/baselines/playwright-chromium.mjs "<run url or prompt>"   take the task once
+ *
+ * Needs Playwright's browser once: pnpm exec playwright install chromium
  *
  * When the task page changes (ids, steps), update the steps below to match.
  */
@@ -22,10 +25,10 @@ if (!check && !url) {
   process.exit(2)
 }
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch({ headless: true })
 try {
   if (check) {
-    console.log('Chrome', browser.version(), 'launched headless by Playwright')
+    console.log('Chromium', browser.version(), 'launched headless by Playwright')
   } else {
     const page = await browser.newPage()
     await page.goto(url, { waitUntil: 'load' })
