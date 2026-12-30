@@ -1,7 +1,7 @@
 import { Link, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
 import { reorderRuns, setRunArchived, updateRun, type DashboardRun } from '~/server/data.functions'
@@ -136,7 +136,8 @@ export function Matrix({
   const showTip = (el: Element, t: Omit<CellTipData, 'rect' | 'touch' | 'anchor'>, touch = false) =>
     setTip({ ...t, rect: el.getBoundingClientRect(), touch, anchor: el as HTMLElement })
   const hoverTip = (t: Omit<CellTipData, 'rect' | 'touch' | 'anchor'>) => ({
-    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && showTip(e.currentTarget, t),
+    // no hover cards while a row is being dragged over the cells
+    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && !dragging && showTip(e.currentTarget, t),
     onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && setTip(null),
   })
   /** For a touch tap: preview first (returns true), or let the tap through when this one is already previewed. */
@@ -1062,28 +1063,46 @@ function inOrder<T extends { id: string }>(runs: T[], ids: string[] | null): T[]
 
 /** Within this many pixels of the window's top or bottom edge, a drag scrolls the page. */
 const DRAG_EDGE = 56
+/** How long a dropped row takes to glide into its place (the CSS transition in app.css matches it). */
+const DROP_MS = 200
+
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /**
  * Drag to reorder the matrix rows. Each run cell has a grip on its left edge (shown on hover, always on
- * touch screens). Dragging it with a mouse, pen or finger moves the row among the others as it goes;
- * letting go saves the order for the user, so their other browsers get it too. Escape cancels. On the
- * keyboard, arrow up and down on the grip move the row one place. The new order shows at once and stays
- * while it saves; if saving fails, the rows go back.
+ * touch screens). Pressing it lifts the row; it follows the pointer (mouse, pen or finger) while the other
+ * rows slide out of its way, and on release it glides into the gap, then the order is saved for the user,
+ * so their other browsers get it too. Escape cancels: the row glides back. On the keyboard, arrow up and
+ * down on the grip move the row one place. The new order shows at once and stays while it saves; if saving
+ * fails, the rows go back.
+ *
+ * While a row is dragged, the rows stay where they are in the DOM and are only shifted with transforms
+ * (set on the elements directly, so the matrix doesn't re-render on every pointer move); the new order is
+ * rendered once, at the end.
  */
 function useRowOrder(given: DashboardRun[], tableRef: React.RefObject<HTMLTableElement | null>, onStart: () => void) {
   const router = useRouter()
   const reorder = useServerFn(reorderRuns)
   // the order being saved, shown until the server sends it back
   const [saving, setSaving] = useState<string[] | null>(null)
-  const [drag, setDrag] = useState<{ id: string; order: string[] } | null>(null)
-  const runs = inOrder(given, drag?.order ?? saving)
+  // the run being dragged (or gliding into place after a drop)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const runs = inOrder(given, saving)
   const runsRef = useRef(runs)
   runsRef.current = runs
+  // ends the current drag (or drop) at once
   const stop = useRef<(() => void) | null>(null)
-  useEffect(() => () => stop.current?.(), [])
+  // false once unmounted: a drag cut short then only tidies up, with nothing left to render
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      stop.current?.()
+    }
+  }, [])
 
-  const save = async (order: string[]) => {
-    setSaving(order)
+  const persist = async (order: string[]) => {
     try {
       await reorder({ data: { runIds: order } })
       await router.invalidate()
@@ -1095,50 +1114,69 @@ function useRowOrder(given: DashboardRun[], tableRef: React.RefObject<HTMLTableE
   const focusGrip = (id: string) =>
     requestAnimationFrame(() => tableRef.current?.querySelector<HTMLElement>(`[data-drag-handle="${id}"]`)?.focus({ preventScroll: true }))
 
-  /** Where the dragged row goes for a pointer at `y`: after every other row whose middle is above it. */
-  const orderAt = (order: string[], id: string, y: number) => {
-    const mid = new Map<string, number>()
-    for (const el of tableRef.current?.querySelectorAll<HTMLElement>('[data-run-row]') ?? []) {
-      const r = el.getBoundingClientRect()
-      mid.set(el.dataset.runRow!, r.top + r.height / 2)
-    }
-    const others = order.filter((x) => x !== id)
-    const i = others.filter((x) => (mid.get(x) ?? Infinity) < y).length
-    const next = [...others.slice(0, i), id, ...others.slice(i)]
-    return next.join() === order.join() ? order : next
-  }
-
   const start = (e: React.PointerEvent, id: string) => {
-    if (e.button !== 0 || runsRef.current.length < 2) return
+    const table = tableRef.current
+    if (e.button !== 0 || !table || runsRef.current.length < 2) return
     // no text selection, no focus ring from the press
     e.preventDefault()
     stop.current?.()
     onStart()
-    const initial = runsRef.current.map((r) => r.id)
-    let order = initial
-    const y0 = e.clientY
-    let y = y0
+
+    // the rows as laid out now, in page coordinates (so scrolling during the drag doesn't matter)
+    const rows = [...table.querySelectorAll<HTMLElement>('[data-run-row]')]
+    const ids = rows.map((el) => el.dataset.runRow!)
+    const from = ids.indexOf(id)
+    if (from < 0) return
+    const tops = rows.map((el) => el.getBoundingClientRect().top + scrollY)
+    const heights = rows.map((el) => el.getBoundingClientRect().height)
+    const h = heights[from]
+    const last = rows.length - 1
+    const minDy = tops[0] - tops[from]
+    const maxDy = tops[last] + heights[last] - (tops[from] + h)
+    const startY = e.clientY + scrollY
+    let y = e.clientY
+    let to = from
     // edge scrolling waits for a real move, so pressing a grip near the edge doesn't scroll at once
     let moved = false
-    setDrag({ id, order })
-    const update = () => {
-      const next = orderAt(order, id, y)
-      if (next !== order) {
-        order = next
-        setDrag({ id, order })
+
+    const setDy = (el: HTMLElement, px: number) => el.style.setProperty('--row-dy', `${px}px`)
+    /** Rows between where the dragged one was and where it would go make room for it. */
+    const shift = () =>
+      rows.forEach((el, i) => {
+        if (i !== from) setDy(el, from < to && i > from && i <= to ? -h : to < from && i >= to && i < from ? h : 0)
+      })
+    const follow = () => {
+      const dy = Math.max(minDy, Math.min(maxDy, y + scrollY - startY))
+      setDy(rows[from], dy)
+      // its place: it passes a row above once its top edge is above that row's middle, and a row below
+      // once its bottom edge is below it (edges, not its own middle, so the first and last places can
+      // always be reached, whatever the rows' heights)
+      const top = tops[from] + dy
+      const bottom = top + h
+      const next = ids.reduce((n, _, j) => {
+        const mid = tops[j] + heights[j] / 2
+        return j < from && top < mid ? n - 1 : j > from && bottom > mid ? n + 1 : n
+      }, from)
+      if (next !== to) {
+        to = next
+        shift()
       }
     }
+
+    table.dataset.sorting = ''
+    setDy(rows[from], 0)
+    setDragging(id)
     const move = (ev: PointerEvent) => {
       y = ev.clientY
-      moved ||= Math.abs(y - y0) > 8
-      update()
+      moved ||= Math.abs(y + scrollY - startY) > 8
+      follow()
     }
     // near the window's top or bottom edge, scroll the page (a long matrix, or the full page one)
     let frame = requestAnimationFrame(function edge() {
-      const d = !moved ? 0 : y < DRAG_EDGE ? -(DRAG_EDGE - y) : y > window.innerHeight - DRAG_EDGE ? y - (window.innerHeight - DRAG_EDGE) : 0
+      const d = !moved ? 0 : y < DRAG_EDGE ? -(DRAG_EDGE - y) : y > innerHeight - DRAG_EDGE ? y - (innerHeight - DRAG_EDGE) : 0
       if (d) {
-        window.scrollBy(0, Math.max(-20, Math.min(20, d / 2)))
-        update()
+        scrollBy(0, Math.max(-20, Math.min(20, d / 2)))
+        follow()
       }
       frame = requestAnimationFrame(edge)
     })
@@ -1146,43 +1184,79 @@ function useRowOrder(given: DashboardRun[], tableRef: React.RefObject<HTMLTableE
     const was = { cursor: root.style.cursor, select: root.style.userSelect }
     root.style.cursor = 'grabbing'
     root.style.userSelect = 'none'
-    const end = (keep: boolean) => {
+    const listen = (on: boolean) => {
+      const f = on ? document.addEventListener.bind(document) : document.removeEventListener.bind(document)
+      f('pointermove', move)
+      f('pointerup', up)
+      f('pointercancel', cancel)
+      f('keydown', key, true)
+    }
+
+    /** Glide the row into its gap (or back, when cancelled), then render the new order. */
+    const drop = (keep: boolean) => {
       cancelAnimationFrame(frame)
-      document.removeEventListener('pointermove', move)
-      document.removeEventListener('pointerup', up)
-      document.removeEventListener('pointercancel', cancel)
-      document.removeEventListener('keydown', key, true)
+      listen(false)
       root.style.cursor = was.cursor
       root.style.userSelect = was.select
-      stop.current = null
-      setDrag(null)
-      if (keep && order.join() !== initial.join()) void save(order)
+      if (!keep) to = from
+      const order = to === from ? ids : (() => {
+        const o = ids.filter((x) => x !== id)
+        o.splice(to, 0, id)
+        return o
+      })()
+      // where its gap is: the rows it passed, added up
+      const dy = to > from ? tops[to] + heights[to] - (tops[from] + h) : to < from ? tops[to] - tops[from] : 0
+      shift()
+      rows[from].dataset.dropping = ''
+      setDy(rows[from], dy)
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        stop.current = null
+        // render the new order and take the transforms off in the same frame, so nothing jumps
+        if (alive.current)
+          flushSync(() => {
+            if (order !== ids) setSaving(order)
+            setDragging(null)
+          })
+        for (const el of rows) {
+          el.style.removeProperty('--row-dy')
+          delete el.dataset.dropping
+        }
+        delete table.dataset.sorting
+        if (order !== ids && alive.current) void persist(order)
+      }
+      const timer = setTimeout(finish, reducedMotion() ? 0 : DROP_MS)
+      stop.current = finish
     }
-    const up = () => end(true)
-    const cancel = () => end(false)
+    const up = () => drop(true)
+    const cancel = () => drop(false)
     const key = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return
       ev.preventDefault()
       ev.stopPropagation()
-      end(false)
+      drop(false)
     }
-    document.addEventListener('pointermove', move)
-    document.addEventListener('pointerup', up)
-    document.addEventListener('pointercancel', cancel)
-    document.addEventListener('keydown', key, true)
-    stop.current = () => end(false)
+    listen(true)
+    stop.current = () => {
+      drop(false)
+      stop.current?.()
+    }
   }
 
   const onKey = (e: React.KeyboardEvent, id: string) => {
     const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
-    if (!d || drag) return
+    if (!d || dragging) return
     e.preventDefault()
     const order = runsRef.current.map((r) => r.id)
     const i = order.indexOf(id)
     const j = i + d
     if (i < 0 || j < 0 || j >= order.length) return
     ;[order[i], order[j]] = [order[j], order[i]]
-    void save(order)
+    setSaving(order)
+    void persist(order)
     focusGrip(id)
   }
 
@@ -1190,7 +1264,7 @@ function useRowOrder(given: DashboardRun[], tableRef: React.RefObject<HTMLTableE
     runs.length > 1 && (
       <button
         type="button"
-        className={`absolute inset-y-0 left-0 flex w-3 cursor-grab touch-none justify-center pt-[15px] select-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal sm:w-4 ${drag?.id === run.id ? 'cursor-grabbing text-signal opacity-100' : 'text-ink-500 opacity-0 pointer-coarse:opacity-100 group-hover/cell:opacity-100 hover:text-ink-200'}`}
+        className={`absolute inset-y-0 left-0 flex w-3 cursor-grab touch-none justify-center pt-[15px] select-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal sm:w-4 ${dragging === run.id ? 'cursor-grabbing text-signal opacity-100' : 'text-ink-500 opacity-0 pointer-coarse:opacity-100 group-hover/cell:opacity-100 hover:text-ink-200'}`}
         aria-label={`Move ${run.title}: drag, or use the arrow keys`}
         title="Drag to move"
         data-drag-handle={run.id}
@@ -1203,7 +1277,7 @@ function useRowOrder(given: DashboardRun[], tableRef: React.RefObject<HTMLTableE
       </button>
     )
 
-  return { runs, dragging: drag?.id ?? null, grip }
+  return { runs, dragging, grip }
 }
 
 function GripIcon() {

@@ -55,6 +55,9 @@ async function userFromCookie(ctx) {
 }
 const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
 const rowIds = () => page.$$eval('[data-run-row]', (els) => els.map((e) => e.dataset.runRow))
+/** The rows top to bottom as they appear on screen (while a row is dragged, transforms move them, not the DOM). */
+const seenIds = () =>
+  page.$$eval('[data-run-row]', (els) => els.map((e) => ({ id: e.dataset.runRow, y: e.querySelector('td').getBoundingClientRect().top })).sort((a, b) => a.y - b.y).map((r) => r.id))
 const runByTitle = async (userId, title) => (await sql`select * from public.runs where user_id = ${userId} and title = ${title}`)[0]
 const waitRows = (n) => page.waitForFunction((n) => document.querySelectorAll('[data-run-row]').length === n, n, { timeout: 15000 })
 /** Opens a matrix row's ⋯ menu (it shows on hover) and picks an item. */
@@ -143,16 +146,26 @@ check('empty name reverts to the auto title', (await sql`select title from publi
 const dbOrder = async () => (await sql`select id from public.runs where user_id = ${userId} and archived_at is null order by position`).map((r) => r.id)
 check('new runs get the next position, at the bottom', (await dbOrder()).join() === [r1.id, r2.id, r3.id].join())
 check('a waiting run shows its created date', (await page.getAttribute(`[data-run-row="${r1.id}"] [data-run-date]`, 'data-run-date')) === 'created')
-/** Drags a row's grip with the mouse, in steps, to the vertical middle of another row (plus `dy`). */
+/** Drags a row by its grip with the mouse, in steps, until its top is at another row's top (plus `dy`). */
 async function dragRow(runId, toRunId, dy = 0) {
   const row = page.locator(`[data-run-row="${runId}"]`)
   await row.locator('td').first().hover()
   const g = await page.locator(`[data-drag-handle="${runId}"]`).boundingBox()
   const t = await page.locator(`[data-run-row="${toRunId}"]`).boundingBox()
+  const toY = g.y + 20 + (t.y - g.y) + dy
   await page.mouse.move(g.x + g.width / 2, g.y + 20)
   await page.mouse.down()
-  await page.mouse.move(g.x + g.width / 2, t.y + t.height / 2 + dy, { steps: 12 })
-  return () => page.mouse.up()
+  await page.mouse.move(g.x + g.width / 2, toY, { steps: 12 })
+  // let the other rows finish sliding
+  await page.waitForTimeout(300)
+  const drop = async () => {
+    await page.mouse.up()
+    // the drop glides into place first
+    await page.waitForTimeout(350)
+  }
+  // where the row's top should be if it follows the pointer
+  drop.expectTop = g.y + (toY - (g.y + 20))
+  return drop
 }
 await page.mouse.move(5, 5)
 const gripHidden = (await page.locator(`[data-drag-handle="${r3.id}"]`).evaluate((e) => getComputedStyle(e).opacity)) === '0'
@@ -160,12 +173,18 @@ await page.locator(`[data-run-row="${r3.id}"] td`).first().hover()
 await page.waitForTimeout(250)
 const gripShown = await page.locator(`[data-drag-handle="${r3.id}"]`).evaluate((e) => getComputedStyle(e).opacity)
 check('drag grip shows only on hover', gripHidden && gripShown === '1', gripShown)
-let drop = await dragRow(r3.id, r1.id, -8)
-check('dragging moves the row as it goes', (await rowIds()).join() === [r3.id, r1.id, r2.id].join() && (await page.locator(`[data-run-row="${r3.id}"][data-dragging]`).count()) === 1, JSON.stringify(await rowIds()))
+let drop = await dragRow(r3.id, r1.id, 6)
+const lifted = await page.$eval(`[data-run-row="${r3.id}"]`, (e) => ({ dragging: e.hasAttribute('data-dragging'), z: getComputedStyle(e.querySelector('td:last-child')).zIndex }))
+const draggedTop = await page.$eval(`[data-run-row="${r3.id}"] td`, (e) => e.getBoundingClientRect().top)
+check(
+  'dragging lifts the row, it follows the pointer, and the others slide out of its way',
+  (await seenIds()).join() === [r3.id, r1.id, r2.id].join() && (await rowIds()).join() === [r1.id, r2.id, r3.id].join() && lifted.dragging && lifted.z === '20' && Math.abs(draggedTop - drop.expectTop) < 2,
+  JSON.stringify({ seen: await seenIds(), dom: await rowIds(), want: [r3.id, r1.id, r2.id], lifted, draggedTop, expectTop: drop.expectTop }),
+)
 await shot(page, 'drag')
 await drop()
 await page.waitForTimeout(800)
-check('dropping saves the order', (await dbOrder()).join() === [r3.id, r1.id, r2.id].join() && (await rowIds()).join() === [r3.id, r1.id, r2.id].join(), JSON.stringify(await dbOrder()))
+check("dropping saves the order", (await dbOrder()).join() === [r3.id, r1.id, r2.id].join() && (await rowIds()).join() === [r3.id, r1.id, r2.id].join(), JSON.stringify({ db: await dbOrder(), dom: await rowIds() }))
 drop = await dragRow(r1.id, r2.id, 8)
 await page.keyboard.press('Escape')
 await drop()
