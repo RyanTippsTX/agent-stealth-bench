@@ -4,7 +4,7 @@ import { SiteHeader } from '~/components/SiteHeader'
 import { SignalExplainer, WeightTag, signalAnchor } from '~/components/SignalExplainer'
 import { EvidenceBox } from '~/components/Evidence'
 import { onSummaryClick } from '~/lib/expand'
-import { STATUS_STYLE, StatusPill } from '~/components/Status'
+import { FoundLabel, STATUS_STYLE, StatusPill } from '~/components/Status'
 import { ResultLadder, ResultMeter, ResultMethod, ResultReasons, ResultScale, TONE_STYLE, verdictTone } from '~/components/Result'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
@@ -761,7 +761,14 @@ function LiveSignalRow({ id, result }: { id: string; result: DisplaySignal | und
           <span className="order-1 min-w-0 sm:order-2">
             <span className="block font-medium">{def.name}</span>
             <span className="block text-sm text-ink-400 [overflow-wrap:anywhere]" data-signal-summary>
-              {hint ? <span className="text-ink-300">{hint}</span> : (result?.summary ?? 'Checking…')}
+              {hint ? (
+                <span className="text-ink-300">{hint}</span>
+              ) : (
+                <>
+                  {phase === 'observed' && status !== 'na' && <FoundLabel />}
+                  {result?.summary ?? 'Checking…'}
+                </>
+              )}
             </span>
           </span>
           <span className="order-3 flex items-center gap-2 pt-1">

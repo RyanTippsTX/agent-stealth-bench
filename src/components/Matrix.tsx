@@ -5,7 +5,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
 import { reorderRuns, setRunArchived, updateRun, type DashboardRun } from '~/server/data.functions'
-import { RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
+import { FoundLabel, RunStatusBadge, STATUS_STYLE, StatusGlyph, VerdictLabel } from './Status'
 import { ResultBadge, ResultMeter, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
 import { runDate, runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
@@ -463,19 +463,6 @@ export function Matrix({
 
 const QUIET_INFO = { bg: 'bg-ink-700/70', text: 'text-ink-400' }
 
-/**
- * A cell tooltip's verdict, shown above the signal's name. Many names state what a human does ("Mouse button
- * press is physical"), so read first they sound like the finding; with the verdict ahead of them they read
- * as the check: "Failed check: mouse button press is physical", then what was seen.
- */
-const TIP_VERDICT: Record<SignalStatus, string> = {
-  pass: 'Passed check',
-  warn: 'Warning',
-  fail: 'Failed check',
-  info: 'Info only, not scored',
-  na: 'Not observed',
-}
-
 function CardFrame({ children }: { children: React.ReactNode }) {
   return (
     <div className="card overflow-hidden">
@@ -868,12 +855,7 @@ function CellTip({
       data-tappable={onTap ? '' : undefined}
       onClick={onTap}
     >
-      {tip.status && st && (
-        <p className={`mb-0.5 flex items-center gap-1.5 text-[0.625rem] font-semibold uppercase tracking-wider ${st.text}`} data-tip-verdict={tip.status}>
-          <StatusGlyph status={tip.status} />
-          {TIP_VERDICT[tip.status]}
-        </p>
-      )}
+      {tip.status && <VerdictLabel status={tip.status} className="mb-0.5 text-[0.625rem]" />}
       <p className="font-medium text-ink-100">{tip.name}</p>
       {tip.body ? (
         tip.body
@@ -907,8 +889,7 @@ function CellTip({
       ) : st ? (
         <>
           <p className="mt-0.5 text-ink-300">
-            {/* "Not observed" summaries say why nothing was seen, so they get no lead-in */}
-            {tip.status !== 'na' && <span className="text-ink-500">Found: </span>}
+            {tip.status !== 'na' && <FoundLabel />}
             {tip.summary}
           </p>
           <p className={`mt-1.5 ${onTap ? 'font-medium text-signal' : 'text-ink-500'}`}>{onTap ? 'Tap for details ›' : 'Click for details'}</p>
