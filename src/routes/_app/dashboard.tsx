@@ -1,7 +1,7 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useRef, useState } from 'react'
-import { getDashboard, setRunPlacement, type DashboardRun } from '~/server/data.functions'
+import { getDashboard, setRunArchived, type DashboardRun } from '~/server/data.functions'
 import { useDeleteRun } from '~/components/DeleteRunButton'
 import { RowMenu } from '~/components/RowMenu'
 import { runTime } from '~/lib/time'
@@ -39,9 +39,10 @@ function Dashboard() {
     return id
   }
 
+  // in the user's order (the server sends them that way)
   const active = data.runs.filter((r) => !r.archived_at)
   // newest first, so the oldest is at the bottom
-  const archived = data.runs.filter((r) => r.archived_at)
+  const archived = data.runs.filter((r) => r.archived_at).sort((a, b) => b.created_at.localeCompare(a.created_at))
 
   // Live updates while any run is in flight (or was just created and is waiting for its first visit).
   const watching = useWatching()
@@ -247,7 +248,7 @@ function Step({ n, title, active, done, children }: { n: number; title: string; 
 /**
  * Archived runs, kept out of the way: a quiet, centered "Archived runs" toggle under the matrix that opens a
  * plain table (no card, small dim text), as wide as its content and centered under the matrix.
- * Newest first; each row's ⋯ menu has Unarchive and Delete.
+ * Newest first; each row's ⋯ menu has Unarchive (back to the bottom of the matrix) and Delete.
  */
 const ARCHIVE_PAGE = 20
 
@@ -306,7 +307,7 @@ function Archive({ runs }: { runs: DashboardRun[] }) {
 
 function ArchivedRun({ run }: { run: DashboardRun }) {
   const router = useRouter()
-  const place = useServerFn(setRunPlacement)
+  const setArchived = useServerFn(setRunArchived)
   const { open: openDelete, dialog } = useDeleteRun(run, () => router.invalidate())
   const { verdict, observed, progress } = run.analysis
   const detected = observed ? TIER_META[observed.tier].label.replace(/^Detected (\w)/, (_, c: string) => c.toUpperCase()) : '—'
@@ -335,7 +336,7 @@ function ArchivedRun({ run }: { run: DashboardRun }) {
               data: 'data-unarchive-run',
               onSelect: async () => {
                 try {
-                  await place({ data: { runId: run.id, archived: false } })
+                  await setArchived({ data: { runId: run.id, archived: false } })
                   await router.invalidate()
                 } catch (e) {
                   alert(e instanceof Error ? e.message : String(e))

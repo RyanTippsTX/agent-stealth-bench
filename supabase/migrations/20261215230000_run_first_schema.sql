@@ -61,13 +61,16 @@ create table public.runs (
   created_at timestamptz not null default now(),
   started_at timestamptz,
   completed_at timestamptz,
-  -- dashboard organisation: pinned runs sit at the top of the matrix (latest pin first); archived runs
-  -- leave the matrix for the archive list
+  -- dashboard organisation: the matrix shows runs by position, lowest on top (the user drags rows to
+  -- reorder them; a new or unarchived run goes to the bottom); archived runs leave the matrix for the
+  -- archive list. pinned_at is no longer used (pinning was replaced by position).
+  position integer,
   pinned_at timestamptz,
   archived_at timestamptz,
   unique (user_id, number)
 );
 create index runs_user_id_created_at_idx on public.runs(user_id, created_at desc);
+create index runs_user_id_position_idx on public.runs(user_id, position);
 
 create table public.run_events (
   id bigint generated always as identity primary key,

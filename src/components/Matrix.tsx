@@ -4,10 +4,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
-import { setRunPlacement, updateRun, type DashboardRun } from '~/server/data.functions'
+import { reorderRuns, setRunArchived, updateRun, type DashboardRun } from '~/server/data.functions'
 import { RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { ResultBadge, ResultMeter, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
-import { runTime, timeAgo } from '~/lib/time'
+import { fullDate, runDate, runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { useDeleteRun } from './DeleteRunButton'
 import { RowMenu } from './RowMenu'
@@ -99,12 +99,13 @@ export function LiveBadge() {
 }
 
 /**
- * Runs × signals, one row per run, oldest first, with an "add run" row at the bottom (when onAdd is given).
+ * Runs × signals, one row per run in the user's order (drag a row by the grip on its left edge to move
+ * it), with an "add run" row at the bottom (when onAdd is given).
  * `sheet` drops the card and its scroll box: the table takes its natural size and the page scrolls, like a
  * spreadsheet, with the header row and run column frozen.
  */
 export function Matrix({
-  runs: newestFirst,
+  runs: given,
   fresh = NO_FRESH,
   onAdd,
   view,
@@ -121,16 +122,11 @@ export function Matrix({
   // the run cell's content width: titles wrap inside it
   const inner = compact ? 'w-38 sm:w-46' : 'w-38 sm:w-62'
   const router = useRouter()
-  // pinned runs first (most recently pinned on top), then the rest oldest first
-  const at = (d: string | null) => (d ? new Date(d).getTime() : 0)
-  const runs = [
-    ...newestFirst.filter((r) => r.pinned_at).sort((a, b) => at(b.pinned_at) - at(a.pinned_at)),
-    ...newestFirst.filter((r) => !r.pinned_at).reverse(),
-  ]
   // compact is for reading results at a glance, so it leaves out the fingerprints: they identify a browser and are not scored
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length && !(compact && COMPACT_LEAVES_OUT.includes(c.category)))
   const signals = cats.flatMap((c) => c.signals)
   const tableRef = useRef<HTMLTableElement>(null)
+  const { runs, dragging, grip } = useRowOrder(given, tableRef, () => setTip(null))
   const [open, setOpen] = useState<{ signal: string; runId?: string; observed?: ObservedSignal } | null>(null)
   const [tip, setTip] = useState<CellTipData | null>(null)
   // Touch has no hover: the first tap on a cell or header shows what a mouse would get on hover, a second
@@ -182,8 +178,8 @@ export function Matrix({
   const ar = Math.min(active.r, Math.max(runs.length - 1, 0))
   const ac = Math.min(active.c, signals.length - 1)
 
-  // while the explainer is open, keep the crosshair on what opened it
-  const hl: Hover = open ? { row: open.runId ?? null, col: open.signal } : hover
+  // while the explainer is open, keep the crosshair on what opened it; while a row is dragged, on that row
+  const hl: Hover = dragging ? { row: dragging, col: null } : open ? { row: open.runId ?? null, col: open.signal } : hover
   const lineCls = (row: string | null, col: string | null) => {
     const r = row !== null && row === hl.row
     const c = col !== null && col === hl.col
@@ -366,26 +362,28 @@ export function Matrix({
           </thead>
           <tbody>
             {runs.map((run, ri) => {
-              const runLabel = `${RUN_STATE_LABEL[run.analysis.progress.state]} · ${timeAgo(run.created_at)}`
+              const date = runDate(run)
+              const runLabel = `${RUN_STATE_LABEL[run.analysis.progress.state]} · ${timeAgo(date.iso)}`
               const byId = new Map(run.analysis.signals.map((s) => [s.id, s]))
               const rowOn = hl.row === run.id
               const title = run.title
               const resultTip = { key: `result:${run.id}`, name: 'Stealth score', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} waiting={run.analysis.progress.state === 'waiting'} /> }
               return (
-                <tr key={run.id} data-run-row={run.id} data-pinned={run.pinned_at ? '' : undefined} className="group/row">
+                <tr key={run.id} data-run-row={run.id} data-dragging={dragging === run.id || undefined} className="group/row">
                   <td
                     data-r={run.id}
                     data-hl={rowOn ? 'row' : undefined}
-                    className={`group/cell w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 px-3 py-2.5 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${sheet ? 'sticky left-0 z-10' : ''} ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
+                    className={`group/cell w-44 max-w-44 border-r border-b border-r-ink-700 border-b-ink-800 px-3 py-2.5 align-top break-words sm:sticky sm:left-0 sm:z-10 sm:w-auto sm:max-w-none sm:px-4 ${sheet ? 'sticky left-0 z-10' : 'relative'} ${rowOn ? `${HL.line} shadow-[inset_2px_0_0_var(--color-signal)]` : 'bg-ink-900'}`}
                   >
+                    {grip(run)}
                     {/* fixed width: long titles wrap onto more lines instead of widening the column */}
                     <div className={inner}>
                     <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-400">
                       <RunStatusBadge progress={run.analysis.progress} />
-                      {/* relative time differs between the server render and hydration */}
-                      <span className="whitespace-nowrap" suppressHydrationWarning>
-                        {runTime(run.created_at)}
+                      {/* completed, else started, else created; relative time differs between the server render and hydration */}
+                      <span className="whitespace-nowrap" title={`${date.what} ${fullDate(date.iso)}`} data-run-date={date.what.toLowerCase()} suppressHydrationWarning>
+                        {runTime(date.iso)}
                       </span>
                     </div>
                     {run.analysis.progress.state === 'waiting' && <CopyPromptButton prompt={run.prompt} runId={run.id} />}
@@ -573,22 +571,22 @@ function CopyPromptButton({ prompt, runId }: { prompt: string; runId: string }) 
 
 
 
-/** The run cell's first line: pin mark, title, notes icon, and the ⋯ menu (shown on hover). */
+/** The run cell's first line: title, notes icon, and the ⋯ menu (shown on hover). */
 function RunHead({
   run,
   fresh,
   onChanged,
 }: {
-  run: { id: string; title: string; notes: string | null; pinned_at: string | null }
+  run: { id: string; title: string; notes: string | null }
   fresh: boolean
   onChanged: () => unknown
 }) {
   const [editing, setEditing] = useState(false)
-  const place = useServerFn(setRunPlacement)
+  const setArchived = useServerFn(setRunArchived)
   const { open: openDelete, dialog } = useDeleteRun(run, async () => void (await onChanged()))
-  const move = async (d: { pinned?: boolean; archived?: boolean }) => {
+  const archive = async () => {
     try {
-      await place({ data: { runId: run.id, ...d } })
+      await setArchived({ data: { runId: run.id, archived: true } })
       await onChanged()
     } catch (e) {
       alert(e instanceof Error ? e.message : String(e))
@@ -604,23 +602,12 @@ function RunHead({
         className="pointer-coarse:opacity-100 opacity-0 group-hover/cell:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
         items={[
           { label: 'Rename', onSelect: () => setEditing(true), data: 'data-rename-run' },
-          run.pinned_at
-            ? { label: 'Unpin', onSelect: () => void move({ pinned: false }), data: 'data-unpin-run' }
-            : { label: 'Pin to top', onSelect: () => void move({ pinned: true }), data: 'data-pin-run' },
-          { label: 'Archive', onSelect: () => void move({ archived: true }), data: 'data-archive-run' },
+          { label: 'Archive', onSelect: () => void archive(), data: 'data-archive-run' },
           { label: 'Delete run…', onSelect: openDelete, danger: true, data: 'data-delete-run' },
         ]}
       />
       {dialog}
     </div>
-  )
-}
-
-export function PinIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 16 16" className={className} fill="currentColor" aria-hidden>
-      <path d="M10.6 1.6a.75.75 0 0 0-1.15.13L7.3 5.08 4.1 5.6a.75.75 0 0 0-.4 1.27l2.3 2.3-3.3 3.3a.6.6 0 0 0 .85.85l3.3-3.3 2.3 2.3a.75.75 0 0 0 1.27-.4l.52-3.2 3.35-2.15a.75.75 0 0 0 .13-1.15z" />
-    </svg>
   )
 }
 
@@ -632,7 +619,7 @@ function RunTitle({
   setEditing,
   onSaved,
 }: {
-  run: { id: string; title: string; notes: string | null; pinned_at: string | null }
+  run: { id: string; title: string; notes: string | null }
   fresh: boolean
   editing: boolean
   setEditing: (v: boolean) => void
@@ -692,11 +679,6 @@ function RunTitle({
   const cut = run.title.length - lastSpace > 14 ? run.title.length : lastSpace
   return (
     <div className={`min-w-0 font-medium leading-snug [overflow-wrap:anywhere] ${fresh ? 'rounded text-signal motion-safe:animate-flash' : ''}`} data-row-title data-fresh={fresh || undefined}>
-      {run.pinned_at && (
-        <span className="mr-1 inline-block align-[-2px] text-signal" role="img" aria-label="Pinned" data-pin-mark>
-          <PinIcon />
-        </span>
-      )}
       {run.notes ? (
         <>
           <Link to="/runs/$runId" params={{ runId: run.id }} className="hover:text-signal">
@@ -1068,5 +1050,171 @@ function AddRow({ span, onAdd, inner }: { span: number; onAdd: (title?: string) 
         <td colSpan={span} className="h-14 border-b border-ink-800" />
       </tr>
     </>
+  )
+}
+
+/** `runs` in the order of `ids`; any run not in `ids` (made meanwhile) keeps its place after them. */
+function inOrder<T extends { id: string }>(runs: T[], ids: string[] | null): T[] {
+  if (!ids) return runs
+  const at = new Map(ids.map((id, i) => [id, i]))
+  return [...runs].sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity))
+}
+
+/** Within this many pixels of the window's top or bottom edge, a drag scrolls the page. */
+const DRAG_EDGE = 56
+
+/**
+ * Drag to reorder the matrix rows. Each run cell has a grip on its left edge (shown on hover, always on
+ * touch screens). Dragging it with a mouse, pen or finger moves the row among the others as it goes;
+ * letting go saves the order for the user, so their other browsers get it too. Escape cancels. On the
+ * keyboard, arrow up and down on the grip move the row one place. The new order shows at once and stays
+ * while it saves; if saving fails, the rows go back.
+ */
+function useRowOrder(given: DashboardRun[], tableRef: React.RefObject<HTMLTableElement | null>, onStart: () => void) {
+  const router = useRouter()
+  const reorder = useServerFn(reorderRuns)
+  // the order being saved, shown until the server sends it back
+  const [saving, setSaving] = useState<string[] | null>(null)
+  const [drag, setDrag] = useState<{ id: string; order: string[] } | null>(null)
+  const runs = inOrder(given, drag?.order ?? saving)
+  const runsRef = useRef(runs)
+  runsRef.current = runs
+  const stop = useRef<(() => void) | null>(null)
+  useEffect(() => () => stop.current?.(), [])
+
+  const save = async (order: string[]) => {
+    setSaving(order)
+    try {
+      await reorder({ data: { runIds: order } })
+      await router.invalidate()
+    } catch (e) {
+      alert(e instanceof Error ? e.message : String(e))
+    }
+    setSaving((cur) => (cur === order ? null : cur))
+  }
+  const focusGrip = (id: string) =>
+    requestAnimationFrame(() => tableRef.current?.querySelector<HTMLElement>(`[data-drag-handle="${id}"]`)?.focus({ preventScroll: true }))
+
+  /** Where the dragged row goes for a pointer at `y`: after every other row whose middle is above it. */
+  const orderAt = (order: string[], id: string, y: number) => {
+    const mid = new Map<string, number>()
+    for (const el of tableRef.current?.querySelectorAll<HTMLElement>('[data-run-row]') ?? []) {
+      const r = el.getBoundingClientRect()
+      mid.set(el.dataset.runRow!, r.top + r.height / 2)
+    }
+    const others = order.filter((x) => x !== id)
+    const i = others.filter((x) => (mid.get(x) ?? Infinity) < y).length
+    const next = [...others.slice(0, i), id, ...others.slice(i)]
+    return next.join() === order.join() ? order : next
+  }
+
+  const start = (e: React.PointerEvent, id: string) => {
+    if (e.button !== 0 || runsRef.current.length < 2) return
+    // no text selection, no focus ring from the press
+    e.preventDefault()
+    stop.current?.()
+    onStart()
+    const initial = runsRef.current.map((r) => r.id)
+    let order = initial
+    const y0 = e.clientY
+    let y = y0
+    // edge scrolling waits for a real move, so pressing a grip near the edge doesn't scroll at once
+    let moved = false
+    setDrag({ id, order })
+    const update = () => {
+      const next = orderAt(order, id, y)
+      if (next !== order) {
+        order = next
+        setDrag({ id, order })
+      }
+    }
+    const move = (ev: PointerEvent) => {
+      y = ev.clientY
+      moved ||= Math.abs(y - y0) > 8
+      update()
+    }
+    // near the window's top or bottom edge, scroll the page (a long matrix, or the full page one)
+    let frame = requestAnimationFrame(function edge() {
+      const d = !moved ? 0 : y < DRAG_EDGE ? -(DRAG_EDGE - y) : y > window.innerHeight - DRAG_EDGE ? y - (window.innerHeight - DRAG_EDGE) : 0
+      if (d) {
+        window.scrollBy(0, Math.max(-20, Math.min(20, d / 2)))
+        update()
+      }
+      frame = requestAnimationFrame(edge)
+    })
+    const root = document.documentElement
+    const was = { cursor: root.style.cursor, select: root.style.userSelect }
+    root.style.cursor = 'grabbing'
+    root.style.userSelect = 'none'
+    const end = (keep: boolean) => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('pointermove', move)
+      document.removeEventListener('pointerup', up)
+      document.removeEventListener('pointercancel', cancel)
+      document.removeEventListener('keydown', key, true)
+      root.style.cursor = was.cursor
+      root.style.userSelect = was.select
+      stop.current = null
+      setDrag(null)
+      if (keep && order.join() !== initial.join()) void save(order)
+    }
+    const up = () => end(true)
+    const cancel = () => end(false)
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return
+      ev.preventDefault()
+      ev.stopPropagation()
+      end(false)
+    }
+    document.addEventListener('pointermove', move)
+    document.addEventListener('pointerup', up)
+    document.addEventListener('pointercancel', cancel)
+    document.addEventListener('keydown', key, true)
+    stop.current = () => end(false)
+  }
+
+  const onKey = (e: React.KeyboardEvent, id: string) => {
+    const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
+    if (!d || drag) return
+    e.preventDefault()
+    const order = runsRef.current.map((r) => r.id)
+    const i = order.indexOf(id)
+    const j = i + d
+    if (i < 0 || j < 0 || j >= order.length) return
+    ;[order[i], order[j]] = [order[j], order[i]]
+    void save(order)
+    focusGrip(id)
+  }
+
+  const grip = (run: { id: string; title: string }) =>
+    runs.length > 1 && (
+      <button
+        type="button"
+        className={`absolute inset-y-0 left-0 flex w-3 cursor-grab touch-none justify-center pt-[15px] select-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal sm:w-4 ${drag?.id === run.id ? 'cursor-grabbing text-signal opacity-100' : 'text-ink-500 opacity-0 pointer-coarse:opacity-100 group-hover/cell:opacity-100 hover:text-ink-200'}`}
+        aria-label={`Move ${run.title}: drag, or use the arrow keys`}
+        title="Drag to move"
+        data-drag-handle={run.id}
+        onPointerDown={(e) => start(e, run.id)}
+        onKeyDown={(e) => onKey(e, run.id)}
+        // the context menu a long press opens would end a touch drag
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <GripIcon />
+      </button>
+    )
+
+  return { runs, dragging: drag?.id ?? null, grip }
+}
+
+function GripIcon() {
+  return (
+    <svg viewBox="0 0 6 10" className="h-2.5 w-1.5" fill="currentColor" aria-hidden>
+      <circle cx="1" cy="1" r="1" />
+      <circle cx="5" cy="1" r="1" />
+      <circle cx="1" cy="5" r="1" />
+      <circle cx="5" cy="5" r="1" />
+      <circle cx="1" cy="9" r="1" />
+      <circle cx="5" cy="9" r="1" />
+    </svg>
   )
 }

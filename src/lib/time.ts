@@ -25,3 +25,13 @@ export function fullDate(iso: string): string {
     minute: '2-digit',
   })
 }
+
+/**
+ * The date a run is shown with: when it was completed, else when it started, else when it was created,
+ * with a word saying which.
+ */
+export function runDate(run: { created_at: string; started_at: string | null; completed_at: string | null }): { iso: string; what: 'Completed' | 'Started' | 'Created' } {
+  if (run.completed_at) return { iso: run.completed_at, what: 'Completed' }
+  if (run.started_at) return { iso: run.started_at, what: 'Started' }
+  return { iso: run.created_at, what: 'Created' }
+}

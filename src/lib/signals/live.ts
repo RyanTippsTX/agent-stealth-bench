@@ -55,7 +55,7 @@ export function analyzeLive(obs: LiveObservation, startedAt: number, now = Date.
     created_at: new Date(startedAt).toISOString(),
     started_at: new Date(startedAt).toISOString(),
     completed_at: null,
-    pinned_at: null,
+    position: null,
     archived_at: null,
   }
   const a = analyzeRun(run, liveEvents(obs, now), now)

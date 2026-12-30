@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { redirect } from '@tanstack/react-router'
 import { randomBytes } from 'node:crypto'
+import type postgres from 'postgres'
 import { getSql } from './sql.server'
 import { getRequestOrigin } from './request.server'
 import { ensureUserId, getUserId } from './user.server'
@@ -10,6 +11,12 @@ import { PROMPT_TEMPLATE, buildPrompt, defaultRunTitle, runUrl } from '~/lib/pro
 import { newTaskPhrase } from '~/lib/task-phrase'
 
 // Every run query filters by user_id: that filter is the access check.
+
+const REORDER_MAX = 2000
+
+/** The position after the user's last run: the bottom of the matrix. */
+const nextPosition = (sql: postgres.Sql | postgres.TransactionSql, userId: string) =>
+  sql`(select coalesce(max(position), 0) + 1 from public.runs where user_id = ${userId})`
 
 const isUuid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)
 
@@ -23,13 +30,16 @@ export interface DashboardRun extends Run {
   eventCount: number
 }
 
-/** Works for everyone: a visitor without a user cookie just has no runs. Newest first. */
+/**
+ * Works for everyone: a visitor without a user cookie just has no runs. In the user's matrix order (by
+ * position, top first); runs without a position, if any, go last, oldest first.
+ */
 export const getDashboard = createServerFn({ method: 'GET' }).handler(async () => {
   const userId = await getUserId()
   const origin = getRequestOrigin()
   if (!userId) return { origin, runs: [] as DashboardRun[] }
   const sql = getSql()
-  const runs = (await sql`select * from public.runs where user_id = ${userId} order by created_at desc`) as unknown as Run[]
+  const runs = (await sql`select * from public.runs where user_id = ${userId} order by position nulls last, created_at, id`) as unknown as Run[]
   const events = runs.length
     ? ((await sql`select * from public.run_events where run_id in ${sql(runs.map((r) => r.id))} order by id`) as unknown as RunEvent[])
     : []
@@ -49,10 +59,10 @@ export const getDashboard = createServerFn({ method: 'GET' }).handler(async () =
 })
 
 /**
- * Creates a run right away: auto title "Run #N", its URL and the prompt that contains it.
- * A visitor without a user gets one here (a secret in an httpOnly cookie).
+ * Creates a run right away (nothing starts until its link is visited): auto title "Run #N" when the title
+ * is blank, its URL and the prompt that contains it. It goes to the bottom of the matrix. A visitor without
+ * a user gets one here (a secret in an httpOnly cookie).
  */
-/** Creates a run (nothing starts until its link is visited). A blank title gets the auto title "Run #N". */
 export const createRun = createServerFn({ method: 'POST' })
   .validator((d: { title?: string | null } | undefined) => {
     const t = String(d?.title ?? '').trim()
@@ -66,9 +76,10 @@ export const createRun = createServerFn({ method: 'POST' })
     const run = await getSql().begin(async (tx) => {
       const [u] = await tx`update public.users set runs_created = runs_created + 1 where id = ${userId} returning runs_created`
       const n = u.runs_created as number
+      // the update above locks the user's row, so two runs made at once can't take the same position
       const [r] = await tx`
-        insert into public.runs (user_id, number, title, token, prompt, prompt_template, task_code)
-        values (${userId}, ${n}, ${data.title ?? defaultRunTitle(n)}, ${token}, ${prompt}, ${PROMPT_TEMPLATE}, ${newTaskPhrase()})
+        insert into public.runs (user_id, number, title, token, prompt, prompt_template, task_code, position)
+        values (${userId}, ${n}, ${data.title ?? defaultRunTitle(n)}, ${token}, ${prompt}, ${PROMPT_TEMPLATE}, ${newTaskPhrase()}, ${nextPosition(tx, userId)})
         returning id`
       return r
     })
@@ -102,28 +113,45 @@ export const updateRun = createServerFn({ method: 'POST' })
     return { title, notes }
   })
 
-/**
- * Pin or unpin, archive or unarchive one of the caller's runs. Pinning stamps the time (latest pin sorts
- * first); archiving also unpins.
- */
-export const setRunPlacement = createServerFn({ method: 'POST' })
-  .validator((d: { runId: string; pinned?: boolean; archived?: boolean }) => {
+/** Archive or unarchive one of the caller's runs. An unarchived run goes back at the bottom of the matrix. */
+export const setRunArchived = createServerFn({ method: 'POST' })
+  .validator((d: { runId: string; archived: boolean }) => {
     if (!isUuid(d?.runId)) throw new Error('Bad run id')
-    if (typeof d.pinned !== 'boolean' && typeof d.archived !== 'boolean') throw new Error('Nothing to change')
-    return { runId: d.runId, pinned: d.pinned, archived: d.archived }
+    if (typeof d.archived !== 'boolean') throw new Error('Nothing to change')
+    return { runId: d.runId, archived: d.archived }
   })
   .handler(async ({ data }) => {
     const userId = await getUserId()
     if (!userId) throw new Error('Run not found')
     const sql = getSql()
-    const rows =
-      data.archived !== undefined
-        ? await sql`update public.runs
-            set archived_at = ${data.archived ? sql`now()` : null}, pinned_at = ${data.archived ? null : sql`pinned_at`}
-            where id = ${data.runId} and user_id = ${userId} returning id`
-        : await sql`update public.runs set pinned_at = ${data.pinned ? sql`now()` : null}
-            where id = ${data.runId} and user_id = ${userId} returning id`
+    const rows = data.archived
+      ? await sql`update public.runs set archived_at = now() where id = ${data.runId} and user_id = ${userId} returning id`
+      : await sql`update public.runs set archived_at = null, position = ${nextPosition(sql, userId)}
+          where id = ${data.runId} and user_id = ${userId} returning id`
     if (!rows.length) throw new Error('Run not found')
+    return { ok: true }
+  })
+
+/**
+ * Saves the matrix order: the caller's runs, top first. Each listed run takes its place in the list as its
+ * position; runs not listed (archived, or made elsewhere in the meantime) keep theirs, so one made
+ * meanwhile stays at the bottom. Ids that aren't the caller's are ignored.
+ */
+export const reorderRuns = createServerFn({ method: 'POST' })
+  .validator((d: { runIds: string[] }) => {
+    const ids = d?.runIds
+    if (!Array.isArray(ids) || !ids.length || ids.length > REORDER_MAX || !ids.every(isUuid)) throw new Error('Bad run order')
+    if (new Set(ids).size !== ids.length) throw new Error('Bad run order')
+    return { runIds: ids }
+  })
+  .handler(async ({ data }) => {
+    const userId = await getUserId()
+    if (!userId) throw new Error('Run not found')
+    const sql = getSql()
+    await sql`
+      update public.runs r set position = v.pos
+        from unnest(${sql.array(data.runIds)}::uuid[]) with ordinality as v(id, pos)
+       where r.id = v.id and r.user_id = ${userId}`
     return { ok: true }
   })
 

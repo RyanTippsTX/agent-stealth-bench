@@ -1,8 +1,9 @@
 /**
  * End-to-end check of the dashboard flow, driven through the real UI:
  * the home CTA lands on an empty dashboard; the "Test an agent" card creates a run and copies its prompt;
- * quick add (with its pending row) adds more; the matrix row menu renames, pins, archives and deletes;
- * archived runs list under the matrix and come back; the run page edits title + notes and shows the
+ * quick add (with its pending row) adds more; the matrix row menu renames, archives and deletes; rows
+ * drag (and arrow-key) into a new order, saved for the user; archived runs list under the matrix and come
+ * back at the bottom; the run page edits title + notes and shows the
  * prompt; a human completes a run, after which revisits change nothing; another browser can't see or
  * touch these runs; /signals shows every signal live.
  *
@@ -137,16 +138,61 @@ await page.press(`[data-run-row="${r1.id}"] [data-rename-input]`, 'Enter')
 await page.waitForTimeout(800)
 check('empty name reverts to the auto title', (await sql`select title from public.runs where id = ${r1.id}`)[0].title === 'Run #1')
 
-// 8. Pin: pinned runs on top, latest pin first; unpin puts it back in date order
-await rowMenu(r3.id, 'data-pin-run')
+// 8. Order: new runs went to the bottom; drag a row by its grip to move it, arrow keys on the grip too.
+// The order is saved for the user, so another browser with the same cookie sees it.
+const dbOrder = async () => (await sql`select id from public.runs where user_id = ${userId} and archived_at is null order by position`).map((r) => r.id)
+check('new runs get the next position, at the bottom', (await dbOrder()).join() === [r1.id, r2.id, r3.id].join())
+check('a waiting run shows its created date', (await page.getAttribute(`[data-run-row="${r1.id}"] [data-run-date]`, 'data-run-date')) === 'created')
+/** Drags a row's grip with the mouse, in steps, to the vertical middle of another row (plus `dy`). */
+async function dragRow(runId, toRunId, dy = 0) {
+  const row = page.locator(`[data-run-row="${runId}"]`)
+  await row.locator('td').first().hover()
+  const g = await page.locator(`[data-drag-handle="${runId}"]`).boundingBox()
+  const t = await page.locator(`[data-run-row="${toRunId}"]`).boundingBox()
+  await page.mouse.move(g.x + g.width / 2, g.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(g.x + g.width / 2, t.y + t.height / 2 + dy, { steps: 12 })
+  return () => page.mouse.up()
+}
+await page.mouse.move(5, 5)
+const gripHidden = (await page.locator(`[data-drag-handle="${r3.id}"]`).evaluate((e) => getComputedStyle(e).opacity)) === '0'
+await page.locator(`[data-run-row="${r3.id}"] td`).first().hover()
+await page.waitForTimeout(250)
+const gripShown = await page.locator(`[data-drag-handle="${r3.id}"]`).evaluate((e) => getComputedStyle(e).opacity)
+check('drag grip shows only on hover', gripHidden && gripShown === '1', gripShown)
+let drop = await dragRow(r3.id, r1.id, -8)
+check('dragging moves the row as it goes', (await rowIds()).join() === [r3.id, r1.id, r2.id].join() && (await page.locator(`[data-run-row="${r3.id}"][data-dragging]`).count()) === 1, JSON.stringify(await rowIds()))
+await shot(page, 'drag')
+await drop()
 await page.waitForTimeout(800)
-await rowMenu(r2.id, 'data-pin-run')
+check('dropping saves the order', (await dbOrder()).join() === [r3.id, r1.id, r2.id].join() && (await rowIds()).join() === [r3.id, r1.id, r2.id].join(), JSON.stringify(await dbOrder()))
+drop = await dragRow(r1.id, r2.id, 8)
+await page.keyboard.press('Escape')
+await drop()
+await page.waitForTimeout(500)
+check('Escape cancels a drag', (await rowIds()).join() === [r3.id, r1.id, r2.id].join() && (await dbOrder()).join() === [r3.id, r1.id, r2.id].join())
+await page.focus(`[data-drag-handle="${r2.id}"]`)
+await page.keyboard.press('ArrowUp')
 await page.waitForTimeout(800)
-check('pinned runs on top, latest pin first', (await rowIds()).join() === [r2.id, r3.id, r1.id].join(), JSON.stringify(await rowIds()))
-check('pinned rows are marked', (await page.locator('[data-pin-mark]').count()) === 2)
-await rowMenu(r2.id, 'data-unpin-run')
-await page.waitForTimeout(800)
-check('unpin returns the run to date order', (await rowIds()).join() === [r3.id, r1.id, r2.id].join(), JSON.stringify(await rowIds()))
+check('arrow up on the grip moves the row up one', (await dbOrder()).join() === [r3.id, r2.id, r1.id].join() && (await rowIds()).join() === [r3.id, r2.id, r1.id].join(), JSON.stringify(await rowIds()))
+check('the grip keeps focus after a keyboard move', await page.evaluate((id) => document.activeElement?.getAttribute('data-drag-handle') === id, r2.id))
+{
+  const other = await browser.newContext()
+  await other.addCookies([cookie])
+  const p2 = await other.newPage()
+  await p2.goto(`${BASE}/dashboard`, { waitUntil: 'networkidle' })
+  const ids2 = await p2.$$eval('[data-run-row]', (els) => els.map((e) => e.dataset.runRow))
+  check('another browser with the same user sees the same order', ids2.join() === [r3.id, r2.id, r1.id].join(), JSON.stringify(ids2))
+  await other.close()
+}
+check('no pin options left in the row menu', await (async () => {
+  const row = page.locator(`[data-run-row="${r1.id}"]`)
+  await row.locator('td').first().hover()
+  await row.locator('[data-row-menu]').click()
+  const n = await page.locator('[data-row-menu-list] [data-pin-run], [data-row-menu-list] [data-unpin-run]').count()
+  await page.keyboard.press('Escape')
+  return n === 0
+})())
 await shot(page, 'matrix')
 
 // 8b. Views: compact by default (every column fits at 1280), Detailed is remembered, the full page sheet
@@ -175,11 +221,11 @@ await page.click('[data-matrix-page-back]')
 await page.waitForURL('**/dashboard')
 await page.locator('[data-matrix]').waitFor()
 
-// 9. Archive: leaves the matrix (and its pin), lists under "Archived runs", comes back with Unarchive
+// 9. Archive: leaves the matrix, lists under "Archived runs", comes back with Unarchive at the bottom
 await rowMenu(r3.id, 'data-archive-run')
 await page.waitForTimeout(800)
-const [r3a] = await sql`select archived_at, pinned_at from public.runs where id = ${r3.id}`
-check('archive removes the run from the matrix and unpins it', !(await rowIds()).includes(r3.id) && !!r3a.archived_at && !r3a.pinned_at)
+const [r3a] = await sql`select archived_at from public.runs where id = ${r3.id}`
+check('archive removes the run from the matrix', !(await rowIds()).includes(r3.id) && !!r3a.archived_at)
 check('archive list starts collapsed', (await page.locator('[data-archive-toggle]').count()) === 1 && (await page.locator('[data-archived-run]').count()) === 0)
 await page.click('[data-archive-toggle]')
 check('archive list shows the run', (await page.locator(`[data-archived-run="${r3.id}"]`).count()) === 1)
@@ -189,6 +235,7 @@ await page.click(`[data-archived-run="${r3.id}"] [data-row-menu]`)
 await page.click('[data-row-menu-list] [data-unarchive-run]')
 await page.waitForTimeout(800)
 check('unarchive returns it to the matrix and hides the archive', (await rowIds()).includes(r3.id) && (await page.locator('[data-archive]').count()) === 0)
+check('an unarchived run goes to the bottom', (await rowIds()).join() === [r2.id, r1.id, r3.id].join() && (await dbOrder()).join() === [r2.id, r1.id, r3.id].join(), JSON.stringify(await rowIds()))
 
 // 10. Delete: Escape cancels, Enter confirms, no native dialogs
 await rowMenu(r3.id, 'data-delete-run')
@@ -349,6 +396,7 @@ check('revisits, pixels and re-submits record nothing', (await events()) === bef
 await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
 await page.waitForTimeout(800)
 check('dashboard shows the run completed, without Copy prompt', (await page.getAttribute(`[data-run-row="${r2.id}"] [data-run-state]`, 'data-run-state')) === 'completed' && (await page.locator(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`).count()) === 0)
+check('a completed run shows its completed date', (await page.getAttribute(`[data-run-row="${r2.id}"] [data-run-date]`, 'data-run-date')) === 'completed')
 const doneRow = {
   pill: await page.innerText(`[data-run-row="${r2.id}"] [data-run-state]`),
   score: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-score]`, 'data-result-score')),
