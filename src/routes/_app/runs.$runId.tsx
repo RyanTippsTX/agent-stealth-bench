@@ -2,7 +2,7 @@ import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { getRunDetail } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
-import { FoundLabel, RunStatusBadge, StatusPill } from '~/components/Status'
+import { ObservedLabel, RunStatusBadge, StatusPill } from '~/components/Status'
 import { ResultBadge, ResultLadder, ResultMethod, ResultReasons, ResultScale } from '~/components/Result'
 import { VisitStatus } from '~/components/PromptCard'
 import { RunFields, RunNotes, RunPrompt, RunTitleEdit } from '~/components/RunHeader'
@@ -325,7 +325,7 @@ function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
         <div className="min-w-0 flex-1">
           <div className="font-medium">{def.name}</div>
           <div className="text-sm text-ink-400 break-words">
-            {result && status !== 'na' && <FoundLabel />}
+            {result && status !== 'na' && <ObservedLabel />}
             {result?.summary ?? '—'}
           </div>
         </div>

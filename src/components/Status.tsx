@@ -50,12 +50,13 @@ export function VerdictLabel({ status, className = '' }: { status: SignalStatus;
 }
 
 /**
- * The lead-in of a result line, so it reads as what was seen and not as what the check looks for. Styled
- * like the explainer's "Checked by:" label: weight and a lighter ink set it apart from the text after it.
- * Not for a "not observed" line, which says why nothing was seen.
+ * The lead-in of a result line, so it reads as what was seen and not as what the check looks for. Same
+ * style as the text after it: the word does the work, and a bolder label outshone the result itself.
+ * "Observed" rather than "Found", which read oddly before something missing ("Found: Accept-Language
+ * missing"). Not for a "not observed" line, which says why nothing was seen.
  */
-export function FoundLabel() {
-  return <span className="font-medium text-ink-200" data-found>Found: </span>
+export function ObservedLabel() {
+  return <span data-observed-label>Observed: </span>
 }
 
 export function StatusPill({ status }: { status: SignalStatus }) {

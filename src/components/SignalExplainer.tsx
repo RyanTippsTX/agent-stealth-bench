@@ -4,7 +4,7 @@ import { CATEGORY_META, CONCLUSIVE_WEIGHT, REACH_META, SITE_KIND, enoughAlone, t
 import { EvidenceBox } from './Evidence'
 import { ExplainerSection } from './ExplainerSection'
 import { HoverTip } from './HoverTip'
-import { FoundLabel, VerdictLabel } from './Status'
+import { ObservedLabel, VerdictLabel } from './Status'
 
 /** One matrix cell's outcome, shown under the signal's title when the dialog is opened from a cell. */
 export interface ObservedSignal {
@@ -26,7 +26,7 @@ function Observed({ observed }: { observed: ObservedSignal }) {
   return (
     <section data-observed className="mt-2 mb-4 [overflow-wrap:anywhere]">
       <p className="text-sm leading-relaxed text-ink-300" data-observed-summary>
-        {result && result.status !== 'na' && <FoundLabel />}
+        {result && result.status !== 'na' && <ObservedLabel />}
         {result?.summary ?? 'No result yet: this run has not been visited.'}
       </p>
       <p className="mt-1 text-xs text-ink-500">

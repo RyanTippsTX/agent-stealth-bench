@@ -5,7 +5,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
 import { reorderRuns, setRunArchived, updateRun, type DashboardRun } from '~/server/data.functions'
-import { FoundLabel, RunStatusBadge, STATUS_STYLE, StatusGlyph, VerdictLabel } from './Status'
+import { ObservedLabel, RunStatusBadge, STATUS_STYLE, StatusGlyph, VerdictLabel } from './Status'
 import { ResultBadge, ResultMeter, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
 import { runDate, runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
@@ -889,7 +889,7 @@ function CellTip({
       ) : st ? (
         <>
           <p className="mt-0.5 text-ink-300">
-            {tip.status !== 'na' && <FoundLabel />}
+            {tip.status !== 'na' && <ObservedLabel />}
             {tip.summary}
           </p>
           <p className={`mt-1.5 ${onTap ? 'font-medium text-signal' : 'text-ink-500'}`}>{onTap ? 'Tap for details ›' : 'Click for details'}</p>
