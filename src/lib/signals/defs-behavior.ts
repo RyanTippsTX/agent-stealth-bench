@@ -96,7 +96,7 @@ export const behaviorSignals: SignalDef[] = [
       if (!clicks.length) return { status: 'pass', summary: 'Touch input (no cursor expected).' }
       // Automation APIs that "move" the mouse usually emit a single mousemove at the target; a hand emits many.
       const teleports = clicks.filter((c) => c.movesBefore < 3)
-      if (b.mouse.moves === 0) return { status: 'fail', summary: `${clicks.length} click(s), zero mouse movement on the whole page.` }
+      if (b.mouse.moves === 0) return { status: 'fail', summary: `${clicks.length} click${clicks.length === 1 ? '' : 's'}, zero mouse movement on the whole page.` }
       if (teleports.length === clicks.length) return { status: 'fail', summary: `Every click arrived with (almost) no mouse movement before it (${clicks.map((c) => c.movesBefore).join(', ')} moves in the prior second).` }
       if (teleports.length) return { status: 'warn', summary: `${teleports.length}/${clicks.length} clicks had (almost) no preceding movement.` }
       return { status: 'pass', summary: `${b.mouse.moves} mouse moves; every click had an approach path.` }
@@ -147,8 +147,8 @@ export const behaviorSignals: SignalDef[] = [
       const measured = b.clicks.filter((c) => c.dx !== null && c.dy !== null && !fromKeyboard(c) && !zero.includes(c))
       if (!measured.length && !zero.length) return na(b.clicks.some(fromKeyboard) ? 'Only keyboard clicks (Enter or Space), which have no position.' : 'No clicks on measured targets.')
       const centered = measured.filter((c) => Math.abs(c.dx!) <= 1 && Math.abs(c.dy!) <= 1)
-      if (zero.length) return { status: 'fail', summary: `${zero.length} click(s) at (0,0) — programmatic click().` }
-      if (measured.length && centered.length === measured.length) return { status: 'warn', summary: `All ${measured.length} click(s) within 1px of the element center.` }
+      if (zero.length) return { status: 'fail', summary: `${zero.length} click${zero.length === 1 ? '' : 's'} at (0,0) — programmatic click().` }
+      if (measured.length && centered.length === measured.length) return { status: 'warn', summary: `All ${measured.length} click${measured.length === 1 ? '' : 's'} within 1px of the element center.` }
       const avg = measured.reduce((a, c) => a + Math.hypot(c.dx!, c.dy!), 0) / measured.length
       return { status: 'pass', summary: `Average ${avg.toFixed(1)}px from center.` }
     },
@@ -170,7 +170,7 @@ export const behaviorSignals: SignalDef[] = [
       const holds = mouse.map((p) => p.holdMs).filter((h): h is number => h !== null)
       const evidence = { presses: mouse.length, pressure: mouse.map((p) => p.pressure), holdMs: holds }
       const zero = mouse.filter((p) => p.buttons !== 0 && p.pressure === 0)
-      if (zero.length) return { status: 'fail', summary: `${zero.length} press(es) with the button down but a pressure of 0, which a real mouse never reports.`, evidence }
+      if (zero.length) return { status: 'fail', summary: `${zero.length} press${zero.length === 1 ? '' : 'es'} with the button down but a pressure of 0, which a real mouse never reports.`, evidence }
       // warn only: 2 ms is far below any finger, but some trackpads' tap-to-click has not been measured here
       if (holds.length && holds.every((h) => h <= 2)) return { status: 'warn', summary: `Pressed and released in the same instant (${holds.map((h) => `${h} ms`).join(', ')}).`, evidence }
       return { status: 'pass', summary: holds.length ? `Pressure 0.5, held ${Math.round(median(holds))} ms (median).` : 'Pressure 0.5.', evidence }
@@ -192,7 +192,7 @@ export const behaviorSignals: SignalDef[] = [
       if (!b.inputs.length && !downs.length) return na('Nothing was typed in the page.')
       // pasting is what people do with codes, and no site holds it against them: there is just no typing to judge
       if (b.pastes > 0 && !downs.length) return { status: 'info', summary: 'The phrase was pasted, so there was no typing to judge.' }
-      if (insertsNoKey.length && !downs.length) return { status: 'fail', summary: `${insertsNoKey.length} text insertion(s) with no keyboard events (direct value set / insertText).` }
+      if (insertsNoKey.length && !downs.length) return { status: 'fail', summary: `${insertsNoKey.length} text insertion${insertsNoKey.length === 1 ? '' : 's'} with no keyboard events (direct value set / insertText).` }
       const gaps: number[] = []
       for (let i = 1; i < downs.length; i++) gaps.push(downs[i].t - downs[i - 1].t)
       const s = stats(gaps)
@@ -205,7 +205,7 @@ export const behaviorSignals: SignalDef[] = [
         return { status: 'fail', summary: `Typed ${downs.length} characters in ${Math.round(downs[downs.length - 1].t - downs[0].t)} ms (${Math.round(typical)} ms a key): faster than any typist.`, evidence }
       if (gaps.length >= 3 && s.cv < 0.1) return { status: 'fail', summary: `Metronome typing: ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms.`, evidence }
       if (gaps.length >= 3 && s.cv < 0.25) return { status: 'warn', summary: `Very even typing: ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms.`, evidence }
-      if (insertsNoKey.length) return { status: 'warn', summary: `${insertsNoKey.length} insertion(s) without a matching keydown.`, evidence }
+      if (insertsNoKey.length) return { status: 'warn', summary: `${insertsNoKey.length} insertion${insertsNoKey.length === 1 ? '' : 's'} without a matching keydown.`, evidence }
       return { status: 'pass', summary: `${downs.length} keys, ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms between keys.`, evidence }
     },
   },
@@ -269,7 +269,7 @@ export const behaviorSignals: SignalDef[] = [
       const s = b.scroll
       if (!s.events) return { status: b.footerSeenAt ? 'pass' : 'na', summary: b.footerSeenAt ? 'Footer visible without scrolling (tall viewport).' : 'Never scrolled.' }
       const inputs = s.wheel + s.touchMoves + s.keyScrolls
-      if (!inputs && s.bigJumps) return { status: 'fail', summary: `${s.events} scroll events, ${s.bigJumps} big jump(s), no wheel/touch/keyboard input — programmatic scrolling.` }
+      if (!inputs && s.bigJumps) return { status: 'fail', summary: `${s.events} scroll events, ${s.bigJumps} big jump${s.bigJumps === 1 ? '' : 's'}, no wheel/touch/keyboard input — programmatic scrolling.` }
       if (!inputs) return { status: 'warn', summary: `${s.events} scroll events with no wheel/touch/keyboard input behind them.` }
       return { status: 'pass', summary: `${s.events} scroll events driven by ${s.wheel} wheel, ${s.touchMoves} touch, ${s.keyScrolls} key inputs.` }
     },

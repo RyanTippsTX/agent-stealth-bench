@@ -57,9 +57,9 @@ export const jsSignals: SignalDef[] = [
       const done = ctx.completion?.request
       if (done && done.visitCookie === null)
         return { status: 'fail', summary: 'The request that finished the task came without the cookie the page set.', evidence: { later: later.length, kept } }
-      if (kept === 0) return { status: 'fail', summary: `None of the ${later.length} later request(s) carried the cookie the page set.` }
+      if (kept === 0) return { status: 'fail', summary: `None of the ${later.length} later request${later.length === 1 ? '' : 's'} carried the cookie the page set.` }
       if (kept < later.length) return { status: 'warn', summary: `${kept} of ${later.length} later requests carried the cookie the page set.` }
-      return { status: 'pass', summary: `All ${later.length} later request(s) carried the cookie the page set.` }
+      return { status: 'pass', summary: `All ${later.length} later request${later.length === 1 ? '' : 's'} carried the cookie the page set.` }
     },
   },
   {

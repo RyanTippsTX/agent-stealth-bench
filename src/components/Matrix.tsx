@@ -906,7 +906,11 @@ function CellTip({
         </>
       ) : st ? (
         <>
-          <p className="mt-0.5 text-ink-300">{tip.summary}</p>
+          <p className="mt-0.5 text-ink-300">
+            {/* "Not observed" summaries say why nothing was seen, so they get no lead-in */}
+            {tip.status !== 'na' && <span className="text-ink-500">Found: </span>}
+            {tip.summary}
+          </p>
           <p className={`mt-1.5 ${onTap ? 'font-medium text-signal' : 'text-ink-500'}`}>{onTap ? 'Tap for details ›' : 'Click for details'}</p>
         </>
       ) : (
