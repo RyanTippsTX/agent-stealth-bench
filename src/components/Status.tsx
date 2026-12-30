@@ -43,8 +43,8 @@ export function StatusPill({ status }: { status: SignalStatus }) {
  *  - waiting: the person's move. Cyan. It never times out.
  *  - in_progress: the agent is on the page. Yellow.
  *  - completed: nothing to do, so it is the quietest. Grey.
- *  - not_completed: the agent stopped before finishing, so the run is worth redoing; the tooltip says
- *    why. Red. When the task page itself broke it reads "Page error", also red.
+ *  - not_completed: the agent stopped before finishing, so the run is worth redoing. Red. When the task
+ *    page itself broke it reads "Page error", also red.
  */
 const PILL = {
   waiting: { label: 'Waiting for visit', tone: 'bg-signal/15 text-signal' },
@@ -54,18 +54,11 @@ const PILL = {
   page_error: { label: 'Page error', tone: 'bg-fail/15 text-fail' },
 } as const
 
-const PILL_DETAIL: Record<string, string> = {
-  waiting: 'Nobody has opened the link yet. Paste the prompt into your agent to start the run.',
-  in_progress: 'Your agent is on the page. This page updates until it finishes.',
-  completed: 'The task was finished.',
-}
-
 export function RunStatusBadge({ progress }: { progress: RunProgress }) {
   const { state, stopped } = progress
   const pill = PILL[stopped?.why === 'page_error' ? 'page_error' : state]
-  const detail = stopped ? `${stopped.text} ${stopped.action}` : PILL_DETAIL[state]
   return (
-    <span data-run-state={state} data-run-stop={stopped?.why} title={`${detail} (${progress.reached})`} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${pill.tone}`}>
+    <span data-run-state={state} data-run-stop={stopped?.why} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${pill.tone}`}>
       {pill.label}
     </span>
   )
