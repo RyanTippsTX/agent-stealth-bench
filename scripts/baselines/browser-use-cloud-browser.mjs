@@ -1,13 +1,13 @@
 /**
- * Baseline: the same scripted steps as playwright-chromium.mjs, in a Browser Use Cloud Browser (their
- * stealth Chrome on their servers, behind a US residential proxy) instead of Playwright's own Chromium.
- * Playwright drives it over CDP, so the browser and its network are the only difference from that
- * baseline: comparing the two shows what a stealth browser hides and what it can't.
+ * Baseline: the same scripted steps as playwright-chromium.mjs, in a Browser Use Cloud Browser (a Chrome
+ * Browser Use runs on its servers, set up to hide automation, behind a US residential proxy) instead of
+ * Playwright's own Chromium. Playwright drives it over CDP, so the browser and its network are the only
+ * difference from that baseline: comparing the two shows what their browser hides and what it can't.
  *
  * Create a run on the dashboard, then pass its link or the whole prompt:
  *
- *   node scripts/baselines/browser-use-stealth.mjs --check                 start a browser, print what it reports, stop it
- *   node scripts/baselines/browser-use-stealth.mjs "<run url or prompt>"   take the task once
+ *   node scripts/baselines/browser-use-cloud-browser.mjs --check                 start a browser, print what it reports, stop it
+ *   node scripts/baselines/browser-use-cloud-browser.mjs "<run url or prompt>"   take the task once
  *
  * Needs BROWSER_USE_API_KEY (in the environment or the repo's .env; create one in the Browser Use Cloud
  * dashboard). It is billed while the browser runs: the browser is started with a 5-minute limit and always

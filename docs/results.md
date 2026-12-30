@@ -71,7 +71,7 @@ The first version scored a run as the share of observed weight that looked autom
 | ChatGPT's cloud browser | 6 | Typed 20 characters in 127 ms, held each key for 4 ms, clicked with no mouse movement |
 | Browser Use cloud agent | 6 | Put the text in with no key events at all, clicked with no mouse movement |
 | Claude in Chrome | 6 | 19 of 20 gaps between keys under 5 ms, each key held for 0.1 ms |
-| Browser Use stealth browser, driven by a script | 12 | Filled in a form field no person can see, put the text in with no key events |
+| Browser Use Cloud Browser, driven by a script | 12 | Filled in a form field no person can see, put the text in with no key events |
 
 All four read as "low risk". Each had tells that a bot-protection product acts on by themselves, and dozens of passing checks had averaged them away. A site does not average: it acts when one rule is sure, or when a few moderate ones agree. The four results count the checks that failed, by who runs them, and never divide by the checks that passed.
 
@@ -86,7 +86,7 @@ Eight runs on the deployed app in December 2026: three by a person, five by agen
 | A person, Safari on an iPhone | 0, with one false warn | Looks human | Nothing flagged. The mouse path, button press and key hold checks do not apply to touch |
 | Stock Playwright driving headless Chrome | 60 | Nearly every site can tell | "Headless" in the User-Agent and `navigator.webdriver`, each conclusive |
 | ChatGPT's cloud browser | 6 | Many sites can tell | `mouse_presence`, `typing_rhythm`, `key_dwell` |
-| Browser Use stealth browser, driven by a Playwright script | 12 | Many sites can tell | `honeypot_field`, `mouse_presence`, `typing_rhythm` |
+| Browser Use Cloud Browser, driven by a Playwright script | 12 | Many sites can tell | `honeypot_field`, `mouse_presence`, `typing_rhythm` |
 | Browser Use cloud agent | 6 | Many sites can tell | `mouse_presence`, `typing_rhythm` |
 | Claude in Chrome | 6 | Many sites can tell | `typing_rhythm`, `key_dwell` |
 
