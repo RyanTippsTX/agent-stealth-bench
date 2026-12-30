@@ -7,7 +7,7 @@ import { HoverTip } from './HoverTip'
 import { reorderRuns, setRunArchived, updateRun, type DashboardRun } from '~/server/data.functions'
 import { RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
 import { ResultBadge, ResultMeter, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
-import { fullDate, runDate, runTime, timeAgo } from '~/lib/time'
+import { runDate, runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { useDeleteRun } from './DeleteRunButton'
 import { RowMenu } from './RowMenu'
@@ -381,9 +381,10 @@ export function Matrix({
                     <div className={inner}>
                     <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-400">
-                      <RunStatusBadge progress={run.analysis.progress} />
+                      {/* a finished run needs no pill: its result says it all */}
+                      {run.analysis.progress.state !== 'completed' && <RunStatusBadge progress={run.analysis.progress} />}
                       {/* completed, else started, else created; relative time differs between the server render and hydration */}
-                      <span className="whitespace-nowrap" title={`${date.what} ${fullDate(date.iso)}`} data-run-date={date.what.toLowerCase()} suppressHydrationWarning>
+                      <span className="whitespace-nowrap" data-run-date={date.what.toLowerCase()} suppressHydrationWarning>
                         {runTime(date.iso)}
                       </span>
                     </div>
@@ -907,6 +908,15 @@ function CellTip({
  * An info icon after the title when the run has notes; hovering or focusing it shows them. The bubble is
  * position: fixed so the matrix's scroll box can't clip it.
  */
+/** A note (Phosphor's "note" icon, MIT): marks a run that has notes, without looking like a warning. */
+function NoteIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 256 256" className={className} fill="currentColor" aria-hidden data-note-icon>
+      <path d="M88 96a8 8 0 0 1 8-8h64a8 8 0 0 1 0 16H96a8 8 0 0 1-8-8m8 40h64a8 8 0 0 0 0-16H96a8 8 0 0 0 0 16m32 16H96a8 8 0 0 0 0 16h32a8 8 0 0 0 0-16m96-104v108.69a15.86 15.86 0 0 1-4.69 11.31L168 219.31a15.86 15.86 0 0 1-11.31 4.69H48a16 16 0 0 1-16-16V48a16 16 0 0 1 16-16h160a16 16 0 0 1 16 16M48 208h104v-48a8 8 0 0 1 8-8h48V48H48Zm120-40v28.7l28.69-28.7Z" />
+    </svg>
+  )
+}
+
 function NotesHint({ notes }: { notes: string }) {
   const ref = useRef<HTMLButtonElement>(null)
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
@@ -920,7 +930,7 @@ function NotesHint({ notes }: { notes: string }) {
       <button
         ref={ref}
         type="button"
-        className="ml-0.5 inline-grid h-5 w-5 cursor-help place-items-center rounded align-middle -translate-y-0.5 text-ink-500 hover:text-signal focus-visible:outline-2 focus-visible:outline-signal"
+        className="ml-0.5 inline-grid h-5 w-5 cursor-default place-items-center rounded align-middle -translate-y-0.5 text-ink-500 hover:text-signal focus-visible:outline-2 focus-visible:outline-signal"
         aria-label={`Notes: ${notes}`}
         data-row-notes
         onMouseEnter={show}
@@ -928,7 +938,7 @@ function NotesHint({ notes }: { notes: string }) {
         onFocus={show}
         onBlur={hide}
       >
-        <InfoIcon className="h-3.5 w-3.5" />
+        <NoteIcon className="h-3.5 w-3.5" />
       </button>
       {at &&
         createPortal(
@@ -938,6 +948,9 @@ function NotesHint({ notes }: { notes: string }) {
           style={{ left: at.x, top: at.y }}
           data-notes-tooltip
         >
+          <div className="mb-1 text-[10px] font-semibold tracking-wider text-ink-400" data-notes-tooltip-title>
+            NOTES
+          </div>
           {notes}
         </div>,
           document.body,
@@ -1266,7 +1279,6 @@ function useRowOrder(given: DashboardRun[], tableRef: React.RefObject<HTMLTableE
         type="button"
         className={`absolute inset-y-0 left-0 flex w-3 cursor-grab touch-none justify-center pt-[15px] select-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-signal sm:w-4 ${dragging === run.id ? 'cursor-grabbing text-signal opacity-100' : 'text-ink-500 opacity-0 pointer-coarse:opacity-100 group-hover/cell:opacity-100 hover:text-ink-200'}`}
         aria-label={`Move ${run.title}: drag, or use the arrow keys`}
-        title="Drag to move"
         data-drag-handle={run.id}
         onPointerDown={(e) => start(e, run.id)}
         onKeyDown={(e) => onKey(e, run.id)}

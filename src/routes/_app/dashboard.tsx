@@ -12,11 +12,9 @@ import { useLiveRefresh } from '~/hooks/useLiveRefresh'
 import { copyText } from '~/components/PromptCard'
 import { RunStatusBadge } from '~/components/Status'
 import { useNewRun } from '~/hooks/useNewRun'
-import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { noteCopied, useWatching } from '~/lib/watch'
 import { SIGNALS } from '~/lib/signals'
 import { TITLE_MAX } from '~/lib/types'
-import { TIER_META } from '~/lib/tiers'
 
 export const Route = createFileRoute('/_app/dashboard')({
   loader: () => getDashboard(),
@@ -246,7 +244,7 @@ function Step({ n, title, active, done, children }: { n: number; title: string; 
 }
 
 /**
- * Archived runs, kept out of the way: a quiet, centered "Archived runs" toggle under the matrix that opens a
+ * Archived runs, kept out of the way (run, created, completed, stealth score, result): a quiet, centered "Archived runs" toggle under the matrix that opens a
  * plain table (no card, small dim text), as wide as its content and centered under the matrix.
  * Newest first; each row's ⋯ menu has Unarchive (back to the bottom of the matrix) and Delete.
  */
@@ -256,7 +254,7 @@ function Archive({ runs }: { runs: DashboardRun[] }) {
   const [open, setOpen] = useState(false)
   // 20 at a time; "Load more" adds the next 20
   const [shown, setShown] = useState(ARCHIVE_PAGE)
-  const th = 'py-2 pr-8 text-left text-[11px] font-medium uppercase tracking-wider whitespace-nowrap text-ink-500'
+  const th = 'py-2 pr-4 text-left text-[11px] font-medium uppercase tracking-wider whitespace-nowrap text-ink-500 sm:pr-8'
   return (
     <section className="-mt-2 flex flex-col items-center" data-archive>
       <button
@@ -277,10 +275,12 @@ function Archive({ runs }: { runs: DashboardRun[] }) {
           <thead className="border-b border-ink-800/70">
             <tr>
               <th className={`${th} pl-1`}>Run</th>
-              <th className={`${th} hidden sm:table-cell`}>Status</th>
-              <th className={th}>Created</th>
-              <th className={`${th} hidden md:table-cell`}>Detected as</th>
-              <th className={`${th} text-right`}>Result</th>
+              {/* phones leave out the dates */}
+              <th className={`${th} hidden sm:table-cell`}>Created</th>
+              <th className={`${th} hidden sm:table-cell`}>Completed</th>
+              {/* two lines on phones, so the column stays as narrow as its number */}
+              <th className={`${th} text-right max-sm:whitespace-normal`}>Stealth score</th>
+              <th className={th}>Result</th>
               <th aria-label="Actions" />
             </tr>
           </thead>
@@ -309,22 +309,25 @@ function ArchivedRun({ run }: { run: DashboardRun }) {
   const router = useRouter()
   const setArchived = useServerFn(setRunArchived)
   const { open: openDelete, dialog } = useDeleteRun(run, () => router.invalidate())
-  const { verdict, observed, progress } = run.analysis
-  const detected = observed ? TIER_META[observed.tier].label.replace(/^Detected (\w)/, (_, c: string) => c.toUpperCase()) : '—'
-  const td = 'py-2 pr-8 text-xs whitespace-nowrap text-ink-500'
+  const { verdict } = run.analysis
+  const td = 'py-2 pr-4 text-xs whitespace-nowrap text-ink-500 sm:pr-8'
   return (
     <tr data-archived-run={run.id}>
-      <td className="py-2 pr-8 pl-1">
-        <Link to="/runs/$runId" params={{ runId: run.id }} className="block max-w-64 min-w-40 truncate text-ink-300 hover:text-signal">
+      <td className="py-2 pr-4 pl-1 sm:pr-8">
+        <Link to="/runs/$runId" params={{ runId: run.id }} className="block max-w-64 min-w-32 truncate sm:min-w-40 text-ink-300 hover:text-signal">
           {run.title}
         </Link>
       </td>
-      <td className={`${td} hidden sm:table-cell`}>{RUN_STATE_LABEL[progress.state]}</td>
-      <td className={td} suppressHydrationWarning>
+      <td className={`${td} hidden sm:table-cell`} data-archived-created suppressHydrationWarning>
         {runTime(run.created_at)}
       </td>
-      <td className={`${td} hidden md:table-cell`}>{detected}</td>
-      <td className={`${td} text-right`} title={verdict.level === null ? undefined : verdict.meaning}>
+      <td className={`${td} hidden sm:table-cell`} data-archived-completed suppressHydrationWarning>
+        {run.completed_at ? runTime(run.completed_at) : '—'}
+      </td>
+      <td className={`${td} text-right tabular-nums`} data-archived-score>
+        {verdict.score ?? '—'}
+      </td>
+      <td className={`${td} max-sm:whitespace-normal`} title={verdict.level === null ? undefined : verdict.meaning} data-archived-result>
         {verdict.level === null && !verdict.pending ? '—' : verdict.label}
       </td>
       <td className="py-2 text-right">

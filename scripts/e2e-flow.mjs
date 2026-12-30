@@ -146,6 +146,11 @@ check('empty name reverts to the auto title', (await sql`select title from publi
 const dbOrder = async () => (await sql`select id from public.runs where user_id = ${userId} and archived_at is null order by position`).map((r) => r.id)
 check('new runs get the next position, at the bottom', (await dbOrder()).join() === [r1.id, r2.id, r3.id].join())
 check('a waiting run shows its created date', (await page.getAttribute(`[data-run-row="${r1.id}"] [data-run-date]`, 'data-run-date')) === 'created')
+check(
+  'no native tooltips on the drag grip, the date or the state pill',
+  (await page.locator(`[data-run-row="${r1.id}"] :is([data-drag-handle], [data-run-date], [data-run-state])[title]`).count()) === 0 &&
+    (await page.locator(`[data-run-row="${r1.id}"] :is([data-drag-handle], [data-run-date], [data-run-state])`).count()) === 3,
+)
 /** Drags a row by its grip with the mouse, in steps, until its top is at another row's top (plus `dy`). */
 async function dragRow(runId, toRunId, dy = 0) {
   const row = page.locator(`[data-run-row="${runId}"]`)
@@ -248,6 +253,16 @@ check('archive removes the run from the matrix', !(await rowIds()).includes(r3.i
 check('archive list starts collapsed', (await page.locator('[data-archive-toggle]').count()) === 1 && (await page.locator('[data-archived-run]').count()) === 0)
 await page.click('[data-archive-toggle]')
 check('archive list shows the run', (await page.locator(`[data-archived-run="${r3.id}"]`).count()) === 1)
+const archiveHeads = (await page.locator('#archived-runs thead th').allInnerTexts()).map((t) => t.trim()).filter(Boolean)
+const archivedRow = page.locator(`[data-archived-run="${r3.id}"]`)
+check(
+  'archive columns: Run, Created, Completed, Stealth score, Result; a waiting run has no completed date or score yet',
+  archiveHeads.join() === 'RUN,CREATED,COMPLETED,STEALTH SCORE,RESULT' &&
+    (await archivedRow.locator('[data-archived-completed]').innerText()).trim() === '—' &&
+    (await archivedRow.locator('[data-archived-score]').innerText()).trim() === '—' &&
+    /ago$/.test((await archivedRow.locator('[data-archived-created]').innerText()).trim()),
+  JSON.stringify(archiveHeads),
+)
 await shot(page, 'archive')
 await page.locator(`[data-archived-run="${r3.id}"]`).scrollIntoViewIfNeeded()
 await page.click(`[data-archived-run="${r3.id}"] [data-row-menu]`)
@@ -305,7 +320,14 @@ await shot(page, 'run-page-waiting')
 await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
 await page.waitForTimeout(800)
 await page.hover(`[data-run-row="${r2.id}"] [data-row-notes]`)
-check('matrix notes icon shows the notes on hover', (await page.locator('[data-notes-tooltip]').innerText()).includes('Pasted report'))
+check('a run with notes is marked with the note icon', (await page.locator(`[data-run-row="${r2.id}"] [data-row-notes] [data-note-icon]`).count()) === 1)
+check(
+  'matrix notes icon shows the notes on hover, under a NOTES title, with the ordinary cursor',
+  (await page.locator('[data-notes-tooltip]').innerText()).includes('Pasted report') &&
+    (await page.locator('[data-notes-tooltip-title]').innerText()).trim() === 'NOTES' &&
+    (await page.$eval(`[data-run-row="${r2.id}"] [data-row-notes]`, (e) => getComputedStyle(e).cursor)) === 'default',
+)
+await shot(page, 'notes-tooltip')
 
 // 13. A human takes the test by opening the link; then the run is frozen
 const [r2full] = await sql`select token, task_code from public.runs where id = ${r2.id}`
@@ -414,10 +436,9 @@ check('revisits, pixels and re-submits record nothing', (await events()) === bef
 
 await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
 await page.waitForTimeout(800)
-check('dashboard shows the run completed, without Copy prompt', (await page.getAttribute(`[data-run-row="${r2.id}"] [data-run-state]`, 'data-run-state')) === 'completed' && (await page.locator(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`).count()) === 0)
+check('dashboard shows the run completed: no pill, no Copy prompt', (await page.locator(`[data-run-row="${r2.id}"] [data-run-state]`).count()) === 0 && (await page.locator(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`).count()) === 0)
 check('a completed run shows its completed date', (await page.getAttribute(`[data-run-row="${r2.id}"] [data-run-date]`, 'data-run-date')) === 'completed')
 const doneRow = {
-  pill: await page.innerText(`[data-run-row="${r2.id}"] [data-run-state]`),
   score: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-score]`, 'data-result-score')),
   level: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-level]`, 'data-result-level')),
   shown: (await page.innerText(`[data-run-row="${r2.id}"] [data-result-cell]`)).trim(),
@@ -425,7 +446,24 @@ const doneRow = {
   head: (await page.innerText('[data-result-header]')).trim().replace(/\s+/g, ' ').toLowerCase(),
 }
 const band = { 1: [61, 100], 2: [41, 60], 3: [21, 40], 4: [0, 20] }[doneRow.level]
-check('a finished run has a "Completed" pill, and a stealth score in the range its result sets, as the number alone', doneRow.pill === 'Completed' && doneRow.head === 'stealth score' && !!band && doneRow.score >= band[0] && doneRow.score <= band[1] && doneRow.shown === String(doneRow.score) && doneRow.meters === 0, JSON.stringify(doneRow))
+check('a finished run has a stealth score in the range its result sets, as the number alone', doneRow.head === 'stealth score' && !!band && doneRow.score >= band[0] && doneRow.score <= band[1] && doneRow.shown === String(doneRow.score) && doneRow.meters === 0, JSON.stringify(doneRow))
+// archived, a finished run lists its completed date, its stealth score and its result
+await rowMenu(r2.id, 'data-archive-run')
+await page.waitForTimeout(800)
+await page.click('[data-archive-toggle]')
+{
+  const row = page.locator(`[data-archived-run="${r2.id}"]`)
+  const got = {
+    completed: (await row.locator('[data-archived-completed]').innerText()).trim(),
+    score: (await row.locator('[data-archived-score]').innerText()).trim(),
+    result: (await row.locator('[data-archived-result]').innerText()).trim(),
+  }
+  check('an archived finished run shows when it was completed, its stealth score and its result', /ago$/.test(got.completed) && got.score === String(doneRow.score) && got.result.length > 3 && got.result !== '—', JSON.stringify(got))
+  await shot(page, 'archive-completed')
+  await row.locator('[data-row-menu]').click()
+  await page.click('[data-row-menu-list] [data-unarchive-run]')
+  await page.waitForTimeout(800)
+}
 await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
 await page.waitForSelector('[data-prompt-text]')
 const meter = {
