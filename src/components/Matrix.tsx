@@ -463,6 +463,19 @@ export function Matrix({
 
 const QUIET_INFO = { bg: 'bg-ink-700/70', text: 'text-ink-400' }
 
+/**
+ * A cell tooltip's verdict, shown above the signal's name. Many names state what a human does ("Mouse button
+ * press is physical"), so read first they sound like the finding; with the verdict ahead of them they read
+ * as the check: "Failed check: mouse button press is physical", then what was seen.
+ */
+const TIP_VERDICT: Record<SignalStatus, string> = {
+  pass: 'Passed check',
+  warn: 'Warning',
+  fail: 'Failed check',
+  info: 'Info only, not scored',
+  na: 'Not observed',
+}
+
 function CardFrame({ children }: { children: React.ReactNode }) {
   return (
     <div className="card overflow-hidden">
@@ -855,10 +868,13 @@ function CellTip({
       data-tappable={onTap ? '' : undefined}
       onClick={onTap}
     >
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="font-medium text-ink-100">{tip.name}</span>
-        {st && <span className={`shrink-0 font-medium ${st.text}`}>{st.label}</span>}
-      </div>
+      {tip.status && st && (
+        <p className={`mb-0.5 flex items-center gap-1.5 text-[0.625rem] font-semibold uppercase tracking-wider ${st.text}`} data-tip-verdict={tip.status}>
+          <StatusGlyph status={tip.status} />
+          {TIP_VERDICT[tip.status]}
+        </p>
+      )}
+      <p className="font-medium text-ink-100">{tip.name}</p>
       {tip.body ? (
         tip.body
       ) : tip.list ? (
