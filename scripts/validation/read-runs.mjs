@@ -8,9 +8,8 @@
  *   ... --evidence id1,id2     also print the evidence for the named signals
  *   ... --raw kind1,kind2      also print the raw events of the named kinds
  *
- * Needs DATABASE_URL (in the environment or the repo's .env). Dev, previews and production share one
- * database, so this reads production data. With ASB_USER_COOKIE set too, only that owner's runs are read
- * (run numbers are per owner); without it, runs of every user.
+ * Needs DATABASE_URL (in the environment or the repo's .env). With ASB_USER_COOKIE set too, only that
+ * user's runs are read (run numbers are per user); without it, runs of every user.
  */
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
