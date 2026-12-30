@@ -12,6 +12,7 @@ Built for a Supabase hackathon. The docs:
 - [`docs/advanced-signals.md`](docs/advanced-signals.md): the signals added since, what a complete set would need, and what was measured.
 - [`docs/results.md`](docs/results.md): how a run gets one of its four results, and how the first runs against real agents came out.
 - [`docs/device-fingerprinting.md`](docs/device-fingerprinting.md): what survives a change of browser, and how the demo uses it.
+- [`docs/validation-runs.md`](docs/validation-runs.md): the fixed set of agents, scripts and people to run after a big change, and how to do a round.
 
 ## Stack
 
@@ -44,7 +45,9 @@ DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres pnpm e2e:flow   # the 
 
 ### Baselines
 
-[`scripts/baselines/`](scripts/baselines) holds fixed automations to take a run the same way each time, so a change to the benchmark can be checked against a client whose behavior is known. They are examples to run by hand against a run you created, not part of the build or the tests. `playwright-chromium.mjs` is the simplest bot: a plain Playwright script in Playwright's own headless Chromium, which should score worse than anything else benchmarked.
+[`scripts/baselines/`](scripts/baselines) holds fixed automations to take a run the same way each time, so a change to the benchmark can be checked against a client whose behavior is known. They are examples to run by hand against a run you created, not part of the build or the tests. `playwright-chromium.mjs` is the simplest bot: a plain Playwright script in Playwright's own headless Chromium, which should score worse than anything else benchmarked. `browser-use-stealth.mjs` takes the same steps in Browser Use's hosted stealth Chrome, and `browser-use-agent.mjs` hands the prompt to Browser Use's own cloud agent.
+
+[`docs/validation-runs.md`](docs/validation-runs.md) lists the visitors to run the benchmark against after a big change, and how a coding agent can do most of a round. [`scripts/validation/`](scripts/validation) has its helpers: `new-run.mjs` creates a run on your dashboard and prints its prompt, and `read-runs.mjs` reads runs from the database, read-only, and scores them with the checkout's code.
 
 ## How it works
 
