@@ -4,7 +4,7 @@ import { CATEGORY_META, CONCLUSIVE_WEIGHT, REACH_META, SITE_KIND, enoughAlone, t
 import { EvidenceBox } from './Evidence'
 import { ExplainerSection } from './ExplainerSection'
 import { HoverTip } from './HoverTip'
-import { StatusPill } from './Status'
+import { ObservedLabel, VerdictLabel } from './Status'
 
 /** One matrix cell's outcome, shown under the signal's title when the dialog is opened from a cell. */
 export interface ObservedSignal {
@@ -17,21 +17,18 @@ export interface ObservedSignal {
 }
 
 /**
- * The run's verdict for this signal, right under the title: pill + one-line result, then which run it
- * was. No card around it, so it reads like the signal's row on the run page.
+ * What the run found for this signal, right under the title: the one-line result, then which run it was.
+ * The verdict itself goes above the title (VerdictLabel), as in the cell's tooltip: a pill in front of
+ * this line read as if the line were what the check wanted and the run had failed to do it.
  */
 function Observed({ observed }: { observed: ObservedSignal }) {
   const { result } = observed
   return (
     <section data-observed className="mt-2 mb-4 [overflow-wrap:anywhere]">
-      <div className="flex items-start gap-2.5">
-        <span className="shrink-0" data-observed-status={result?.status ?? 'na'}>
-          <StatusPill status={result?.status ?? 'na'} />
-        </span>
-        <p className="pt-px text-sm leading-relaxed text-ink-200" data-observed-summary>
-          {result?.summary ?? 'No result yet: this run has not been visited.'}
-        </p>
-      </div>
+      <p className="text-sm leading-relaxed text-ink-300" data-observed-summary>
+        {result && result.status !== 'na' && <ObservedLabel />}
+        {result?.summary ?? 'No result yet: this run has not been visited.'}
+      </p>
       <p className="mt-1 text-xs text-ink-500">
         <span className="text-ink-400" data-observed-run>{observed.runTitle}</span>
         <span className="mx-1.5 text-ink-600">·</span>
@@ -139,6 +136,7 @@ export function SignalExplainer({
   def,
   headingLevel = 3,
   showTitle = true,
+  beforeTitle,
   afterTitle,
   evidence,
 }: {
@@ -146,7 +144,9 @@ export function SignalExplainer({
   headingLevel?: 2 | 3
   /** off on /signals and the run page, where the signal's row already shows its name */
   showTitle?: boolean
-  /** shown right under the title (the matrix dialog's verdict for the run) */
+  /** shown right above the title (the matrix dialog's verdict for the run) */
+  beforeTitle?: React.ReactNode
+  /** shown right under the title (the matrix dialog's result for the run) */
   afterTitle?: React.ReactNode
   /** the raw-data box (an EvidenceBox), placed after "What this is" so the data means something by then */
   evidence?: React.ReactNode
@@ -155,6 +155,7 @@ export function SignalExplainer({
   // one text size of its own, so it reads the same wherever it is placed
   return (
     <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
+      {showTitle && beforeTitle}
       {showTitle && (
         <div className="flex items-baseline justify-between gap-3">
           <H className="font-display text-lg font-semibold" data-signal-title>{def.name}</H>
@@ -250,6 +251,7 @@ export function SignalDialog({
             <SignalExplainer
               def={def}
               headingLevel={2}
+              beforeTitle={observed && <VerdictLabel status={observed.result?.status ?? 'na'} className="mb-1 text-xs" />}
               afterTitle={observed && <Observed observed={observed} />}
               evidence={observed && <EvidenceBox label="Observed in this run" evidence={observed.result?.evidence} />}
             />

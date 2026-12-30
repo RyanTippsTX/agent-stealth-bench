@@ -402,7 +402,7 @@ async function matrixCells() {
   await dlg.waitFor({ timeout: 5000 })
   const observed = {
     title: (await dlg.locator('[data-signal-title]').textContent())?.trim(),
-    status: await dlg.locator('[data-observed-status]').getAttribute('data-observed-status'),
+    status: await dlg.locator('[data-verdict]').getAttribute('data-verdict'),
     summary: (await dlg.locator('[data-observed-summary]').textContent())?.trim(),
     runLink: await dlg.locator('[data-observed-run-link]').getAttribute('href'),
     seeAll: await dlg.locator('[data-see-all-signals]').count(), // a cell's dialog links to the run instead

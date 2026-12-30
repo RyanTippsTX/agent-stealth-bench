@@ -5,7 +5,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
 import { reorderRuns, setRunArchived, updateRun, type DashboardRun } from '~/server/data.functions'
-import { RunStatusBadge, STATUS_STYLE, StatusGlyph } from './Status'
+import { ObservedLabel, RunStatusBadge, STATUS_STYLE, StatusGlyph, VerdictLabel } from './Status'
 import { ResultBadge, ResultMeter, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
 import { runDate, runTime, timeAgo } from '~/lib/time'
 import { RUN_STATE_LABEL } from '~/lib/run-progress'
@@ -855,10 +855,8 @@ function CellTip({
       data-tappable={onTap ? '' : undefined}
       onClick={onTap}
     >
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="font-medium text-ink-100">{tip.name}</span>
-        {st && <span className={`shrink-0 font-medium ${st.text}`}>{st.label}</span>}
-      </div>
+      {tip.status && <VerdictLabel status={tip.status} className="mb-0.5 text-[0.625rem]" />}
+      <p className="font-medium text-ink-100">{tip.name}</p>
       {tip.body ? (
         tip.body
       ) : tip.list ? (
@@ -890,7 +888,10 @@ function CellTip({
         </>
       ) : st ? (
         <>
-          <p className="mt-0.5 text-ink-300">{tip.summary}</p>
+          <p className="mt-0.5 text-ink-300">
+            {tip.status !== 'na' && <ObservedLabel />}
+            {tip.summary}
+          </p>
           <p className={`mt-1.5 ${onTap ? 'font-medium text-signal' : 'text-ink-500'}`}>{onTap ? 'Tap for details ›' : 'Click for details'}</p>
         </>
       ) : (

@@ -50,7 +50,7 @@ export const automationSignals: SignalDef[] = [
     evaluate(ctx) {
       const fp = ctx.fingerprint
       if (!fp) return noFp()
-      if (fp.automationGlobals.length) return { status: 'fail', summary: `Found: ${fp.automationGlobals.slice(0, 5).join(', ')}`, evidence: { globals: fp.automationGlobals } }
+      if (fp.automationGlobals.length) return { status: 'fail', summary: `${fp.automationGlobals.length} automation global${fp.automationGlobals.length === 1 ? '' : 's'} present (${fp.automationGlobals.slice(0, 5).join(', ')}).`, evidence: { globals: fp.automationGlobals } }
       return { status: 'pass', summary: 'No known automation globals found.' }
     },
   },

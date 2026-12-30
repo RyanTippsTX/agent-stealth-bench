@@ -26,6 +26,39 @@ export function StatusGlyph({ status }: { status: SignalStatus }) {
   return <span data-status-glyph={status}>{STATUS_STYLE[status].glyph}</span>
 }
 
+const VERDICT_LABEL: Record<SignalStatus, string> = {
+  pass: 'Passed check',
+  warn: 'Warning',
+  fail: 'Failed check',
+  info: 'Info only, not scored',
+  na: 'Not observed',
+}
+
+/**
+ * One run's verdict on a signal, as a small label to put above the signal's name (cell tooltip, signal
+ * dialog). Many names state what a human does ("Mouse button press is physical"), so read first they sound
+ * like the finding; with the verdict ahead of them they read as the check: "Failed check: mouse button
+ * press is physical". Where a pill already heads a whole row (run page, /signals) the pill does this job.
+ */
+export function VerdictLabel({ status, className = '' }: { status: SignalStatus; className?: string }) {
+  return (
+    <p className={`flex items-center gap-1.5 font-semibold uppercase tracking-wider ${STATUS_STYLE[status].text} ${className}`} data-verdict={status}>
+      <StatusGlyph status={status} />
+      {VERDICT_LABEL[status]}
+    </p>
+  )
+}
+
+/**
+ * The lead-in of a result line, so it reads as what was seen and not as what the check looks for. Same
+ * style as the text after it: the word does the work, and a bolder label outshone the result itself.
+ * "Observed" rather than "Found", which read oddly before something missing ("Found: Accept-Language
+ * missing"). Not for a "not observed" line, which says why nothing was seen.
+ */
+export function ObservedLabel() {
+  return <span data-observed-label>Observed: </span>
+}
+
 export function StatusPill({ status }: { status: SignalStatus }) {
   const s = STATUS_STYLE[status]
   return (
