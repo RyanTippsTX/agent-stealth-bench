@@ -44,7 +44,7 @@ DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres pnpm e2e:flow   # the 
 
 ### Baselines
 
-[`scripts/baselines/`](scripts/baselines) holds fixed automations to take a run the same way each time, so a change to the benchmark can be checked against a client whose behavior is known. They are examples to run by hand against a run you created, not part of the build or the tests. `playwright-chromium.mjs` is the simplest bot: a plain Playwright script in Playwright's own headless Chromium, which should score worse than anything else benchmarked. `browser-use-cloud-browser.mjs` takes the same steps in a Browser Use Cloud Browser, their hosted Chrome, and `browser-use-agent.mjs` hands the prompt to Browser Use's own cloud agent.
+[`scripts/baselines/`](scripts/baselines) holds fixed automations to take a run the same way each time, so a change to the benchmark can be checked against a client whose behavior is known. They are examples to run by hand against a run you created, not part of the build or the tests. `playwright-chromium.mjs` is the simplest bot: a plain Playwright script in Playwright's own headless Chromium, which should score worse than anything else benchmarked. `browser-use-cloud-browser.mjs` takes the same steps in a Browser Use Cloud Browser, their hosted Chrome, `browser-use-agent.mjs` hands the prompt to Browser Use's own cloud agent, and `browserbase-agent.mjs` hands it to Browserbase's hosted agent.
 
 [`scripts/validation/`](scripts/validation) has two helpers for a round of runs: `new-run.mjs` creates a run on your dashboard and prints its prompt, and `read-runs.mjs` reads runs from the database, read-only, and scores them with the checkout's code.
 
