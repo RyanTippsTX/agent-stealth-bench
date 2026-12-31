@@ -355,3 +355,58 @@ describe('what the visitor did is read up to the finish', () => {
     expect(seen(evs).scroll.events).toBe(3)
   })
 })
+
+describe('a result is shown once nothing can change it', () => {
+  const V = 'bbbbbbbbbbbb'
+  const loaded = browserVisit(0, V).slice(0, 4)
+  const rtc: [number, string, Record<string, any>] = [1, 'webrtc', { supported: true, srflx: [], candidates: { host: 1, srflx: 0, relay: 0, other: 0 }, ended: 'complete', ms: 300, _v: V }]
+  const none = { total: 0, local: 0, names: [], changedAt: null }
+  const finish = (sec: number, b: Record<string, any>): [number, string, Record<string, any>] => [sec, 'task_complete', { method: 'js', decoy: false, hidden: '', _v: V, behavior: b, request: follow(V, 'complete') }]
+  const byLink = (sec: number, visit: string): [number, string, Record<string, any>] => [sec, 'task_complete', { method: 'get', via: 'link', _v: visit, request: follow(visit, 'submit') }]
+  /** the run as the dashboard reads it `sec` seconds after it was created */
+  const at = (sec: number, evs: RunEvent[]) => {
+    const a = analyzeRun(run, evs, T0 + sec * 1000)
+    return { state: a.progress.state, score: a.verdict.score, pending: a.verdict.pending }
+  }
+
+  it('at once, when everything the page reads was in before the finish', () => {
+    const evs = events(...loaded, rtc, finish(20, behavior({ elapsedMs: 20000 })))
+    expect(at(20.1, evs)).toMatchObject({ state: 'completed', pending: false, score: expect.any(Number) })
+  })
+
+  it('waits for the voices when the task was finished before the browser listed them, and only until they arrive', () => {
+    const early = [...loaded, rtc, finish(2, behavior({ elapsedMs: 2000, voices: none }))]
+    expect(at(2.5, events(...early))).toEqual({ state: 'in_progress', score: null, pending: true })
+    const arrived = events(...early, [3, 'behavior', { ...behavior({ elapsedMs: 3000 }), _v: V }])
+    expect(at(3.1, arrived).state).toBe('completed')
+    // they never arrive: the record closes anyway
+    expect(at(7.1, events(...early)).state).toBe('completed')
+  })
+
+  it('shows the same result afterwards whatever arrives late', () => {
+    const early = [...loaded, rtc, finish(2, behavior({ elapsedMs: 2000, voices: none }))]
+    const late = events(...early, [9, 'behavior', { ...behavior({ elapsedMs: 9000 }), _v: V }], [9, 'fingerprint', { ...fingerprint(), webdriver: true, _v: V }])
+    expect(at(60, late)).toEqual(at(7.1, events(...early)))
+  })
+
+  it('does not wait for a reading the page said it could not take', () => {
+    const noRtc = [...loaded, finish(20, behavior({ elapsedMs: 20000 }))]
+    expect(at(20.1, events(...noRtc)).state).toBe('in_progress')
+    expect(at(20.1, events(...loaded, [1, 'client_error', { where: 'webrtc', message: 'x', _v: V }], finish(20, behavior({ elapsedMs: 20000 })))).state).toBe('completed')
+  })
+
+  it('does not wait for a page that ran no script', () => {
+    const evs = events([0, 'server_request', curlPage('aaaaaaaaaaaa')], byLink(8, 'aaaaaaaaaaaa'))
+    expect(at(8.1, evs).state).toBe('completed')
+  })
+
+  it('does not wait for a page that has unloaded, when the finish came by another route', () => {
+    // a browser reports the tab hidden just after the unload, so one more snapshot follows the last
+    const gone = events(...loaded, [1.5, 'behavior', { ...behavior({ elapsedMs: 1500, final: true, voices: none }), _v: V }], [1.5, 'behavior', { ...behavior({ elapsedMs: 1501, voices: none }), _v: V }], byLink(12, V))
+    expect(at(12.1, gone).state).toBe('completed')
+    // a page that may still be open gets the moment its last snapshot needs
+    const open = events(...loaded, [5, 'behavior', { ...behavior({ elapsedMs: 5000 }), _v: V }], byLink(12, V))
+    expect(at(12.1, open).state).toBe('in_progress')
+    expect(at(17.1, open).state).toBe('completed')
+  })
+})

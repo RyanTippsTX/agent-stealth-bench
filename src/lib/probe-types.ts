@@ -246,6 +246,7 @@ export function voicesSettled(b: { voices?: VoiceReading | null; elapsedMs: numb
 
 export interface BehaviorData {
   elapsedMs: number
+  /** the page's last word: sent with the submission, after it, or as the page unloaded */
   final: boolean
   mouse: { moves: number; untrustedMoves: number; points: [number, number, number][] }
   clicks: ClickRecord[]

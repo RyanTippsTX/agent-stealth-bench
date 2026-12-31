@@ -135,7 +135,8 @@ function RunPage() {
     const onHide = () => {
       if (document.visibilityState === 'hidden') flush(true)
     }
-    const onPageHide = () => flush(true)
+    // always sent, and marked as the last: a finish that comes later by another route need not wait for more
+    const onPageHide = () => send('behavior', rec.snapshot(true), true)
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', onPageHide)
     const stopFlushing = () => {
