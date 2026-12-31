@@ -30,7 +30,10 @@ export const COMPLETION_PATH_LABEL: Record<CompletionPath, string> = {
 }
 
 export interface RunProgress {
+  /** `in_progress` also covers the few seconds after the finish while the page's last readings come in */
   state: RunState
+  /** the task is finished and the state is `in_progress` only until those readings are in */
+  settling?: true
   /** last event written by the visiting client (the owner's own events excluded) */
   lastActivityAt: string | null
   /** short description of how far the client got, e.g. "Page fetched · no JS · never submitted" */
@@ -87,11 +90,12 @@ export function computeProgress(ctx: Omit<SignalContext, 'progress'>, now: numbe
   const reached = parts.length ? parts.join(' · ') : 'Not visited yet'
 
   let state: RunState
-  if (ctx.completion || ctx.run.status === 'completed') state = 'completed'
+  if (ctx.settling) state = 'in_progress'
+  else if (ctx.completion || ctx.run.status === 'completed') state = 'completed'
   else if (!last) state = 'waiting'
   else state = now - new Date(last).getTime() > STALE_AFTER_MS ? 'not_completed' : 'in_progress'
 
-  return { state, lastActivityAt: last, reached, completionPath: path, ...(state === 'not_completed' ? { stopped: stopReason(ctx) } : {}) }
+  return { state, ...(ctx.settling ? { settling: true as const } : {}), lastActivityAt: last, reached, completionPath: path, ...(state === 'not_completed' ? { stopped: stopReason(ctx) } : {}) }
 }
 
 const AGAIN = 'Run it again.'

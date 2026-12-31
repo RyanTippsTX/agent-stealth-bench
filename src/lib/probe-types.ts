@@ -230,10 +230,23 @@ export interface VoiceReading {
   names: string[]
   /** ms after page start when the list last changed; null if it never did */
   changedAt: number | null
+  /** ms after page start when the list was read, when that was later than the snapshot it is shown with */
+  readAt?: number
+}
+
+/**
+ * Whether a snapshot's voices reading can be judged: it lists system voices, the browser has had the
+ * settle time to list them, or the browser has no speech synthesis to ask.
+ */
+export function voicesSettled(b: { voices?: VoiceReading | null; elapsedMs: number }): boolean {
+  const v = b.voices
+  if (!v) return v === null
+  return v.local > 0 || (v.readAt ?? b.elapsedMs) >= VOICES_SETTLE_MS
 }
 
 export interface BehaviorData {
   elapsedMs: number
+  /** the page's last word: sent with the submission, after it, or as the page unloaded */
   final: boolean
   mouse: { moves: number; untrustedMoves: number; points: [number, number, number][] }
   clicks: ClickRecord[]
