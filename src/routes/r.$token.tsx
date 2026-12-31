@@ -98,6 +98,8 @@ function RunPage() {
   const slidRef = useRef(false)
   const hiddenRef = useRef<HTMLInputElement>(null)
   const recorderRef = useRef<Recorder | null>(null)
+  /** ends the recording once the task is finished */
+  const stopRecordingRef = useRef<(() => void) | null>(null)
   /** presses of Finish that did not finish the task, and when the last one was */
   const shortRef = useRef({ n: 0, at: -1e9 })
   const evUrl = `/api/ev/${token}`
@@ -136,6 +138,17 @@ function RunPage() {
     const onPageHide = () => flush(true)
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', onPageHide)
+    const stopFlushing = () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', onPageHide)
+    }
+    // The submission carried the record of the visit, so nothing more is sent, except the voices when
+    // the browser had not listed them yet.
+    stopRecordingRef.current = () => {
+      stopFlushing()
+      rec.stop((last) => send('behavior', last))
+    }
     // 3. environment fingerprint
     if (first) collectFingerprint()
       .then((fp) => send('fingerprint', fp))
@@ -145,9 +158,7 @@ function RunPage() {
       .then((w) => send('webrtc', w))
       .catch((e) => send('client_error', { where: 'webrtc', message: String(e?.message ?? e) }))
     return () => {
-      clearInterval(interval)
-      document.removeEventListener('visibilitychange', onHide)
-      window.removeEventListener('pagehide', onPageHide)
+      stopFlushing()
       window.removeEventListener('error', onError)
       window.removeEventListener('unhandledrejection', onError)
       rec.dispose()
@@ -171,7 +182,10 @@ function RunPage() {
         }),
       })
       const j = await res.json()
-      if (j.ok) setState({ kind: 'ok', at: 'bottom' })
+      if (j.ok) {
+        stopRecordingRef.current?.()
+        setState({ kind: 'ok', at: 'bottom' })
+      }
       else if (j.error === 'wrong_code') setState({ kind: 'error', at: 'bottom', message: "The phrase in step 1 doesn't match. Scroll up, fix it, then press and hold the button again." })
       else setState({ kind: 'error', at: 'bottom', message: 'This task link is not valid.' })
     } catch {

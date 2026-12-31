@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeRun } from './index'
+import { buildContext } from './context'
 import { agentSummary } from '../agent-summary'
 import { decoyFor } from '../task-phrase'
 import { behavior, fingerprint, request } from './test-fixtures'
@@ -307,5 +308,50 @@ describe('the note for the agent', () => {
     const note = agentSummary(analyze(events(p, px, beacon, fp)))!
     expect(note).toMatch(/None of the \d+ checks it could run flagged the visit\./)
     expect(note).not.toContain("Don't change anything yet")
+  })
+})
+
+describe('what the visitor did is read up to the finish', () => {
+  const V = 'bbbbbbbbbbbb'
+  const loaded = browserVisit(0, V).slice(0, 4)
+  const scrolled = (events: number) => ({ events, wheel: events, touchMoves: 0, keyScrolls: 0, maxY: 2000, docHeight: 3000, bigJumps: 0, samples: [] })
+  const finish = (sec: number, b: Record<string, any>): [number, string, Record<string, any>] => [sec, 'task_complete', { method: 'js', decoy: false, hidden: '', _v: V, behavior: b, request: follow(V, 'complete') }]
+  const byLink = (sec: number): [number, string, Record<string, any>] => [sec, 'task_complete', { method: 'get', via: 'link', _v: V, request: follow(V, 'submit') }]
+  const seen = (evs: RunEvent[]) => buildContext(run, evs, T0 + 60_000).behavior!
+
+  it('ignores what the page records after a finish through its button', () => {
+    const evs = events(...loaded, finish(20, behavior({ elapsedMs: 20000 })), [21, 'behavior', { ...behavior({ elapsedMs: 21000, scroll: scrolled(40) }), _v: V }])
+    expect(seen(evs).elapsedMs).toBe(20000)
+    expect(seen(evs).scroll.events).toBe(0)
+  })
+
+  it('still takes the voices when the task was finished before the browser had listed them', () => {
+    const early = finish(2, behavior({ elapsedMs: 2000, voices: { total: 0, local: 0, names: [], changedAt: null } }))
+    expect(signal(events(...loaded, early), 'voices_vs_os').status).toBe('na')
+    const evs = events(...loaded, early, [2.4, 'behavior', { ...behavior({ elapsedMs: 2400, scroll: scrolled(40) }), _v: V }])
+    expect(signal(evs, 'voices_vs_os').status).toBe('pass')
+    // the voices and nothing else
+    expect(seen(evs).elapsedMs).toBe(2000)
+    expect(seen(evs).scroll.events).toBe(0)
+  })
+
+  it('judges a list that was still empty once the browser had its time', () => {
+    const none = { total: 0, local: 0, names: [], changedAt: null }
+    const evs = events(...loaded, finish(2, behavior({ elapsedMs: 2000, voices: none })), [4.2, 'behavior', { ...behavior({ elapsedMs: 4100, voices: none }), _v: V }])
+    expect(signal(evs, 'voices_vs_os').status).toBe('warn')
+  })
+
+  it('gives the last snapshot a moment to arrive when the finish carried none, and no longer', () => {
+    const evs = events(
+      ...loaded,
+      [5, 'behavior', { ...behavior({ elapsedMs: 5000 }), _v: V }],
+      byLink(12),
+      // sent as the page unloaded
+      [12.3, 'behavior', { ...behavior({ elapsedMs: 12000, final: true, scroll: scrolled(3) }), _v: V }],
+      // a tab left open
+      [40, 'behavior', { ...behavior({ elapsedMs: 40000, scroll: scrolled(40) }), _v: V }],
+    )
+    expect(seen(evs).elapsedMs).toBe(12000)
+    expect(seen(evs).scroll.events).toBe(3)
   })
 })

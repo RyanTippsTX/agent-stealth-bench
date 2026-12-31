@@ -1,5 +1,5 @@
 import type { Run, RunEvent } from '../types'
-import type { BehaviorData, FingerprintData, ServerRequestData, WebRtcEvent } from '../probe-types'
+import { voicesSettled, type BehaviorData, type FingerprintData, type ServerRequestData, type WebRtcEvent } from '../probe-types'
 import type { SignalContext, VisitSummary } from './types'
 import { computeProgress } from '../run-progress'
 
@@ -15,8 +15,36 @@ interface Visit {
   behavior: BehaviorData | null
   webrtc: WebRtcEvent | null
   completion: SignalContext['completion']
+  /** the request that finished the task carried the page's snapshot, which is then the record of the visit */
+  sealed: boolean
   wrongTyped: string[]
   wrongHidden: string[]
+}
+
+/**
+ * How long after a finish that carried no snapshot the page's last one is still taken. A page that did
+ * not do the submitting (the ready-made link, the plain form) sends it as it unloads, a moment after the
+ * request that finished the task. Both times are the server's, so the visitor's clock plays no part.
+ */
+const LAST_SNAPSHOT_GRACE_MS = 5000
+
+/**
+ * A snapshot the page sent by itself. Snapshots are cumulative, so the latest is the most complete.
+ *
+ * What the visitor did is read up to the finish and no further: whoever uses the page afterwards is not
+ * the visitor the run is about. A finish through the page's button carries the snapshot, and nothing
+ * later is needed. Any other finish carries none, so the page's last one is given a moment to arrive.
+ * After that a snapshot supplies only the voices, when the browser had not listed them in time: they
+ * describe the browser, and nothing done on the page changes them.
+ */
+function addSnapshot(v: Visit, b: BehaviorData, at: string) {
+  const done = v.completion
+  if (!done || (!v.sealed && Date.parse(at) - Date.parse(done.at) <= LAST_SNAPSHOT_GRACE_MS)) {
+    if (!v.behavior || (b.elapsedMs ?? 0) >= v.behavior.elapsedMs) v.behavior = b
+    return
+  }
+  if (!v.behavior || b.voices === undefined || voicesSettled(v.behavior)) return
+  v.behavior = { ...v.behavior, voices: b.voices && { ...b.voices, readAt: b.voices.readAt ?? b.elapsedMs } }
 }
 
 /** The visit id an event carries. The server makes one per page load and everything the page sends echoes it. */
@@ -51,8 +79,7 @@ function add(v: Visit, ev: RunEvent) {
       if (!v.webrtc) v.webrtc = d as WebRtcEvent
       break
     case 'behavior':
-      // behavior is flushed as cumulative snapshots: keep the latest (most complete)
-      if (!v.behavior || (d.elapsedMs ?? 0) >= v.behavior.elapsedMs) v.behavior = d as BehaviorData
+      addSnapshot(v, d as BehaviorData, ev.created_at)
       break
     case 'task_complete':
       if (!v.completion)
@@ -65,7 +92,10 @@ function add(v: Visit, ev: RunEvent) {
           wrongPhrase: typeof d.wrongPhrase === 'string' ? d.wrongPhrase : undefined,
           request: (d.request as ServerRequestData | undefined) ?? null,
         }
-      if (d.behavior && (!v.behavior || d.behavior.elapsedMs >= v.behavior.elapsedMs)) v.behavior = d.behavior
+      if (d.behavior) {
+        v.sealed = true
+        if (!v.behavior || d.behavior.elapsedMs >= v.behavior.elapsedMs) v.behavior = d.behavior
+      }
       if (d.request) v.requests.push(d.request as ServerRequestData)
       break
     case 'task_wrong_code':
@@ -86,7 +116,7 @@ function splitVisits(events: RunEvent[]): Visit[] {
   const visits: Visit[] = []
   const byId = new Map<string, Visit>()
   const open = (id: string | null, ev: RunEvent) => {
-    const v: Visit = { id, at: ev.created_at, page: null, requests: [], pixels: [], jsBeacon: null, fingerprint: null, behavior: null, webrtc: null, completion: null, wrongTyped: [], wrongHidden: [] }
+    const v: Visit = { id, at: ev.created_at, page: null, requests: [], pixels: [], jsBeacon: null, fingerprint: null, behavior: null, webrtc: null, completion: null, sealed: false, wrongTyped: [], wrongHidden: [] }
     visits.push(v)
     if (id) byId.set(id, v)
     return v

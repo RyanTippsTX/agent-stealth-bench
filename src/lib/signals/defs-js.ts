@@ -1,5 +1,5 @@
 import type { SignalDef } from './types'
-import { VOICES_SETTLE_MS } from '../probe-types'
+import { VOICES_SETTLE_MS, voicesSettled } from '../probe-types'
 import { parseUa, platformToOs, type UaInfo } from './ua'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
@@ -349,7 +349,7 @@ export const jsSignals: SignalDef[] = [
       if (b.voices === null) return na('This browser has no speech synthesis.')
       const v = b.voices
       // an empty list is only final once the browser has had time to fill it
-      if (!v.local && b.elapsedMs < VOICES_SETTLE_MS) return na(`The visit ended before the browser had listed its voices (${(b.elapsedMs / 1000).toFixed(1)} s; it can take ${VOICES_SETTLE_MS / 1000}).`)
+      if (!voicesSettled(b)) return na(`The visit ended before the browser had listed its voices (${((v.readAt ?? b.elapsedMs) / 1000).toFixed(1)} s; it can take ${VOICES_SETTLE_MS / 1000}).`)
       const os = parseUa(ctx.fingerprint?.ua ?? ctx.page?.headers['user-agent']).os
       const apple = v.names.filter((n) => APPLE_VOICES.has(n)).length >= 2
       const microsoft = v.names.some((n) => n.startsWith('Microsoft '))

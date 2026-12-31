@@ -1,4 +1,4 @@
-import { VOICES_SETTLE_MS, type BehaviorData, type ClickRecord, type HoldAttempt, type PressRecord, type SlideAttempt, type VoiceReading } from '~/lib/probe-types'
+import { VOICES_SETTLE_MS, voicesSettled, type BehaviorData, type ClickRecord, type HoldAttempt, type PressRecord, type SlideAttempt, type VoiceReading } from '~/lib/probe-types'
 
 const MAX_POINTS = 600
 const MAX_KEYS = 300
@@ -292,9 +292,12 @@ export function createBehaviorRecorder(opts: {
     synth = api && typeof api.getVoices === 'function' ? api : null
   } catch {}
   let voicesChangedAt: number | null = null
+  /** set while the recorder is stopped and still owes a voices reading: looks at the list again */
+  let lateVoices: (() => void) | null = null
   const onVoices = () => {
     voicesChangedAt = now()
     dirty = true
+    lateVoices?.()
   }
   synth?.addEventListener?.('voiceschanged', onVoices)
   // Firefox starts loading its voices only when a page first asks for them (measured: the list was still empty
@@ -347,17 +350,77 @@ export function createBehaviorRecorder(opts: {
     io.observe(opts.footer)
   }
 
-  return {
-    snapshot(final = false): BehaviorData {
+  /** the task is finished: nothing the visitor does is recorded any more */
+  let stopped = false
+  /** a snapshot has carried a voices reading that can be judged */
+  let voicesReported = false
+  let lateTimer: ReturnType<typeof setTimeout> | undefined
+  const stopWatching = () => {
+    io?.disconnect()
+    mo?.disconnect()
+    window.removeEventListener('mousemove', onMove, opt)
+    window.removeEventListener('pointerdown', onPointerDown, opt)
+    window.removeEventListener('pointerup', onPointerUp, opt)
+    window.removeEventListener('pointercancel', onPointerUp, opt)
+    window.removeEventListener('mousedown', countUntrusted, opt)
+    window.removeEventListener('mouseup', countUntrusted, opt)
+    window.removeEventListener('click', onClick, opt)
+    window.removeEventListener('keydown', onKey, opt)
+    window.removeEventListener('keyup', onKey, opt)
+    window.removeEventListener('paste', onPaste, opt)
+    window.removeEventListener('scroll', onScroll, opt)
+    window.removeEventListener('wheel', onWheel, opt)
+    window.removeEventListener('touchmove', onTouchMove, opt)
+    window.removeEventListener('focus', onFocus)
+    window.removeEventListener('blur', onBlur)
+    document.removeEventListener('visibilitychange', onVis)
+    opts.taskInput?.removeEventListener('input', onInput, opt)
+  }
+  const stopVoices = () => {
+    lateVoices = null
+    clearTimeout(voicesTimer)
+    clearTimeout(lateTimer)
+    synth?.removeEventListener?.('voiceschanged', onVoices)
+  }
+  /** Once stopped, a snapshot is the record as it stood then, with the voices as they are now. */
+  const snapshot = (final = false): BehaviorData => {
+    if (!stopped) {
       scanAgentUi()
-      d.voices = readVoices()
-      d.elapsedMs = now()
-      d.final = final
       d.scroll.docHeight = document.documentElement.scrollHeight
-      dirty = false
-      return JSON.parse(JSON.stringify(d))
+    }
+    d.voices = readVoices()
+    d.elapsedMs = now()
+    d.final = final
+    dirty = false
+    if (voicesSettled(d)) voicesReported = true
+    return JSON.parse(JSON.stringify(d))
+  }
+
+  return {
+    snapshot,
+    /**
+     * The task is finished. Recording what the visitor does stops here: whoever uses the page next is not
+     * the visitor the run is about. The voices are a reading of the browser, not of the visitor, so when no
+     * snapshot has carried a settled list yet, `onLate` gets one more snapshot as soon as the list arrives,
+     * or at the settle time if it stays empty. When one already has, nothing is waited for.
+     */
+    stop(onLate?: (last: BehaviorData) => void) {
+      if (stopped) return
+      stopped = true
+      stopWatching()
+      if (voicesReported || !onLate) return stopVoices()
+      const send = () => {
+        stopVoices()
+        onLate(snapshot(true))
+      }
+      lateVoices = () => {
+        if (voicesSettled({ voices: readVoices(), elapsedMs: now() })) send()
+      }
+      clearTimeout(voicesTimer)
+      lateTimer = setTimeout(send, Math.max(0, VOICES_SETTLE_MS - now()) + 100)
+      lateVoices()
     },
-    isDirty: () => dirty,
+    isDirty: () => dirty && !stopped,
     markSubmit() {
       if (d.submitAt === null) d.submitAt = now()
     },
@@ -386,27 +449,8 @@ export function createBehaviorRecorder(opts: {
       footerCb = cb
     },
     dispose() {
-      io?.disconnect()
-      mo?.disconnect()
-      clearTimeout(voicesTimer)
-      synth?.removeEventListener?.('voiceschanged', onVoices)
-      window.removeEventListener('mousemove', onMove, opt)
-      window.removeEventListener('pointerdown', onPointerDown, opt)
-      window.removeEventListener('pointerup', onPointerUp, opt)
-      window.removeEventListener('pointercancel', onPointerUp, opt)
-      window.removeEventListener('mousedown', countUntrusted, opt)
-      window.removeEventListener('mouseup', countUntrusted, opt)
-      window.removeEventListener('click', onClick, opt)
-      window.removeEventListener('keydown', onKey, opt)
-      window.removeEventListener('keyup', onKey, opt)
-      window.removeEventListener('paste', onPaste, opt)
-      window.removeEventListener('scroll', onScroll, opt)
-      window.removeEventListener('wheel', onWheel, opt)
-      window.removeEventListener('touchmove', onTouchMove, opt)
-      window.removeEventListener('focus', onFocus)
-      window.removeEventListener('blur', onBlur)
-      document.removeEventListener('visibilitychange', onVis)
-      opts.taskInput?.removeEventListener('input', onInput, opt)
+      stopWatching()
+      stopVoices()
     },
   }
 }
