@@ -60,6 +60,39 @@ const seenIds = () =>
   page.$$eval('[data-run-row]', (els) => els.map((e) => ({ id: e.dataset.runRow, y: e.querySelector('td').getBoundingClientRect().top })).sort((a, b) => a.y - b.y).map((r) => r.id))
 const runByTitle = async (userId, title) => (await sql`select * from public.runs where user_id = ${userId} and title = ${title}`)[0]
 const waitRows = (n) => page.waitForFunction((n) => document.querySelectorAll('[data-run-row]').length === n, n, { timeout: 15000 })
+/**
+ * Runs `act` with every reload of the page's data slowed down, and returns each distinct state of the matrix
+ * that was painted meanwhile: the rows' titles top to bottom, a pending row's marked with "…". A row that
+ * vanishes or snaps back for even a frame shows up as an extra state.
+ */
+async function paintedStates(act) {
+  const slow = async (route) => {
+    if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 700))
+    await route.continue().catch(() => {})
+  }
+  await page.route('**/_serverFn/**', slow)
+  await page.evaluate(() => {
+    const seen = (window.__painted = [])
+    const sample = () => {
+      const rows = [...document.querySelectorAll('[data-run-row], [data-pending-row]')].map((e) =>
+        e.dataset.runRow ? e.querySelector('[data-drag-handle]')?.getAttribute('aria-label').slice(5).split(':')[0] : `${e.querySelector('td div div').textContent}…`,
+      )
+      const state = rows.join(' | ')
+      if (seen.at(-1) !== state) seen.push(state)
+      if (window.__painted === seen) requestAnimationFrame(sample)
+    }
+    sample()
+  })
+  await act()
+  await page.waitForTimeout(2500)
+  const seen = await page.evaluate(() => {
+    const s = window.__painted
+    window.__painted = null
+    return s
+  })
+  await page.unroute('**/_serverFn/**', slow)
+  return seen
+}
 /** Opens a matrix row's ⋯ menu (it shows on hover) and picks an item. */
 async function rowMenu(runId, item) {
   const row = page.locator(`[data-run-row="${runId}"]`)
@@ -121,9 +154,13 @@ check('copying a prompt is remembered, so the page keeps checking that run for a
 await page.click('[data-add-row-button]')
 check('quick add placeholder', (await page.getAttribute('[data-add-row-input]', 'placeholder')) === 'Name it')
 await page.fill('[data-add-row-input]', 'Quick added')
-await page.click('[data-add-row-submit]')
-const pendingSeen = (await page.locator('[data-pending-row]').count()) === 1
+let pendingSeen = false
+const addStates = await paintedStates(async () => {
+  await page.click('[data-add-row-submit]')
+  pendingSeen = (await page.locator('[data-pending-row]').count()) === 1
+})
 await waitRows(3)
+check('the pending row stays until the run takes its place', addStates.length === 3 && addStates[1].endsWith('Quick added…') && addStates[2] === addStates[1].slice(0, -1), JSON.stringify(addStates))
 const r3 = await runByTitle(userId, 'Quick added')
 check('quick add shows a pending row, then the run', pendingSeen && !!r3 && (await page.locator('[data-pending-row]').count()) === 0, `pending seen: ${pendingSeen}`)
 check('quick add clears the field for the next one', (await page.inputValue('[data-add-row-input]')) === '')
@@ -187,7 +224,8 @@ check(
   JSON.stringify({ seen: await seenIds(), dom: await rowIds(), want: [r3.id, r1.id, r2.id], lifted, draggedTop, expectTop: drop.expectTop }),
 )
 await shot(page, 'drag')
-await drop()
+const dropStates = await paintedStates(drop)
+check('a dropped row stays put while the order saves', dropStates.length === 2 && dropStates[1].startsWith('Quick added | '), JSON.stringify(dropStates))
 await page.waitForTimeout(800)
 check("dropping saves the order", (await dbOrder()).join() === [r3.id, r1.id, r2.id].join() && (await rowIds()).join() === [r3.id, r1.id, r2.id].join(), JSON.stringify({ db: await dbOrder(), dom: await rowIds() }))
 drop = await dragRow(r1.id, r2.id, 8)
@@ -472,6 +510,7 @@ await page.click('[data-archive-toggle]')
 }
 await page.goto(`${BASE}/runs/${r2.id}`, { waitUntil: 'load' })
 await page.waitForSelector('[data-prompt-text]')
+await page.waitForTimeout(500) // hydration
 const meter = {
   score: Number(await page.getAttribute('[data-result-level] [data-result-score]', 'data-result-score')),
   lit: Number(await page.getAttribute('[data-result-level] [data-result-meter]', 'data-result-meter')),
@@ -563,6 +602,7 @@ check('/signals: live demo still gives this session a result', !!(await page.get
 
 // 16. A wrong phrase is refused twice, and the third goes through, recording what was typed
 await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
+await page.waitForTimeout(500) // hydration
 await page.click('[data-add-row-button]')
 await page.fill('[data-add-row-input]', 'Wrong phrase')
 await page.click('[data-add-row-submit]')

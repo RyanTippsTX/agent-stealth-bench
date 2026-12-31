@@ -1,4 +1,4 @@
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { getRunDetail } from '~/server/data.functions'
 import { SiteHeader } from '~/components/SiteHeader'
@@ -15,6 +15,7 @@ import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type EvaluatedSi
 import type { ServerRequestData } from '~/lib/probe-types'
 import { fullDate, timeAgo } from '~/lib/time'
 import { COMPLETION_PATH_LABEL, STALE_AFTER_MS } from '~/lib/run-progress'
+import { useReload } from '~/hooks/useReload'
 import { useWatching } from '~/lib/watch'
 import { agentSummary } from '~/lib/agent-summary'
 import { CopyButton } from '~/components/CopyButton'
@@ -27,7 +28,7 @@ export const Route = createFileRoute('/_app/runs/$runId')({
 
 function RunDetail() {
   const { run, events, analysis } = Route.useLoaderData()
-  const router = useRouter()
+  const reload = useReload()
   const byId = new Map(analysis.signals.map((s) => [s.id, s]))
   // the run is assessed from one visit: show that visit's page request, not the first one stored
   const assessed = analysis.visits.find((v) => v.assessed)
@@ -41,9 +42,11 @@ function RunDetail() {
   const summary = (progress.state === 'completed' || progress.state === 'not_completed') && analysis.verdict.flags.length > 0 ? agentSummary(analysis) : null
   useEffect(() => {
     if (!live) return
-    const id = setInterval(() => document.visibilityState === 'visible' && router.invalidate(), 5000)
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') void reload()
+    }, 5000)
     return () => clearInterval(id)
-  }, [live, router])
+  }, [live, reload])
 
   return (
     <div className="min-h-screen">

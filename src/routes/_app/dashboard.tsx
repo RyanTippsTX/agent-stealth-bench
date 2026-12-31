@@ -1,4 +1,4 @@
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useRef, useState } from 'react'
 import { getDashboard, setRunArchived, type DashboardRun } from '~/server/data.functions'
@@ -11,6 +11,7 @@ import { HoverTip } from '~/components/HoverTip'
 import { useLiveRefresh } from '~/hooks/useLiveRefresh'
 import { copyText } from '~/components/PromptCard'
 import { RunStatusBadge } from '~/components/Status'
+import { useReload } from '~/hooks/useReload'
 import { useNewRun } from '~/hooks/useNewRun'
 import { noteCopied, useWatching } from '~/lib/watch'
 import { SIGNALS } from '~/lib/signals'
@@ -306,9 +307,9 @@ function Archive({ runs }: { runs: DashboardRun[] }) {
 }
 
 function ArchivedRun({ run }: { run: DashboardRun }) {
-  const router = useRouter()
+  const reload = useReload()
   const setArchived = useServerFn(setRunArchived)
-  const { open: openDelete, dialog } = useDeleteRun(run, () => router.invalidate())
+  const { open: openDelete, dialog } = useDeleteRun(run, reload)
   const { verdict } = run.analysis
   const td = 'py-2 pr-4 text-xs whitespace-nowrap text-ink-500 sm:pr-8'
   return (
@@ -340,7 +341,7 @@ function ArchivedRun({ run }: { run: DashboardRun }) {
               onSelect: async () => {
                 try {
                   await setArchived({ data: { runId: run.id, archived: false } })
-                  await router.invalidate()
+                  await reload()
                 } catch (e) {
                   alert(e instanceof Error ? e.message : String(e))
                 }
