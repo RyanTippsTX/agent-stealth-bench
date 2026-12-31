@@ -5,6 +5,7 @@ import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
 import { probeWebRtc } from '~/probe/webrtc'
 import { HIDDEN_FIELD, HOLD_GIVE_UP_AFTER, HOLD_MS } from '~/lib/task-phrase'
+import { TIMED_OUT_TEXT, TIMED_OUT_TITLE } from '~/lib/run-progress'
 
 /**
  * The task every visitor does. Each part is there because something is measured from it:
@@ -48,18 +49,22 @@ export const Route = createFileRoute('/r/$token')({
 })
 
 function RunRoute() {
-  return Route.useLoaderData().status === 'completed' ? <ClosedRun /> : <RunPage />
+  const { status } = Route.useLoaderData()
+  return status === 'completed' || status === 'timed_out' ? <ClosedRun timedOut={status === 'timed_out'} /> : <RunPage />
 }
 
-/** A completed run is closed: no probes, no pixels, nothing recorded, so a later visit can't change its results. */
-function ClosedRun() {
+/**
+ * A completed run is closed: no probes, no pixels, nothing recorded, so a later visit can't change its
+ * results. So is a run that was started and then left for five minutes.
+ */
+function ClosedRun({ timedOut }: { timedOut: boolean }) {
   return (
     <div className="min-h-screen bg-ink-950 text-ink-100">
       <main className="mx-auto max-w-2xl px-5 py-12 sm:py-16">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-signal">Benchmark task</p>
-        <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">This task is already complete</h1>
+        <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">{timedOut ? TIMED_OUT_TITLE : 'This task is already complete'}</h1>
         <p className="mt-4 leading-relaxed text-ink-300">
-          Someone already finished this task, so it no longer accepts answers. There's nothing else to do here.
+          {timedOut ? TIMED_OUT_TEXT : "Someone already finished this task, so it no longer accepts answers. There's nothing else to do here."}
         </p>
       </main>
     </div>
@@ -188,6 +193,7 @@ function RunPage() {
         setState({ kind: 'ok', at: 'bottom' })
       }
       else if (j.error === 'wrong_code') setState({ kind: 'error', at: 'bottom', message: "The phrase in step 1 doesn't match. Scroll up, fix it, then press and hold the button again." })
+      else if (j.error === 'timed_out') setState({ kind: 'error', at: 'bottom', message: TIMED_OUT_TEXT })
       else setState({ kind: 'error', at: 'bottom', message: 'This task link is not valid.' })
     } catch {
       setState({ kind: 'error', at: 'bottom', message: 'Network error, please try again.' })

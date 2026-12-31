@@ -102,13 +102,29 @@ create table public.agent_ip_lists (
 );
 
 -- 3. Functions. The run page writes only through these; the run token is the credential.
+-- Whether a started run has gone quiet: five minutes without an event from its visitor. Such a run is
+-- over. Nothing more is recorded for it and its task page is closed, so a later visit (its owner opening
+-- the link to see what the agent was asked to do) cannot become the visit the run is assessed from. A run
+-- nobody has visited yet never times out. The app shows a run in this state as "Not completed", by the
+-- same five minutes (STALE_AFTER_MS in src/lib/run-progress.ts): keep the two in step.
+create function public.run_timed_out(p_run_id uuid, p_status text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_status = 'started'
+     and coalesce((select max(e.created_at) from public.run_events e where e.run_id = p_run_id) < now() - interval '5 minutes', false);
+$$;
+
 create function public.get_run_task(p_token text)
 returns jsonb
 language sql
 security definer
 set search_path = ''
 as $$
-  select jsonb_build_object('task_code', r.task_code, 'status', r.status)
+  select jsonb_build_object('task_code', r.task_code, 'status', case when public.run_timed_out(r.id, r.status) then 'timed_out' else r.status end)
   from public.runs r where r.token = p_token;
 $$;
 
@@ -132,6 +148,7 @@ begin
      and (p_kind in ('server_request', 'pixel') or now() > v_completed_at + interval '10 minutes') then
     return false;
   end if;
+  if public.run_timed_out(v_run_id, v_status) then return false; end if;
   if p_kind is null or p_kind !~ '^[a-z0-9_:-]{1,40}$' then return false; end if;
   if pg_column_size(coalesce(p_data, '{}'::jsonb)) > 262144 then return false; end if;
   select count(*) into v_count from public.run_events where run_id = v_run_id;
@@ -164,6 +181,7 @@ begin
     end if;
     return jsonb_build_object('ok', true);
   end if;
+  if public.run_timed_out(v_run.id, v_run.status) then return jsonb_build_object('ok', false, 'error', 'timed_out'); end if;
   if upper(btrim(coalesce(p_typed_code, ''))) <> v_run.task_code then
     insert into public.run_events (run_id, kind, data)
     values (v_run.id, 'task_wrong_code', jsonb_build_object('typed', left(coalesce(p_typed_code, ''), 40)) || coalesce(p_data, '{}'::jsonb));
@@ -223,6 +241,7 @@ alter table public.agent_ip_lists enable row level security;
 revoke all on table public.users, public.runs, public.run_events, public.ip_reputation_cache, public.agent_ip_lists from public, anon, authenticated;
 revoke all on sequence public.run_events_id_seq from public, anon, authenticated;
 
+revoke execute on function public.run_timed_out(uuid, text) from public, anon, authenticated;
 revoke execute on function public.get_run_task(text) from public, anon, authenticated;
 revoke execute on function public.record_run_event(text, text, jsonb) from public, anon, authenticated;
 revoke execute on function public.complete_run(text, text, jsonb) from public, anon, authenticated;
@@ -241,6 +260,7 @@ create policy backend_all on public.run_events for all to agent_stealth_bench_ba
 create policy backend_all on public.ip_reputation_cache for all to agent_stealth_bench_backend using (true) with check (true);
 create policy backend_all on public.agent_ip_lists for all to agent_stealth_bench_backend using (true) with check (true);
 
+grant execute on function public.run_timed_out(uuid, text) to agent_stealth_bench_backend;
 grant execute on function public.get_run_task(text) to agent_stealth_bench_backend;
 grant execute on function public.record_run_event(text, text, jsonb) to agent_stealth_bench_backend;
 grant execute on function public.complete_run(text, text, jsonb) to agent_stealth_bench_backend;

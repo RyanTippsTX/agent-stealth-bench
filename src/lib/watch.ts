@@ -1,6 +1,6 @@
 /**
  * How long a page keeps checking for a waiting run's first visit. It is a limit on polling and nothing
- * else: a run never expires, and a visit at any time starts it.
+ * else: a waiting run never expires, and a visit at any time starts it.
  *
  * A page checks for a waiting run while any of these is recent:
  *  - the run was created (an hour),

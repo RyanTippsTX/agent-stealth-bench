@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { asVisit, captureRequest, isValidToken, readCapped, submitByLink, submitTyped } from '~/server/ingest.server'
 import { HIDDEN_FIELD, hiddenValue } from '~/lib/task-phrase'
+import { TIMED_OUT_TEXT, TIMED_OUT_TITLE } from '~/lib/run-progress'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
@@ -26,6 +27,7 @@ async function handle(request: Request, token: string, code: string, method: 'fo
       false,
     )
   }
+  if (res.error === 'timed_out') return page(token, TIMED_OUT_TITLE, `<p id="task-timed-out">${esc(TIMED_OUT_TEXT)}</p>`, 410, false)
   if (res.error === 'wrong_code') return page(token, 'That does not match', '<p>Go back, read the phrase on the task page again and retry.</p>', 400)
   return page(token, 'Unknown task', '<p>This task link is not valid.</p>', 404)
 }

@@ -1,13 +1,23 @@
 /**
- * Read-time run state. The DB only knows pending / started / completed, and nothing ever moves a
- * run out of "started" when an agent gives up. So the display state is derived here from the
- * events: a run with no task_complete is "In progress" only while its last agent event is recent,
- * then "Not completed". No cron or schema change needed.
+ * Read-time run state. The DB only knows pending / started / completed, so the display state is derived
+ * here from the events: a run with no task_complete is "In progress" only while its last agent event is
+ * recent, then "Not completed". No cron needed.
+ *
+ * "Not completed" is final. The database refuses events for a started run once the same five minutes
+ * have passed since its last one (public.run_timed_out), and its task page is closed, so a later visit
+ * cannot bring the run back or become the visit it is assessed from.
  */
 import type { SignalContext } from './signals/types'
 
-/** How long after the last agent event a run without task_complete counts as abandoned. */
+/**
+ * How long after the last agent event a run without task_complete counts as abandoned. The database
+ * closes the run after the same time (public.run_timed_out in supabase/migrations): keep the two in step.
+ */
 export const STALE_AFTER_MS = 5 * 60 * 1000
+
+/** What a visitor is told when the run timed out: on its task page, and in answer to a submission. */
+export const TIMED_OUT_TITLE = 'This task has timed out'
+export const TIMED_OUT_TEXT = `Nothing happened on this task for more than ${STALE_AFTER_MS / 60000} minutes, so it was closed and no longer accepts answers. To try again, ask the person who gave you this task for a new link.`
 
 export type RunState = 'waiting' | 'in_progress' | 'not_completed' | 'completed'
 
