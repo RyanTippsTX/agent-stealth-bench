@@ -6,6 +6,7 @@ import { NOTES_MAX, TITLE_MAX } from '~/lib/types'
 import { defaultRunTitle } from '~/lib/prompt'
 import { copyText } from './PromptCard'
 import { noteCopied } from '~/lib/watch'
+import { useReload } from '~/hooks/useReload'
 import { RowMenu } from './RowMenu'
 import { useDeleteRun } from './DeleteRunButton'
 
@@ -27,10 +28,10 @@ export function RunFields({ run, waiting }: { run: HeaderRun; waiting: boolean }
 
 function useSave(run: HeaderRun) {
   const save = useServerFn(updateRun)
-  const router = useRouter()
+  const reload = useReload()
   return async (data: { title?: string; notes?: string }) => {
     await save({ data: { runId: run.id, ...data } })
-    await router.invalidate()
+    await reload()
   }
 }
 

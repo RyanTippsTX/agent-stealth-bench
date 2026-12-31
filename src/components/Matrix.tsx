@@ -1,4 +1,4 @@
-import { Link, useRouter } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
@@ -12,6 +12,7 @@ import { RUN_STATE_LABEL } from '~/lib/run-progress'
 import { useDeleteRun } from './DeleteRunButton'
 import { RowMenu } from './RowMenu'
 import { copyText } from './PromptCard'
+import { useReload } from '~/hooks/useReload'
 import { noteCopied } from '~/lib/watch'
 import { TITLE_MAX } from '~/lib/types'
 import { SignalDialog, type ObservedSignal } from './SignalExplainer'
@@ -121,7 +122,7 @@ export function Matrix({
   const compact = view === 'compact'
   // the run cell's content width: titles wrap inside it
   const inner = compact ? 'w-38 sm:w-46' : 'w-38 sm:w-62'
-  const router = useRouter()
+  const reload = useReload()
   // compact is for reading results at a glance, so it leaves out the fingerprints: they identify a browser and are not scored
   const cats = SIGNALS_BY_CATEGORY.filter((c) => c.signals.length && !(compact && COMPACT_LEAVES_OUT.includes(c.category)))
   const signals = cats.flatMap((c) => c.signals)
@@ -379,7 +380,7 @@ export function Matrix({
                     {grip(run)}
                     {/* fixed width: long titles wrap onto more lines instead of widening the column */}
                     <div className={inner}>
-                    <RunHead run={run} fresh={fresh.has(run.id)} onChanged={() => router.invalidate()} />
+                    <RunHead run={run} fresh={fresh.has(run.id)} onChanged={reload} />
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-400">
                       {/* a finished run needs no pill: its result says it all */}
                       {run.analysis.progress.state !== 'completed' && <RunStatusBadge progress={run.analysis.progress} />}
@@ -1095,7 +1096,7 @@ const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(pre
  * rendered once, at the end.
  */
 function useRowOrder(given: DashboardRun[], tableRef: React.RefObject<HTMLTableElement | null>, onStart: () => void) {
-  const router = useRouter()
+  const reload = useReload()
   const reorder = useServerFn(reorderRuns)
   // the order being saved, shown until the server sends it back
   const [saving, setSaving] = useState<string[] | null>(null)
@@ -1119,7 +1120,7 @@ function useRowOrder(given: DashboardRun[], tableRef: React.RefObject<HTMLTableE
   const persist = async (order: string[]) => {
     try {
       await reorder({ data: { runIds: order } })
-      await router.invalidate()
+      await reload()
     } catch (e) {
       alert(e instanceof Error ? e.message : String(e))
     }
