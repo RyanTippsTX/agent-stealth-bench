@@ -457,7 +457,13 @@ check(
   JSON.stringify({ decoy: done?.data?.decoy, hold: beh?.hold, slide: beh?.slide }),
 )
 check('typing is judged from the phrase alone: the other keys are marked and not timed', beh?.keyHolds?.length === code.length && beh.keys.filter((k) => !k.other && k.type === 'down' && k.kind === 'char').length === code.length && beh.keys.some((k) => k.other), JSON.stringify({ holds: beh?.keyHolds?.length, phrase: code.length }))
-await human.waitForTimeout(2000)
+// someone looks around the finished page: the task is over, so none of it is recorded
+await human.mouse.move(300, 300)
+await human.mouse.move(600, 500, { steps: 12 })
+await human.mouse.wheel(0, -900)
+await human.waitForTimeout(6000)
+const [late] = await sql`select count(*)::int n from public.run_events where run_id = ${r2.id} and kind = 'behavior' and id > ${(await sql`select id from public.run_events where run_id = ${r2.id} and kind = 'task_complete'`)[0].id}`
+check('the finished page records nothing more', late.n === 0, `${late.n} snapshots after the finish`)
 await human.close()
 const events = async () => (await sql`select count(*)::int n from public.run_events where run_id = ${r2.id}`)[0].n
 const before = await events()

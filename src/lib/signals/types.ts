@@ -156,6 +156,8 @@ export interface SignalContext {
   completion: { method: string; via?: string; at: string; decoy?: boolean; hidden?: string; wrongPhrase?: string; request: ServerRequestData | null } | null
   /** what each refused attempt put in the form's hidden field, for the attempts that recorded it */
   wrongHidden: string[]
+  /** the task is finished and the page may still send a reading that changes the result (a few seconds at most) */
+  settling: boolean
   wrongCodes: number
   /** what was typed in each refused attempt */
   wrongTyped: string[]

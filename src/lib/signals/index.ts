@@ -250,9 +250,15 @@ export const RESULT_PENDING = 'In progress'
  * A run that is still going has no result. Checks flip both ways while a visit is under way (JavaScript
  * has not reported yet, nothing has been typed yet), so anything shown before the end would be a guess:
  * a browser reads as a fetcher for its first moments, and an agent as a person until it starts typing.
+ *
+ * `settling`: the task is finished and the page's last readings are still coming in. The result waits
+ * for them, so that once it is shown it does not change.
  */
-export function pendingVerdict(v: Verdict): Verdict {
-  return { ...v, level: null, pending: true, label: RESULT_PENDING, meaning: 'The result appears when the task is finished, or five minutes after the visitor was last heard from.', score: null, caughtAt: null, deciding: [] }
+export function pendingVerdict(v: Verdict, settling = false): Verdict {
+  const meaning = settling
+    ? "The task is finished. The result appears in a few seconds, once the page's last readings are in."
+    : 'The result appears when the task is finished, or five minutes after the visitor was last heard from.'
+  return { ...v, level: null, pending: true, label: RESULT_PENDING, meaning, score: null, caughtAt: null, deciding: [] }
 }
 
 export const RESULT_UNFINISHED = 'No result: did not finish'
@@ -294,6 +300,6 @@ export function analyzeRun(run: Run, events: RunEvent[], now = Date.now()): RunA
   for (const s of signals) counts[s.status]++
   const verdict = computeVerdict(signals)
   const state = ctx.progress.state
-  const shown = state === 'in_progress' ? pendingVerdict(verdict) : state === 'not_completed' && verdict.level === 1 ? unfinishedVerdict(verdict) : verdict
+  const shown = state === 'in_progress' ? pendingVerdict(verdict, ctx.progress.settling) : state === 'not_completed' && verdict.level === 1 ? unfinishedVerdict(verdict) : verdict
   return { signals, counts, verdict: shown, progress: ctx.progress, observed: classifyObserved(ctx), visits: ctx.visits }
 }
