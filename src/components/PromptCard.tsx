@@ -35,7 +35,7 @@ export function VisitStatus({ progress }: { progress: RunProgress }) {
   if (state === 'in_progress')
     return (
       <p className="inline-flex items-center gap-2 text-sm text-warn" data-visit-status="in_progress">
-        <span className="h-2 w-2 rounded-full bg-warn" /> Visit in progress. Results update as they arrive.
+        <span className="h-2 w-2 rounded-full bg-warn" /> {progress.settling ? 'Task submitted. Waiting for the last readings.' : 'Visit in progress. Results update as they arrive.'}
       </p>
     )
   if (state === 'not_completed')
@@ -46,8 +46,8 @@ export function VisitStatus({ progress }: { progress: RunProgress }) {
       </div>
     )
   return (
-    <p className="text-sm text-pass" data-visit-status="completed">
-      ✓ Task completed.
+    <p className={`text-sm ${progress.completionKind === 'fallback' ? 'text-warn' : 'text-ink-200'}`} data-visit-status="completed">
+      {progress.completionNote}
     </p>
   )
 }

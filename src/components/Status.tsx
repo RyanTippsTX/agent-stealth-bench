@@ -1,5 +1,5 @@
 import type { SignalStatus } from '~/lib/signals'
-import type { RunProgress } from '~/lib/run-progress'
+import { COMPLETION_LABEL, type RunProgress } from '~/lib/run-progress'
 
 export const STATUS_STYLE: Record<SignalStatus, { bg: string; text: string; dot: string; label: string; glyph: string }> = {
   pass: { bg: 'bg-pass/15', text: 'text-pass', dot: 'bg-pass', label: 'Pass', glyph: '✓' },
@@ -83,16 +83,17 @@ const PILL = {
   waiting: { label: 'Waiting for visit', tone: 'bg-signal/15 text-signal' },
   in_progress: { label: 'In progress', tone: 'bg-warn/15 text-warn' },
   completed: { label: 'Completed', tone: 'bg-ink-800 text-ink-300' },
-  not_completed: { label: "Didn't finish", tone: 'bg-fail/15 text-fail' },
+  not_completed: { label: 'Incomplete', tone: 'bg-fail/15 text-fail' },
   page_error: { label: 'Page error', tone: 'bg-fail/15 text-fail' },
 } as const
 
 export function RunStatusBadge({ progress }: { progress: RunProgress }) {
-  const { state, stopped } = progress
+  const { state, stopped, completionKind } = progress
   const pill = PILL[stopped?.why === 'page_error' ? 'page_error' : state]
+  const tone = completionKind === 'fallback' ? 'bg-warn/15 text-warn' : pill.tone
   return (
-    <span data-run-state={state} data-run-stop={stopped?.why} className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${pill.tone}`}>
-      {pill.label}
+    <span data-run-state={state} data-run-stop={stopped?.why} data-outcome={completionKind} title={progress.completionNote ?? undefined} className={`inline-block max-w-full rounded-xl px-2 py-0.5 text-xs font-medium ${tone}`}>
+      {state === 'completed' && completionKind ? COMPLETION_LABEL[completionKind] : pill.label}
     </span>
   )
 }

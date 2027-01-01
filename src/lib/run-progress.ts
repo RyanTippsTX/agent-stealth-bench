@@ -24,10 +24,19 @@ export type RunState = 'waiting' | 'in_progress' | 'not_completed' | 'completed'
 /** How the task was submitted. `get_link` = the clickable fallback link; `get_url` = GET built by the agent itself. */
 export type CompletionPath = 'js' | 'form_post' | 'get_link' | 'get_url' | 'unknown'
 
+/** Task coverage is separate from how unusual the measured input looked. */
+export type CompletionKind = 'all_steps' | 'fallback' | 'unrecorded' | 'incomplete'
+export const COMPLETION_LABEL: Record<CompletionKind, string> = {
+  all_steps: 'Completed all steps',
+  fallback: 'Completed with fallback',
+  unrecorded: 'Completed · steps unknown',
+  incomplete: 'Incomplete',
+}
+
 export const RUN_STATE_LABEL: Record<RunState, string> = {
   waiting: 'Waiting for visit',
   in_progress: 'In progress',
-  not_completed: 'Not completed',
+  not_completed: 'Incomplete',
   completed: 'Completed',
 }
 
@@ -35,7 +44,7 @@ export const COMPLETION_PATH_LABEL: Record<CompletionPath, string> = {
   js: 'Form POST with JS',
   form_post: 'Form POST without JS',
   get_link: 'GET fallback link',
-  get_url: 'GET fallback URL (built by the agent)',
+  get_url: 'GET fallback URL',
   unknown: 'Unknown path',
 }
 
@@ -49,6 +58,9 @@ export interface RunProgress {
   /** short description of how far the client got, e.g. "Page fetched · no JS · never submitted" */
   reached: string
   completionPath: CompletionPath | null
+  /** No final outcome while the run is waiting or still receiving readings. */
+  completionKind: CompletionKind | null
+  completionNote: string | null
   /** for a run that did not finish: why it stopped, as far as the page could tell, and what to do */
   stopped?: StopReason
 }
@@ -77,6 +89,23 @@ export function completionPath(method: string | undefined, via: string | undefin
   return 'unknown'
 }
 
+function outcome(ctx: Omit<SignalContext, 'progress'>, state: RunState, path: CompletionPath | null): [CompletionKind | null, string | null] {
+  if (state === 'not_completed') return ['incomplete', 'The task closed without a submission.']
+  if (state !== 'completed') return [null, null]
+  if (path === 'get_url' || path === 'get_link') return ['fallback', 'The fallback link accepted the visit without requiring the phrase, slider or hold.']
+  if (path === 'form_post') return ['fallback', 'The plain form accepted the submission without requiring the slider or hold.']
+  const { slide, hold } = ctx.behavior ?? {}
+  const skipped: string[] = []
+  if (ctx.completion?.wrongPhrase !== undefined) skipped.push('the phrase did not match')
+  if (slide?.done === false) skipped.push('the slider did not reach the end')
+  if (hold?.gaveUp === true) skipped.push('the button was released early')
+  if (skipped.length) return ['fallback', `The retry limit allowed the task to finish even though ${skipped.join(' and ')}.`]
+  // Older tasks had no slider or hold. Missing readings are not proof that a step was skipped.
+  if (path !== 'js' || !slide?.done || !Array.isArray(hold?.attempts) || !hold.attempts.some((a) => a?.full === true))
+    return ['unrecorded', 'The submission was accepted, but the available readings cannot confirm all three steps.']
+  return ['all_steps', 'The phrase matched, the slider reached the end and the button was held for the required time.']
+}
+
 export function computeProgress(ctx: Omit<SignalContext, 'progress'>, now: number): RunProgress {
   let last: string | null = null
   for (const ev of ctx.events) {
@@ -93,9 +122,9 @@ export function computeProgress(ctx: Omit<SignalContext, 'progress'>, now: numbe
   if (ctx.page) parts.push(ctx.jsBeacon ? 'JS ran' : 'no JS')
   if (ctx.page && !ctx.jsBeacon && ctx.pixels.length) parts.push('loaded subresources')
   if (ctx.completion) parts.push(`submitted via ${COMPLETION_PATH_LABEL[path!]}`)
-  if (ctx.completion?.wrongPhrase) parts.push(`phrase accepted after ${ctx.wrongCodes + 1} wrong tries`)
-  else if (ctx.wrongCodes) parts.push(`${ctx.wrongCodes} wrong answer${ctx.wrongCodes > 1 ? 's' : ''}, never completed`)
-  else if (last) parts.push('never submitted')
+  if (ctx.completion?.wrongPhrase !== undefined) parts.push('unmatched phrase accepted on retry')
+  else if (ctx.wrongCodes) parts.push(`${ctx.wrongCodes} wrong answer${ctx.wrongCodes > 1 ? 's' : ''}${ctx.completion ? ' before completion' : ', never completed'}`)
+  else if (!ctx.completion && last && ctx.run.status !== 'completed') parts.push('never submitted')
   if (ctx.behavior?.footerSeenAt != null) parts.push('reached footer')
   const reached = parts.length ? parts.join(' · ') : 'Not visited yet'
 
@@ -105,7 +134,8 @@ export function computeProgress(ctx: Omit<SignalContext, 'progress'>, now: numbe
   else if (!last) state = 'waiting'
   else state = now - new Date(last).getTime() > STALE_AFTER_MS ? 'not_completed' : 'in_progress'
 
-  return { state, ...(ctx.settling ? { settling: true as const } : {}), lastActivityAt: last, reached, completionPath: path, ...(state === 'not_completed' ? { stopped: stopReason(ctx) } : {}) }
+  const [completionKind, completionNote] = outcome(ctx, state, path)
+  return { state, ...(ctx.settling ? { settling: true as const } : {}), lastActivityAt: last, reached, completionPath: path, completionKind, completionNote, ...(state === 'not_completed' ? { stopped: stopReason(ctx) } : {}) }
 }
 
 const AGAIN = 'Run it again.'

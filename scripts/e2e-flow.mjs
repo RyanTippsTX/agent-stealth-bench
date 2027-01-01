@@ -480,7 +480,7 @@ check('revisits, pixels and re-submits record nothing', (await events()) === bef
 
 await page.goto(`${BASE}/dashboard`, { waitUntil: 'load' })
 await page.waitForTimeout(800)
-check('dashboard shows the run completed: no pill, no Copy prompt', (await page.locator(`[data-run-row="${r2.id}"] [data-run-state]`).count()) === 0 && (await page.locator(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`).count()) === 0)
+check('dashboard shows all three steps completed and no Copy prompt', (await page.locator(`[data-run-row="${r2.id}"] [data-outcome="all_steps"]`).count()) === 1 && (await page.locator(`[data-run-row="${r2.id}"] [data-copy-row-prompt]`).count()) === 0)
 check('a completed run shows its completed date', (await page.getAttribute(`[data-run-row="${r2.id}"] [data-run-date]`, 'data-run-date')) === 'completed')
 const doneRow = {
   score: Number(await page.getAttribute(`[data-run-row="${r2.id}"] [data-result-cell] [data-result-score]`, 'data-result-score')),

@@ -2,13 +2,13 @@ import { Link } from '@tanstack/react-router'
 import { useServerFn } from '@tanstack/react-start'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { RESULT_UNFINISHED, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
+import { RESULT_UNFINISHED, SCORED_SIGNAL_COUNT, SIGNALS_BY_CATEGORY, SIGNALS_BY_ID, type SignalCategory, type SignalStatus, type Verdict } from '~/lib/signals'
 import { HoverTip } from './HoverTip'
 import { reorderRuns, setRunArchived, updateRun, type DashboardRun } from '~/server/data.functions'
 import { ObservedLabel, RunStatusBadge, STATUS_STYLE, StatusGlyph, VerdictLabel } from './Status'
 import { ResultBadge, ResultMeter, ResultScale, TONE_STYLE, resultReason, verdictTone } from './Result'
 import { runDate, runTime, timeAgo } from '~/lib/time'
-import { RUN_STATE_LABEL } from '~/lib/run-progress'
+import { COMPLETION_LABEL, RUN_STATE_LABEL } from '~/lib/run-progress'
 import { useDeleteRun } from './DeleteRunButton'
 import { RowMenu } from './RowMenu'
 import { copyText } from './PromptCard'
@@ -365,11 +365,12 @@ export function Matrix({
           <tbody>
             {runs.map((run, ri) => {
               const date = runDate(run)
-              const runLabel = `${RUN_STATE_LABEL[run.analysis.progress.state]} · ${timeAgo(date.iso)}`
+              const { completionKind, state } = run.analysis.progress
+              const runLabel = `${completionKind ? COMPLETION_LABEL[completionKind] : RUN_STATE_LABEL[state]} · ${timeAgo(date.iso)}`
               const byId = new Map(run.analysis.signals.map((s) => [s.id, s]))
               const rowOn = hl.row === run.id
               const title = run.title
-              const resultTip = { key: `result:${run.id}`, name: 'Stealth score', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} waiting={run.analysis.progress.state === 'waiting'} /> }
+              const resultTip = { key: `result:${run.id}`, name: 'Stealth Score', summary: run.analysis.verdict.label, wide: true, body: <ResultCellBody verdict={run.analysis.verdict} waiting={run.analysis.progress.state === 'waiting'} /> }
               return (
                 <tr key={run.id} data-run-row={run.id} data-dragging={dragging === run.id || undefined} className="group/row">
                   <td
@@ -382,8 +383,7 @@ export function Matrix({
                     <div className={inner}>
                     <RunHead run={run} fresh={fresh.has(run.id)} onChanged={reload} />
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-400">
-                      {/* a finished run needs no pill: its result says it all */}
-                      {run.analysis.progress.state !== 'completed' && <RunStatusBadge progress={run.analysis.progress} />}
+                      <RunStatusBadge progress={run.analysis.progress} />
                       {/* completed, else started, else created; relative time differs between the server render and hydration */}
                       <span className="whitespace-nowrap" data-run-date={date.what.toLowerCase()} suppressHydrationWarning>
                         {runTime(date.iso)}
@@ -737,11 +737,11 @@ interface CellTipData {
 function ResultHeadBody() {
   return (
     <div data-result-explainer>
-      <p className="mt-0.5 text-ink-300">How well each run passed for a person, from 0 to 100, higher being better. It estimates how sites would treat the run, from the checks it failed: the range says who could tell, and the place in it how much was flagged.</p>
+      <p className="mt-0.5 text-ink-300">An experimental rating from 0 to 100. Higher scores mean less evidence of automation under our rules. Websites make their own decisions.</p>
       <div className="mt-2">
         <ResultScale />
       </div>
-      <p className="mt-2 text-ink-500">A flagged check counts for the level of bot protection that runs one like it and every stricter level. Passed checks never offset it.</p>
+      <p className="mt-2 text-ink-400">Check coverage and task completion before comparing scores. Missing readings add no points.</p>
     </div>
   )
 }
@@ -781,6 +781,7 @@ function ResultCellBody({ verdict, waiting }: { verdict: Verdict; waiting?: bool
         <span className={`font-medium ${tone.text}`}>{verdict.label}</span>
       </p>
       <p className="mt-0.5 text-ink-300">{verdict.meaning}</p>
+      <p className="mt-1 text-ink-300">{verdict.measured} of {SCORED_SIGNAL_COUNT} scored checks evaluated</p>
       <p className="mt-2 text-ink-400">{resultReason(verdict)}</p>
       {top.length > 0 && (
         <>
@@ -800,7 +801,7 @@ function ResultCellBody({ verdict, waiting }: { verdict: Verdict; waiting?: bool
   )
 }
 
-const RESULT_HEAD_TIP = { key: 'result:head', name: 'Stealth score', summary: 'How other sites would likely treat each run', wide: true, body: <ResultHeadBody /> }
+const RESULT_HEAD_TIP = { key: 'result:head', name: 'Stealth Score', summary: 'Experimental rating of the signals observed here', wide: true, body: <ResultHeadBody /> }
 
 /**
  * Hover card for a matrix cell, shown at once (no native title delay): the signal, this run's verdict and
