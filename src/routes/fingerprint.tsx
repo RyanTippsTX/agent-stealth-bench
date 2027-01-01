@@ -251,7 +251,7 @@ function HashCard({
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${accent ? 'bg-signal/10 text-signal' : 'bg-ink-800 text-ink-300'}`}>{tag}</span>
       </div>
       <div
-        className={`mt-3 break-all font-mono text-2xl font-medium tabular-nums sm:text-3xl lg:text-4xl ${id ? (accent ? 'text-signal' : 'text-ink-100') : 'text-ink-600'} ${id || failed ? '' : 'motion-safe:animate-pulse'}`}
+        className={`mt-3 break-all font-mono text-2xl font-medium tabular-nums sm:text-3xl lg:text-4xl ${id ? (accent ? 'text-signal' : 'text-ink-100') : 'text-ink-400'}`}
       >
         {id ? formatId(id) : failed ? 'unavailable' : '····-····-····'}
       </div>
@@ -367,7 +367,7 @@ function LayerSection({
             ))}
           </ul>
         ) : (
-          <p className="px-5 py-4 text-sm text-ink-500 motion-safe:animate-pulse">Measuring…</p>
+          <p className="px-5 py-4 text-sm text-ink-400">Measuring…</p>
         )}
       </div>
     </section>
@@ -418,7 +418,7 @@ function AttributeRow({
           <span className="order-1 min-w-0 sm:order-2">
             <span className="block font-medium">{c.label}</span>
             <span
-              className={`block text-sm [overflow-wrap:anywhere] ${c.key === null && c.weight > 0 ? 'text-ink-400' : 'text-ink-300'} ${waiting ? 'motion-safe:animate-pulse' : ''}`}
+              className={`block text-sm [overflow-wrap:anywhere] ${c.key === null && c.weight > 0 ? 'text-ink-400' : 'text-ink-300'}`}
               data-attr-value
             >
               {waiting ? 'Waiting for the browser to list them…' : c.value}

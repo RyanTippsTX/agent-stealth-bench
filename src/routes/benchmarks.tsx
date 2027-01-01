@@ -46,24 +46,22 @@ function Benchmarks() {
   return (
     <div className="min-h-screen">
       <SiteHeader />
-      <main className="mx-auto max-w-5xl space-y-8 px-4 py-7 sm:px-6 sm:py-9">
+      <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
         <header>
           <p className="eyebrow">Public benchmark · Dec 30–31, 2026</p>
           <h1 className="mt-3 font-display text-4xl font-semibold tracking-tight sm:text-5xl">Compare real visits</h1>
-          <p className="mt-3 max-w-2xl text-base leading-relaxed text-ink-300">
-            Compare {SIGNALS.length} signals across {REFERENCES.length} visits. A person, agents and scripts tried the same task with a phrase, a slider and a press-and-hold button.
+          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-300 sm:text-base">
+            One task, {SIGNALS.length} signals. See how a person, agents and scripts entered a phrase, moved a slider and held a button.
           </p>
-          <div className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-            <a className="text-signal hover:underline" href="#examples">Browse all {REFERENCES.length} examples ↓</a>
-            <Link to="/methodology" className="text-ink-200 hover:text-signal">Read the method →</Link>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <a className="text-signal hover:underline" href="#examples">All {REFERENCES.length} visits ↓</a>
+            <Link to="/methodology" className="text-ink-200 hover:text-signal">Methodology</Link>
+            <CopyButton key={[pair.left.id, pair.right.id, view].join('/')} data-copy-comparison
+              label="Copy link" title="Copy link to this public comparison" copiedLabel="Copied ✓" text={comparisonLink} className="btn-ghost ml-auto text-sm" />
           </div>
         </header>
         <section id="comparison" className="scroll-mt-20 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-2xl font-semibold">Pick a comparison</h2>
-            <CopyButton key={[pair.left.id, pair.right.id, view].join('/')} data-copy-comparison
-              label="Copy comparison link" copiedLabel="Link copied ✓" text={comparisonLink} className="btn-ghost text-sm" />
-          </div>
+          <h2 className="sr-only">Pick a comparison</h2>
           <div className="flex flex-wrap gap-2">
             {CASES.map((c) => (
               <button type="button" key={c.right} data-case={c.right}

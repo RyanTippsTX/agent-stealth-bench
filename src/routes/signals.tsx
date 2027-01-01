@@ -437,7 +437,7 @@ function ResultPanel({
         {layers.map((l) => (
           <li key={l.label} className="flex items-center gap-2">
             <span
-              className={`grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold ${l.done ? 'bg-pass/15 text-pass' : 'bg-ink-800 text-ink-400 motion-safe:animate-pulse'}`}
+              className={`grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold ${l.done ? 'bg-pass/15 text-pass' : 'bg-ink-800 text-ink-400'}`}
               aria-hidden
             >
               {l.done ? '✓' : '…'}
@@ -715,7 +715,7 @@ function StageSection({
         <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-wider text-ink-500">
             {stage.when}
-            {phase !== 'ready' && <span className="ml-2 normal-case tracking-normal text-ink-400 motion-safe:animate-pulse">· {phase === 'ssr' ? 'waiting for JavaScript' : 'checking…'}</span>}
+            {phase !== 'ready' && <span className="ml-2 normal-case tracking-normal text-ink-400">· {phase === 'ssr' ? 'waiting for JavaScript' : 'checking…'}</span>}
           </p>
           <h2 className="font-display text-2xl font-semibold">{stage.title}</h2>
           <p className="mt-1 max-w-3xl leading-relaxed text-ink-400">{stage.blurb}</p>
@@ -745,8 +745,8 @@ function StageSection({
 function LivePill({ result }: { result: DisplaySignal | undefined }) {
   if (!result || result.phase === 'pending')
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-800/60 px-2 py-0.5 text-xs font-medium text-ink-400 motion-safe:animate-pulse">
-        <span className="h-1.5 w-1.5 rounded-full bg-ink-500" />
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-800/60 px-2 py-0.5 text-xs font-medium text-ink-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-ink-500 motion-safe:animate-pulse" />
         Checking
       </span>
     )
