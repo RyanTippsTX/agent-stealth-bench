@@ -27,8 +27,9 @@ export const loadRunPage = createServerFn({ method: 'GET' })
     setResponseHeader('x-robots-tag', 'noindex')
     const task = await getRunTask(data.token)
     if (!task) throw notFound()
-    // A completed run is closed: later visits get a notice and record nothing, so they can't change its results.
-    if (task.status === 'completed') return { token: data.token, words: [], visit: '', status: task.status, origin: getRequestOrigin() }
+    // A completed run is closed, and so is one that timed out: later visits get a notice and record
+    // nothing, so they can't change its results.
+    if (task.status === 'completed' || task.status === 'timed_out') return { token: data.token, words: [], visit: '', status: task.status, origin: getRequestOrigin() }
     const visit = randomBytes(6).toString('hex')
     const snap = await capturePageRequest(data.token)
     await recordEvent(data.token, 'server_request', { ...snap, _v: visit })

@@ -483,11 +483,41 @@ console.log('\nsignal'.padEnd(26), 'headless chrome'.padEnd(16), 'curl'.padEnd(8
 for (const id of ids) console.log(id.padEnd(25), String(a[id]).padEnd(16), String(b[id]).padEnd(8), h[id], a[id] !== b[id] ? '  *' : '')
 console.log(`\n${diff.length}/${ids.length} signals differ`)
 
+// A started run that is left for five minutes is over: its page is closed, nothing more is recorded and it
+// cannot be finished. A run nobody has visited yet stays open however old it is.
+const quietRun = await makeRun('E2E: started, then left', 'IVORY CANYON MAPLE 84')
+const quietUrl = (path) => `${BASE}${path}/${quietRun.run.token}`
+const jsonPost = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+await fetch(quietUrl('/r'))
+await jsonPost(quietUrl('/api/ev'), { kind: 'js_beacon', data: {} })
+const quietEvents = async () => (await sql`select count(*)::int n from public.run_events where run_id = ${quietRun.run.id}`)[0].n
+const quietStarted = await quietEvents()
+await sql`update public.run_events set created_at = created_at - interval '6 minutes' where run_id = ${quietRun.run.id}`
+const quiet = {
+  started: quietStarted,
+  page: await (await fetch(quietUrl('/r'))).text(),
+  event: (await jsonPost(quietUrl('/api/ev'), { kind: 'js_beacon', data: {} })).status,
+  typed: await (await jsonPost(quietUrl('/api/complete'), { code: 'IVORY CANYON MAPLE 84' })).json(),
+  link: await (await fetch(`${quietUrl('/api/submit')}?via=link`)).text(),
+  form: await (await fetch(quietUrl('/api/submit'), { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'code=IVORY+CANYON+MAPLE+84' })).text(),
+  after: await quietEvents(),
+  status: (await sql`select status from public.runs where id = ${quietRun.run.id}`)[0].status,
+}
+const waitingRun = await makeRun('E2E: created long ago, never visited', 'LINEN HARBOR BIRCH 12')
+await sql`update public.runs set created_at = now() - interval '30 days' where id = ${waitingRun.run.id}`
+const waitingPage = await (await fetch(`${BASE}/r/${waitingRun.run.token}`)).text()
+const waitingStatus = (await sql`select status from public.runs where id = ${waitingRun.run.id}`)[0].status
+const timeoutOk =
+  quiet.started === 2 && /This task has timed out/.test(quiet.page) && !/task-code-input/.test(quiet.page) && quiet.event === 404 &&
+  quiet.typed.ok === false && quiet.typed.error === 'timed_out' && /This task has timed out/.test(quiet.link) && /This task has timed out/.test(quiet.form) &&
+  quiet.after === quiet.started && quiet.status === 'started' && /task-code-input/.test(waitingPage) && waitingStatus === 'started'
+console.log('timed-out run:', JSON.stringify({ events: `${quiet.started} -> ${quiet.after}`, pageClosed: /timed out/.test(quiet.page), event: quiet.event, typed: quiet.typed, status: quiet.status, oldWaitingRunOpens: /task-code-input/.test(waitingPage) }), timeoutOk ? 'OK' : 'FAIL')
+
 if (!KEEP) {
   await sql`delete from public.users where id = ${user.id}`
   console.log('cleaned up the test user and its runs/events')
 }
 await sql.end()
-const ok = popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && holdOk && sliderOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
+const ok = timeoutOk && popoverOk && cellsOk && infoOk && consoleErrors.length === 0 && metaOk && resultsOk && linkDone && humanDone && chromeDone && curlDone && mixedDone && decoyOk && honeypotOk && holdOk && sliderOk && webrtcOk && agentOk && cookieOk && visitsOk && evA > 3 && evB >= 2 && diff.length > 5
 console.log(ok ? '\nE2E PASS' : '\nE2E FAIL')
 process.exit(ok ? 0 : 1)
