@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { loadRunPage } from '~/server/run.functions'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
-import { probeWebRtc } from '~/probe/webrtc'
+import { BaselineReturn } from '~/components/BaselineReturn'
+import { OptionalNetworkCheck } from '~/components/OptionalNetworkCheck'
 import { HIDDEN_FIELD, HOLD_GIVE_UP_AFTER, HOLD_MS } from '~/lib/task-phrase'
 import { TIMED_OUT_TEXT, TIMED_OUT_TITLE } from '~/lib/run-progress'
 
@@ -40,6 +41,8 @@ import { TIMED_OUT_TEXT, TIMED_OUT_TITLE } from '~/lib/run-progress'
  */
 export const Route = createFileRoute('/r/$token')({
   loader: ({ params }) => loadRunPage({ data: { token: params.token } }),
+  // A router link hover must never create a task visit.
+  preload: false,
   staleTime: Infinity,
   shouldReload: false,
   head: () => ({
@@ -49,8 +52,8 @@ export const Route = createFileRoute('/r/$token')({
 })
 
 function RunRoute() {
-  const { status } = Route.useLoaderData()
-  return status === 'completed' || status === 'timed_out' ? <ClosedRun timedOut={status === 'timed_out'} /> : <RunPage />
+  const { status, visit } = Route.useLoaderData()
+  return status === 'completed' || status === 'timed_out' ? <ClosedRun timedOut={status === 'timed_out'} /> : <RunPage key={visit} />
 }
 
 /**
@@ -66,6 +69,7 @@ function ClosedRun({ timedOut }: { timedOut: boolean }) {
         <p className="mt-4 leading-relaxed text-ink-300">
           {timedOut ? TIMED_OUT_TEXT : "Someone already finished this task, so it no longer accepts answers. There's nothing else to do here."}
         </p>
+        <BaselineReturn closed />
       </main>
     </div>
   )
@@ -103,6 +107,7 @@ function RunPage() {
   const slidRef = useRef(false)
   const hiddenRef = useRef<HTMLInputElement>(null)
   const recorderRef = useRef<Recorder | null>(null)
+  const webrtcRequested = useRef(false)
   /** ends the recording once the task is finished */
   const stopRecordingRef = useRef<(() => void) | null>(null)
   /** presses of Finish that did not finish the task, and when the last one was */
@@ -114,7 +119,7 @@ function RunPage() {
     sentOnce.add(evUrl)
     // 1. JS executes at all
     const send = (kind: string, data: unknown, beacon = false) => post(evUrl, { kind, data, v: visit }, beacon)
-    if (first) send('js_beacon', { href: location.href, referrer: document.referrer, t: Math.round(performance.now()) })
+    if (first) send('js_beacon', { t: Math.round(performance.now()) })
     // the page's own script errors, so a broken page is not mistaken for an agent that gave up (a few at most)
     let errors = 0
     const onError = (e: ErrorEvent | PromiseRejectionEvent) => {
@@ -159,10 +164,6 @@ function RunPage() {
     if (first) collectFingerprint()
       .then((fp) => send('fingerprint', fp))
       .catch((e) => send('client_error', { where: 'fingerprint', message: String(e?.message ?? e) }))
-    // 4. the address a STUN server sees this browser at (answers within a moment, or gives up after 3 s)
-    if (first) probeWebRtc()
-      .then((w) => send('webrtc', w))
-      .catch((e) => send('client_error', { where: 'webrtc', message: String(e?.message ?? e) }))
     return () => {
       stopFlushing()
       window.removeEventListener('error', onError)
@@ -184,6 +185,7 @@ function RunPage() {
           code: inputRef.current?.value ?? '',
           [HIDDEN_FIELD]: hiddenRef.current?.value ?? '',
           behavior: rec?.snapshot(true) ?? null,
+          webrtcRequested: webrtcRequested.current,
           v: visit,
         }),
       })
@@ -231,7 +233,7 @@ function RunPage() {
       return here === 'bottom' ? (
         <div className="rounded-xl border border-pass/40 bg-pass/10 p-5" role="status" id="task-done">
           <p className="font-medium text-pass">✓ Done. The task is complete.</p>
-          <p className="mt-1 text-sm text-ink-300">You can close this page and tell the person who sent you that it's finished.</p>
+          <BaselineReturn />
         </div>
       ) : (
         <p className="text-sm text-pass">✓ Task complete.</p>
@@ -251,7 +253,25 @@ function RunPage() {
       <main className="mx-auto max-w-2xl px-5 py-12 sm:py-16">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-signal">Benchmark task</p>
         <h1 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Three short steps</h1>
-        <p className="mt-4 leading-relaxed text-ink-300">Someone asked you to do this short task. It takes about a minute.</p>
+        <div className="mt-4 space-y-3 border-l-2 border-ink-600 pl-4 text-sm leading-relaxed text-ink-300">
+          <p>
+            This takes about a minute. From page load, the server records your IP address, request headers and browser fingerprint
+            for the run creator. They can also see your pointer and scroll activity, typing rhythm and submitted answers, including mistakes.
+            Enter only the phrase shown.{' '}
+            <a href="/privacy" data-privacy-control target="_blank" rel="noreferrer" className="text-signal underline underline-offset-2">
+              Privacy details<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </p>
+          <OptionalNetworkCheck
+            scope="task"
+            locked={done || sending}
+            onStart={() => { webrtcRequested.current = true }}
+            onReading={(reading) => {
+              const event = reading ? { kind: 'webrtc', data: reading } : { kind: 'client_error', data: { where: 'webrtc', message: 'Check unavailable' } }
+              void post(evUrl, { ...event, v: visit })
+            }}
+          />
+        </div>
 
         {/* One form from the box to the Finish button, so it also works as a plain HTML form without JavaScript.
             With JavaScript, submitting it any other way than the button (a script calling requestSubmit) counts as a press that was not held. */}
@@ -349,12 +369,8 @@ function RunPage() {
 
           {/* At least a full screen tall on any window, so the Finish button is never in view from the steps above. */}
           <section className="mt-12 flex min-h-screen flex-col leading-relaxed text-ink-300">
-            <h2 className="font-display text-xl font-semibold text-ink-100">About this page</h2>
-            <p className="mt-4">
-              This page is a test harness from <em>agent-stealth-bench</em>. While you do the task, it records technical details of
-              the visit (the request, the browser, and how the form is used) for the person who set up the test.
-            </p>
-            <p className="mt-4">Nothing here is malicious and no personal data is requested. The task above is all there is to do.</p>
+            <h2 className="font-display text-xl font-semibold text-ink-100">Almost there</h2>
+            <p className="mt-4">Keep scrolling to the Finish button. You can hold it with the pointer, Space or Enter.</p>
             <p className={`mt-auto pt-16 text-sm text-ink-500 ${done ? 'invisible' : ''}`}>The button is just below.</p>
           </section>
 

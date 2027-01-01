@@ -11,7 +11,10 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as BenchmarksRouteImport } from './routes/benchmarks'
 import { Route as FingerprintRouteImport } from './routes/fingerprint'
+import { Route as MethodologyRouteImport } from './routes/methodology'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as SignalsRouteImport } from './routes/signals'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as RTokenRouteImport } from './routes/r.$token'
@@ -32,9 +35,24 @@ const AppRoute = AppRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BenchmarksRoute = BenchmarksRouteImport.update({
+  id: '/benchmarks',
+  path: '/benchmarks',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FingerprintRoute = FingerprintRouteImport.update({
   id: '/fingerprint',
   path: '/fingerprint',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MethodologyRoute = MethodologyRouteImport.update({
+  id: '/methodology',
+  path: '/methodology',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignalsRoute = SignalsRouteImport.update({
@@ -90,7 +108,10 @@ const ApiPxTokenFileRoute = ApiPxTokenFileRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/benchmarks': typeof BenchmarksRoute
   '/fingerprint': typeof FingerprintRoute
+  '/methodology': typeof MethodologyRoute
+  '/privacy': typeof PrivacyRoute
   '/signals': typeof SignalsRoute
   '/dashboard': typeof AppDashboardRoute
   '/r/$token': typeof RTokenRoute
@@ -104,7 +125,10 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/benchmarks': typeof BenchmarksRoute
   '/fingerprint': typeof FingerprintRoute
+  '/methodology': typeof MethodologyRoute
+  '/privacy': typeof PrivacyRoute
   '/signals': typeof SignalsRoute
   '/dashboard': typeof AppDashboardRoute
   '/r/$token': typeof RTokenRoute
@@ -120,7 +144,10 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
+  '/benchmarks': typeof BenchmarksRoute
   '/fingerprint': typeof FingerprintRoute
+  '/methodology': typeof MethodologyRoute
+  '/privacy': typeof PrivacyRoute
   '/signals': typeof SignalsRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/r/$token': typeof RTokenRoute
@@ -136,7 +163,10 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/benchmarks'
     | '/fingerprint'
+    | '/methodology'
+    | '/privacy'
     | '/signals'
     | '/dashboard'
     | '/r/$token'
@@ -150,7 +180,10 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/benchmarks'
     | '/fingerprint'
+    | '/methodology'
+    | '/privacy'
     | '/signals'
     | '/dashboard'
     | '/r/$token'
@@ -165,7 +198,10 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_app'
+    | '/benchmarks'
     | '/fingerprint'
+    | '/methodology'
+    | '/privacy'
     | '/signals'
     | '/_app/dashboard'
     | '/r/$token'
@@ -181,7 +217,10 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
+  BenchmarksRoute: typeof BenchmarksRoute
   FingerprintRoute: typeof FingerprintRoute
+  MethodologyRoute: typeof MethodologyRoute
+  PrivacyRoute: typeof PrivacyRoute
   SignalsRoute: typeof SignalsRoute
   RTokenRoute: typeof RTokenRoute
   ApiCompleteTokenRoute: typeof ApiCompleteTokenRoute
@@ -207,11 +246,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/benchmarks': {
+      id: '/benchmarks'
+      path: '/benchmarks'
+      fullPath: '/benchmarks'
+      preLoaderRoute: typeof BenchmarksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/fingerprint': {
       id: '/fingerprint'
       path: '/fingerprint'
       fullPath: '/fingerprint'
       preLoaderRoute: typeof FingerprintRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/methodology': {
+      id: '/methodology'
+      path: '/methodology'
+      fullPath: '/methodology'
+      preLoaderRoute: typeof MethodologyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/signals': {
@@ -304,7 +364,10 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
+  BenchmarksRoute: BenchmarksRoute,
   FingerprintRoute: FingerprintRoute,
+  MethodologyRoute: MethodologyRoute,
+  PrivacyRoute: PrivacyRoute,
   SignalsRoute: SignalsRoute,
   RTokenRoute: RTokenRoute,
   ApiCompleteTokenRoute: ApiCompleteTokenRoute,

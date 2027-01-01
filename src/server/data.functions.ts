@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { setResponseHeader } from '@tanstack/react-start/server'
 import { redirect } from '@tanstack/react-router'
 import { randomBytes } from 'node:crypto'
 import type postgres from 'postgres'
@@ -6,7 +7,9 @@ import { getSql } from './sql.server'
 import { getRequestOrigin } from './request.server'
 import { ensureUserId, getUserId } from './user.server'
 import { NOTES_MAX, TITLE_MAX, type Run, type RunEvent } from '~/lib/types'
-import { analyzeRun, type RunAnalysis } from '~/lib/signals'
+import { analyzeContext, type RunAnalysis } from '~/lib/signals'
+import { buildContext } from '~/lib/signals/context'
+import { summarizeBehavior, type BehaviorSummary } from '~/lib/behavior-summary'
 import { PROMPT_TEMPLATE, buildPrompt, defaultRunTitle, runUrl } from '~/lib/prompt'
 import { newTaskPhrase } from '~/lib/task-phrase'
 
@@ -28,6 +31,18 @@ async function getOwnedRun(userId: string, runId: string): Promise<Run | null> {
 export interface DashboardRun extends Run {
   analysis: RunAnalysis
   eventCount: number
+  metrics: BehaviorSummary
+}
+
+function analyzeVisit(run: Run, events: RunEvent[]) {
+  const ctx = buildContext(run, events)
+  const analysis = analyzeContext(ctx)
+  return { analysis, metrics: summarizeBehavior(ctx, analysis.signals) }
+}
+
+function privateResponse() {
+  setResponseHeader('cache-control', 'private, no-store')
+  setResponseHeader('x-robots-tag', 'noindex, nofollow')
 }
 
 /**
@@ -35,6 +50,7 @@ export interface DashboardRun extends Run {
  * position, top first); runs without a position, if any, go last, oldest first.
  */
 export const getDashboard = createServerFn({ method: 'GET' }).handler(async () => {
+  privateResponse()
   const userId = await getUserId()
   const origin = getRequestOrigin()
   if (!userId) return { origin, runs: [] as DashboardRun[] }
@@ -53,7 +69,7 @@ export const getDashboard = createServerFn({ method: 'GET' }).handler(async () =
     origin,
     runs: runs.map((r): DashboardRun => {
       const evs = byRun.get(r.id) ?? []
-      return { ...r, eventCount: evs.length, analysis: analyzeRun(r, evs) }
+      return { ...r, eventCount: evs.length, ...analyzeVisit(r, evs) }
     }),
   }
 })
@@ -69,9 +85,11 @@ export const createRun = createServerFn({ method: 'POST' })
     if (t.length > TITLE_MAX) throw new Error(`Title is limited to ${TITLE_MAX} characters`)
     return { title: t || null }
   })
-  .handler(async ({ data }): Promise<{ runId: string }> => {
+  .handler(async ({ data }) => {
+    privateResponse()
     const userId = await ensureUserId()
     const token = randomBytes(18).toString('hex')
+    const path = `/r/${token}`
     const prompt = buildPrompt(runUrl(getRequestOrigin(), token))
     const run = await getSql().begin(async (tx) => {
       const [u] = await tx`update public.users set runs_created = runs_created + 1 where id = ${userId} returning runs_created`
@@ -83,7 +101,7 @@ export const createRun = createServerFn({ method: 'POST' })
         returning id`
       return r
     })
-    return { runId: run.id as string }
+    return { runId: run.id as string, prompt, path }
   })
 
 /** Edit a run's title and notes. An empty title goes back to the auto title; empty notes are cleared. */
@@ -174,9 +192,10 @@ export const getRunDetail = createServerFn({ method: 'GET' })
     return d
   })
   .handler(async ({ data }) => {
+    privateResponse()
     const userId = await getUserId()
     const run = userId ? await getOwnedRun(userId, data.runId) : null
     if (!run) throw redirect({ to: '/dashboard' })
     const evs = (await getSql()`select * from public.run_events where run_id = ${run.id} order by id limit 3000`) as unknown as RunEvent[]
-    return { run, events: evs, analysis: analyzeRun(run, evs), origin: getRequestOrigin() }
+    return { run, events: evs, ...analyzeVisit(run, evs), origin: getRequestOrigin() }
   })
