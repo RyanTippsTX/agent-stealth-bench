@@ -37,6 +37,12 @@ function describe(el: EventTarget | null): string {
 const MAX_HOLD_ATTEMPTS = 30
 const MAX_SLIDE_ATTEMPTS = 20
 
+// The recorder listens on window in the capture phase, before a button can handle its own events.
+// Leave the privacy link and optional network check out of input timings, clicks and trust counts.
+function isPrivacyControl(e: Event) {
+  return e.target instanceof Element && e.target.closest('[data-privacy-control]') !== null
+}
+
 /**
  * Records pointer, keyboard, scroll, focus and visibility behavior. Snapshots are cumulative,
  * so the server only needs the latest one.
@@ -92,10 +98,11 @@ export function createBehaviorRecorder(opts: {
     if (d.firstInteractionAt === null) d.firstInteractionAt = now()
   }
   const countUntrusted = (e: Event) => {
-    if (!e.isTrusted) d.untrusted[e.type] = (d.untrusted[e.type] ?? 0) + 1
+    if (!e.isTrusted && !isPrivacyControl(e)) d.untrusted[e.type] = (d.untrusted[e.type] ?? 0) + 1
   }
 
   const onMove = (e: MouseEvent) => {
+    if (isPrivacyControl(e)) return
     const t = now()
     d.mouse.moves++
     if (!e.isTrusted) d.mouse.untrustedMoves++
@@ -110,6 +117,7 @@ export function createBehaviorRecorder(opts: {
     touch()
   }
   const onPointerDown = (e: PointerEvent) => {
+    if (isPrivacyControl(e)) return
     lastPointerType = e.pointerType || null
     d.pointerTypes[e.pointerType || 'unknown'] = (d.pointerTypes[e.pointerType || 'unknown'] ?? 0) + 1
     countUntrusted(e)
@@ -127,6 +135,7 @@ export function createBehaviorRecorder(opts: {
     dirty = true
   }
   const onClick = (e: MouseEvent) => {
+    if (isPrivacyControl(e)) return
     const t = now()
     countUntrusted(e)
     let dx: number | null = null, dy: number | null = null, w: number | null = null, h: number | null = null
@@ -156,6 +165,10 @@ export function createBehaviorRecorder(opts: {
     touch()
   }
   const onKey = (e: KeyboardEvent) => {
+    // Tab can scroll the next field into view even when focus leaves an optional control.
+    // Remember the cause of that scroll without adding a key event for the control.
+    if (e.type === 'keydown' && e.key === 'Tab' && e.isTrusted) tabAt = now()
+    if (isPrivacyControl(e)) return
     const t = now()
     countUntrusted(e)
     const isChar = !!e.key && e.key.length === 1
@@ -177,7 +190,6 @@ export function createBehaviorRecorder(opts: {
     }
     if (e.type === 'keydown') {
       lastKeydownT = t
-      if (e.key === 'Tab' && e.isTrusted) tabAt = t
       if (['PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'End', 'Home', ' '].includes(e.key) && e.target === document.body) d.scroll.keyScrolls++
     }
     if (d.keys.length < MAX_KEYS)
@@ -193,6 +205,7 @@ export function createBehaviorRecorder(opts: {
     touch()
   }
   const onPaste = (e: Event) => {
+    if (isPrivacyControl(e)) return
     // a paste counts for the phrase only when it went into the phrase's box (on a page with no box named, any paste)
     if (!opts.taskInput || e.target === opts.taskInput) d.pastes++
     countUntrusted(e)

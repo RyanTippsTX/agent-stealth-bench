@@ -42,7 +42,7 @@ const IPAPI_IS_RAW = {
   hostname: 'c-73-1-2-3.hsd1.ma.comcast.net',
   is_proxy: false,
   is_tor: false,
-  location: { country: 'United States', city: 'Boston', timezone: 'America/New_York' },
+  location: { country: 'United States', country_code: 'US', city: 'Boston', timezone: 'America/New_York' },
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -61,12 +61,13 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   warn.mockRestore()
 })
 
 describe('lookupIp with the Supabase 7-day cache', () => {
-  it('cache hit returns parsed IP info without calling the external API', async () => {
+  it('reads legacy ip-api.com rows without contacting that provider', async () => {
     rpcImpl = async (name) => ({ data: name === 'get_ip_reputation_cache' ? IP_API_RAW : null, error: null })
     const intel = await lookupIp(IP)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -82,40 +83,72 @@ describe('lookupIp with the Supabase 7-day cache', () => {
     expect(intel?.provider).toMatch(/^ipapi\.is/)
   })
 
-  it('cache miss calls ip-api.com and upserts the raw JSON payload', async () => {
-    fetchMock.mockResolvedValueOnce(json(IP_API_RAW))
+  it('queries only ipapi.is over HTTPS, refuses redirects and caches the tagged payload', async () => {
+    fetchMock.mockResolvedValueOnce(json(IPAPI_IS_RAW))
     const intel = await lookupIp(IP)
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(String(fetchMock.mock.calls[0][0])).toContain(`ip-api.com/json/${IP}`)
-    expect(upserts()).toEqual([{ name: 'upsert_ip_reputation_cache', args: { p_ip: IP, p_payload: IP_API_RAW } }])
-    expect(intel).toMatchObject({ ok: true, provider: 'ip-api.com', isDatacenter: true })
-    // The cached payload reads back to exactly what the live lookup returned.
-    expect(parseCachedPayload(IP_API_RAW)).toEqual(intel)
-  })
-
-  it('falls back to ipapi.is and caches it as a tagged payload that reads back identically', async () => {
-    fetchMock.mockResolvedValueOnce(json({ status: 'fail', message: 'quota' })).mockResolvedValueOnce(json(IPAPI_IS_RAW))
-    const intel = await lookupIp(IP)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    const payload = upserts()[0]?.args.p_payload
-    expect(payload).toEqual({ source: 'ipapi.is', raw: IPAPI_IS_RAW })
+    expect(fetchMock).toHaveBeenCalledWith(`https://api.ipapi.is/?q=${IP}`, expect.objectContaining({ redirect: 'error' }))
+    const payload = { source: 'ipapi.is', raw: IPAPI_IS_RAW }
+    expect(upserts()).toEqual([{ name: 'upsert_ip_reputation_cache', args: { p_ip: IP, p_payload: payload } }])
+    expect(intel).toMatchObject({ ok: true, isDatacenter: false, asn: 7922, city: 'Boston', countryCode: 'US' })
     expect(parseCachedPayload(payload)).toEqual(intel)
   })
 
-  it('does not write to the cache when the external lookups fail', async () => {
-    fetchMock.mockResolvedValueOnce(json({ status: 'fail', message: 'reserved range' })).mockResolvedValueOnce(json({}, 503))
-    const intel = await lookupIp(IP)
-    expect(intel).toMatchObject({ ok: false })
-    expect(intel?.error).toContain('reserved range')
+  it('keeps IPv6 addresses in one encoded query parameter and uses provider flags when available', async () => {
+    const ip = '2001:db8::42'
+    fetchMock.mockResolvedValueOnce(json({ ip: '2001:0db8:0:0:0:0:0:0042', is_datacenter: true, is_proxy: true, is_vpn: false }))
+    expect(await lookupIp(ip)).toMatchObject({ ok: true, provider: 'ipapi.is', isDatacenter: true, isProxy: true, isVpn: false })
+    expect(fetchMock).toHaveBeenCalledWith('https://api.ipapi.is/?q=2001%3Adb8%3A%3A42', expect.objectContaining({ redirect: 'error' }))
+  })
+
+  it.each([
+    ['a rate limit', json({}, 429)],
+    ['a provider error', json({ error: 'reserved range' })],
+    ['an empty payload', json({})],
+    ['an invalid payload', json([])],
+    ['a response for a different address', json({ ...IPAPI_IS_RAW, ip: '203.0.113.8' })],
+    ['an insecure redirect', Response.redirect('http://example.invalid', 302)],
+  ])('does not cache or fall back to another service on %s', async (_, response) => {
+    fetchMock.mockResolvedValueOnce(response)
+    expect(await lookupIp(IP)).toMatchObject({ ok: false, provider: 'ipapi.is' })
     expect(upserts()).toHaveLength(0)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0][0]).toBe(`https://api.ipapi.is/?q=${IP}`)
+  })
+
+  it('throttles network failures in memory for a minute and retries only over HTTPS', async () => {
+    vi.useFakeTimers()
+    fetchMock.mockRejectedValueOnce(new Error('redirect rejected')).mockResolvedValueOnce(json(IPAPI_IS_RAW))
+    expect(await lookupIp(IP)).toMatchObject({ ok: false, error: 'redirect rejected' })
+    vi.advanceTimersByTime(59_999)
+    expect(await lookupIp(IP)).toMatchObject({ ok: false })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(upserts()).toHaveLength(0)
+    vi.advanceTimersByTime(1)
+    expect(await lookupIp(IP)).toMatchObject({ ok: true })
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(`https://api.ipapi.is/?q=${IP}`))
+    expect(upserts()).toHaveLength(1)
+  })
+
+  it('rechecks the database after six hours without extending the stored timestamp', async () => {
+    vi.useFakeTimers()
+    rpcImpl = async () => ({ data: { source: 'ipapi.is', raw: IPAPI_IS_RAW }, error: null })
+    await lookupIp(IP)
+    vi.advanceTimersByTime(6 * 60 * 60 * 1000 - 1)
+    await lookupIp(IP)
+    expect(rpcCalls).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    await lookupIp(IP)
+    expect(rpcCalls.map((c) => c.name)).toEqual(['get_ip_reputation_cache', 'get_ip_reputation_cache'])
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('falls back to the live lookup when the cache RPC errors', async () => {
     rpcImpl = async (name) =>
       name === 'get_ip_reputation_cache' ? { data: null, error: { message: 'permission denied' } } : { data: true, error: null }
-    fetchMock.mockResolvedValueOnce(json(IP_API_RAW))
+    fetchMock.mockResolvedValueOnce(json(IPAPI_IS_RAW))
     const intel = await lookupIp(IP)
-    expect(intel).toMatchObject({ ok: true, provider: 'ip-api.com' })
+    expect(intel).toMatchObject({ ok: true, asn: 7922 })
     expect(warn).toHaveBeenCalledWith('ip_reputation_cache read failed:', 'permission denied')
   })
 
@@ -123,21 +156,21 @@ describe('lookupIp with the Supabase 7-day cache', () => {
     rpcImpl = async () => {
       throw new Error('network down')
     }
-    fetchMock.mockResolvedValueOnce(json(IP_API_RAW))
+    fetchMock.mockResolvedValueOnce(json(IPAPI_IS_RAW))
     const intel = await lookupIp(IP)
-    expect(intel).toMatchObject({ ok: true, provider: 'ip-api.com' })
+    expect(intel).toMatchObject({ ok: true, asn: 7922 })
     expect(warn).toHaveBeenCalledTimes(2)
   })
 
   it('treats an unrecognised cached payload as a miss', async () => {
     rpcImpl = async (name) => ({ data: name === 'get_ip_reputation_cache' ? { foo: 1 } : true, error: null })
-    fetchMock.mockResolvedValueOnce(json(IP_API_RAW))
+    fetchMock.mockResolvedValueOnce(json(IPAPI_IS_RAW))
     expect(await lookupIp(IP)).toMatchObject({ ok: true })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('skips private IPs entirely', async () => {
-    expect(await lookupIp('10.0.0.1')).toBeNull()
+  it.each([null, '', 'not an IP', '10.0.0.1', '::ffff:10.0.0.1', '127.0.0.1', '192.168.0.123', '169.254.1.1', '100.64.0.7', '::1', 'FC01::1', 'fe90::1'])('skips non-public input %s entirely', async (ip) => {
+    expect(await lookupIp(ip)).toBeNull()
     expect(rpcCalls).toHaveLength(0)
     expect(fetchMock).not.toHaveBeenCalled()
   })

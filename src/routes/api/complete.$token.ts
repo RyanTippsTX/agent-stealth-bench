@@ -16,7 +16,7 @@ export const Route = createFileRoute('/api/complete/$token')({
         if (!isValidToken(params.token)) return json({ ok: false, error: 'unknown_run' }, 404)
         const body = await readCapped(request)
         if (body === null) return json({ ok: false, error: 'too_large' }, 413)
-        let parsed: { code?: unknown; behavior?: unknown; v?: unknown; [HIDDEN_FIELD]?: unknown }
+        let parsed: { code?: unknown; behavior?: unknown; webrtcRequested?: unknown; v?: unknown; [HIDDEN_FIELD]?: unknown }
         try {
           parsed = JSON.parse(body)
         } catch {
@@ -28,6 +28,7 @@ export const Route = createFileRoute('/api/complete/$token')({
           // what the form's honeypot field held; a person leaves it empty
           hidden: hiddenValue(parsed[HIDDEN_FIELD]),
           behavior: parsed.behavior ?? null,
+          ...(typeof parsed.webrtcRequested === 'boolean' ? { webrtcRequested: parsed.webrtcRequested } : {}),
           request: captureRequest(request, 'complete', params.token),
           ...(visit ? { _v: visit } : {}),
         })

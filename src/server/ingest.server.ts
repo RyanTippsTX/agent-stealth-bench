@@ -3,8 +3,8 @@
  * functions, on the server's own Postgres connection.
  *
  * Abuse guard (this is a production database): malformed tokens are rejected before any DB call,
- * payloads are size-capped, event kinds are allow-listed, and IP lookups are cached (in memory and for 7 days in Postgres, see
- * ip-intel.server.ts).
+ * payloads are size-capped, event kinds are allow-listed, and IP lookup results can be reused
+ * from memory or Postgres (see ip-intel.server.ts for freshness windows).
  */
 import { getRequest } from '@tanstack/react-start/server'
 import type postgres from 'postgres'
@@ -22,7 +22,11 @@ export const isValidToken = (t: unknown): t is string => typeof t === 'string' &
 export const MAX_EVENT_BYTES = 200_000
 export const CLIENT_EVENT_KINDS = new Set(['js_beacon', 'fingerprint', 'behavior', 'webrtc', 'footer_seen', 'client_error'])
 
-const REDACT = new Set(['cookie', 'authorization', 'proxy-authorization', 'x-vercel-oidc-token', 'x-vercel-proxy-signature', 'x-vercel-sc-headers', 'x-vercel-sc-basepath', 'x-vercel-sc-host', 'forwarded'])
+const REDACT = new Set([
+  'cookie', 'authorization', 'proxy-authorization', 'referer', 'x-api-key', 'x-auth-token',
+  'x-vercel-oidc-token', 'x-vercel-protection-bypass', 'x-vercel-proxy-signature',
+  'x-vercel-sc-headers', 'x-vercel-sc-basepath', 'x-vercel-sc-host', 'forwarded',
+])
 
 /** A visit id: made by the server for each load of the task page, echoed by everything that page sends. */
 export const VISIT_RE = /^[0-9a-f]{12}$/
@@ -174,7 +178,7 @@ const RTC_LOOKUPS_PER_RUN = 2
  * looks up whose network that other address is on so the signal can name both.
  *
  * The lookup is the same cached one the page request gets, and only for a public address that arrived
- * with a valid run token. A page sends one reading per load, so a run gets two lookups per server
+ * with a well-formed run token. An opted-in page sends one reading per load, so a run gets two lookups per server
  * instance and no more: a script replaying readings cannot spend the lookup quota.
  */
 export async function finishWebRtcReading(req: Request, token: string, data: Record<string, unknown>) {
