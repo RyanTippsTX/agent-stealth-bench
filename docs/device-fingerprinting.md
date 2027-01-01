@@ -1,6 +1,6 @@
-# Recognising a device across browsers
+# Comparing browser snapshots
 
-Notes behind the `/fingerprint` page: what survives a switch from Chrome to Firefox to Safari, how the demo uses it, and how far that is from a commercial cross-browser ID.
+The [browser similarity experiment](https://agent-stealth-bench.vercel.app/fingerprint) shows which measurements can overlap across browsers. It cannot establish the identity of a person or physical device. This note describes the original one-machine experiment and the limits of the current comparison.
 
 ## The problem
 
@@ -35,11 +35,11 @@ Three things stand out.
 
 ## How the demo uses it
 
-**Device ID**: a SHA-256 of six things that came out identical: the GPU arithmetic, processor family, operating system, time zone, screen shape and whether there is a touch screen. All three browsers produced the same ID across every run, including the Firefox private window.
+**Setup hash.** The page combines six readings that agreed in the original experiment. They are GPU arithmetic, processor family, operating system, time zone, screen shape and touch support. Many machines can produce the same value.
 
-**Browser ID**: a hash of everything stable in one browser, for contrast. It differed between the three browsers, and in Firefox it changed on every launch.
+**Browser hash.** This broader summary also uses browser-specific readings. Network, TLS and late-arriving voices are excluded. Both hashes are short summaries. A browser update or a change of display can change a hash.
 
-**Comparison**: a strict hash breaks on the first disagreement, so the softer attributes are compared instead of hashed. One browser exports its measurements in a link's fragment; the other scores each attribute and takes a weighted average.
+**Comparison.** The page uses a weighted average of comparable hardware and system readings. Missing values are excluded. A network number, the setup hash and the browser hash provide context and never raise the overlap percentage.
 
 | Attribute | Weight | Compared by |
 |---|---|---|
@@ -49,19 +49,16 @@ Three things stand out.
 | Processor family, screen shape, display colour, audio output, language, appearance settings, GPU maker | 1 each | Exact |
 | Touch screen, processor cores | 0.5 each | Exact |
 
-An attribute one browser hides is left out, not counted against the match. On the test machine the three pairs scored 93% to 100%. The two pairs with Safari lost their points to the core count and to display colour, which headless Chrome and Firefox report as plain sRGB.
+The three pairs in the original experiment scored 93% to 100%. The current demo requires at least four comparable readings. Overlap below 70% is labeled low, 70% to below 90% partial, and 90% or higher high. These are illustrative cutoffs. The comparison has no calibration against a population of devices.
 
-The verdict then asks the network. The device attributes can only say "same model, set up the same way". The same public address on top of that makes it "same device"; a nearby one (same /24 or /64, or same provider and city) makes it "probably"; a different one leaves "same kind of device", which is as far as these measurements go.
-
-The measurements are not stored. The server contributes the address, its provider (from the same IP-reputation lookup and cache the signals page uses) and the TLS fingerprint, and returns them to the page.
+**Keep comparison links private.** A link contains sensitive summaries after the `#`, including both hashes, screen and language settings, fonts, voices, time zone and the network number. New links omit IP addresses and city names. Browsers exclude the fragment from a page request, but anyone with the link can read it. The server sees request details, may make an HTTPS IP lookup and can retain the result in a separate cache. See [Privacy](https://agent-stealth-bench.vercel.app/privacy).
 
 ## Limits
 
-- **One machine.** The cross-browser agreement was measured on a single Intel Mac. Windows, Linux, Apple silicon, Android and iOS are untested, and so is Brave, which randomises readbacks more aggressively.
-- **Model, not unit.** Two identical laptops in the same time zone share a Device ID. Only the network and what the owner installed (fonts, voices) separate them.
-- **The screen is part of the ID.** Moving a window to an external monitor changes it. The page says so when the GPU matches and the screen does not.
-- **Low entropy.** Six inputs, one of them strong. This sorts visitors into device classes; it does not give each a unique number.
-- **Easy to defeat on purpose.** A different time zone or a virtual display changes the ID. The demo recognises an honest returning device, not an adversary.
+- The original cross-browser experiment covered one Intel Mac. Other devices and privacy settings can behave differently.
+- Identical models with similar settings can overlap even when they belong to different people. People behind a shared gateway can have the same public address.
+- Screen shape contributes to the setup hash. Moving to a different display can change it.
+- One machine can have many browser profiles. An overlap score has no role in authentication or account recovery.
 
 ## What a commercial system adds
 
@@ -84,20 +81,9 @@ The gap between such a product and this demo is roughly:
 | Brave | Reported: randomises canvas, WebGL, audio, cores, voices and fonts per site and session |
 | Tor Browser | Reported: every user reports the same values |
 
-## Next steps, in order
+## Further validation
 
-1. Run the page on other hardware (Apple silicon, a Windows PC, a phone) and record whether the GPU signature still agrees across browsers. This is the claim the demo rests on.
-2. Add WebGPU measurements. The adapter exposes limits and features the WebGL path does not, and Chrome and Safari both ship it.
-3. Store fingerprints from benchmark runs and group them. Agent fleets run from shared images, so their Device IDs should repeat across unrelated users: a detection signal that needs no new probe.
-4. Add a TCP fingerprint once the run page is served through our own edge (see [`advanced-signals.md`](advanced-signals.md)).
-
-## Fast follows
-
-Three items came up while the benchmark's signals were being extended. Each is useful only for recognising devices, so none was built with the signals; they are the next change to this page.
-
-1. **A same-network check between two open browsers.** Two browsers whose STUN-reported addresses match are behind the same router. A direct WebRTC connection between them that settles with near-zero delay says more: the same network, or the same machine. It needs both browsers open at once and a signalling channel between them, so it cannot be compared against a stored visit, and pairing every visitor with every other is impractical. Its place is a "both open now" confirmation on the comparison view, for two snapshots the page already suspects are one device. The benchmark's WebRTC probe (`src/probe/webrtc.ts`) already gathers the candidates this would start from. No vendor write-up of this was found, so treat it as an experiment.
-2. **Group stored fingerprints across runs** (step 3 below). With the benchmark's volume it would only ever fire for a few popular hosted agents, so on a run it belongs as unscored information: "this fingerprint also arrived from other addresses". One person re-running an agent must not count, which is why the match has to be across addresses.
-3. **The STUN-reported address as an input.** The benchmark now stores it per run. On this page it would join the address the request came from as a second, harder to hide network hint.
+A useful follow-up would test multiple people on similar hardware alongside different browsers on the same machine, with consent. The experiment does not link accounts, perform live peer checks or group visitors across runs. The app uses the creator cookie for access.
 
 ## Sources
 
