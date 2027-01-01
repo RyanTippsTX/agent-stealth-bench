@@ -1,21 +1,8 @@
 /** Regenerate the static link card offline with Node 24+ and Playwright Chromium. */
-import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { EXAMPLES, SHARED_CHECKS } from '../../src/lib/reference-data.ts'
+import { base, fonts, logo, runs, same, total } from './assets.mjs'
 
-const base = new URL('../../', import.meta.url)
-const logo = readFileSync(new URL('public/favicon.svg', base), 'utf8')
-const font = (family) => {
-  const path = new URL(`node_modules/@fontsource-variable/${family}/files/${family}-latin-wght-normal.woff2`, base)
-  return `@font-face{font-family:${family};font-weight:100 900;src:url(data:font/woff2;base64,${readFileSync(path).toString('base64')})}`
-}
-const runs = ['human-chrome', 'skydive'].map((id) => EXAMPLES.find((e) => e.slug === id))
-const [a, b] = runs.map((run) => Object.fromEntries([SHARED_CHECKS, run.checks].flatMap((checks) =>
-  Object.entries(checks).flatMap(([status, ids]) => ids.map((id) => [id, status])),
-)))
-const total = Object.keys(a).length
-const same = Object.keys(a).filter((id) => a[id] === b[id]).length
 function card({ name, metrics }) {
   const gaps = metrics.gapCounts.reduce((sum, n) => sum + n, 0)
   const short = metrics.gapCounts[0]
@@ -31,7 +18,7 @@ const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 } })
   await page.setContent(`<!doctype html><meta charset="utf-8"><style>
-    ${['space-grotesk', 'jetbrains-mono', 'inter'].map(font).join('')}
+    ${fonts}
     *{box-sizing:border-box;margin:0}
     body{min-height:100vh;font:500 24px inter;color:#edf2f8;padding:52px 62px;background:
       radial-gradient(ellipse at top right,#0e393842,transparent 56%),linear-gradient(90deg,#18212a55 1px,transparent 1px) 0 0 /46px 46px,
