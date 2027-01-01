@@ -175,6 +175,24 @@ try {
   assert.equal(await page.inputValue('[aria-label="Prompt to copy"]'), runs[2].prompt)
   assert.deepEqual(errors, [])
   console.log('Manual copy recovery passed. No page or console errors.')
+
+  // Simulate a browser that refuses to store/send the HTTP-only cookie on the creation requests.
+  const blocked = await browser.newPage()
+  await blocked.addInitScript(() => {
+    const fetch = window.fetch.bind(window)
+    window.fetch = (input, init) => fetch(input, { ...init, credentials: 'omit' })
+  })
+  const runCount = async () => (await sql`select count(*)::int n from public.runs`)[0].n
+  const before = await runCount()
+  for (const kind of ['try-myself', 'test-my-ai']) {
+    await blocked.goto(base.href, { waitUntil: 'networkidle' })
+    await blocked.click('[data-cta=' + kind + ']')
+    await blocked.waitForSelector('[role=alert]:has-text("No task was created")', { timeout: 8000 })
+    assert.equal(new URL(blocked.url()).pathname, '/')
+    assert.equal(await runCount(), before)
+  }
+  await blocked.close()
+  console.log('Blocked creator cookie cannot launch a recording or release an agent prompt')
 } finally {
   const id = await owner()
   await browser.close()

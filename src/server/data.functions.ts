@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import type postgres from 'postgres'
 import { getSql } from './sql.server'
 import { getRequestOrigin } from './request.server'
-import { ensureUserId, getUserId } from './user.server'
+import { issueUserCookie, getUserId } from './user.server'
 import { NOTES_MAX, TITLE_MAX, type Run, type RunEvent } from '~/lib/types'
 import { analyzeContext, type RunAnalysis } from '~/lib/signals'
 import { buildContext } from '~/lib/signals/context'
@@ -75,19 +75,22 @@ export const getDashboard = createServerFn({ method: 'GET' }).handler(async () =
 })
 
 /**
- * Creates a run right away (nothing starts until its link is visited): auto title "Run #N" when the title
- * is blank, its URL and the prompt that contains it. It goes to the bottom of the matrix. A visitor without
- * a user gets one here (a secret in an httpOnly cookie).
+ * The first request from a new visitor only issues an HTTP-only cookie. Create a task only when
+ * the browser returns that cookie, so blocked cookies cannot strand a participant's recording.
  */
 export const createRun = createServerFn({ method: 'POST' })
-  .validator((d: { title?: string | null } | undefined) => {
+  .validator((d: { title?: string | null; confirmingCookie?: boolean } | undefined) => {
     const t = String(d?.title ?? '').trim()
     if (t.length > TITLE_MAX) throw new Error(`Title is limited to ${TITLE_MAX} characters`)
-    return { title: t || null }
+    return { title: t || null, confirmingCookie: d?.confirmingCookie === true }
   })
   .handler(async ({ data }) => {
     privateResponse()
-    const userId = await ensureUserId()
+    const userId = await getUserId()
+    if (!userId) {
+      if (!data.confirmingCookie) await issueUserCookie()
+      return null
+    }
     const token = randomBytes(18).toString('hex')
     const path = `/r/${token}`
     const prompt = buildPrompt(runUrl(getRequestOrigin(), token))

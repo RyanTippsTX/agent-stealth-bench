@@ -95,8 +95,8 @@ function PrivacyPage() {
           <section id="storage">
             <h2>Cookies and browser storage</h2>
             <p>
-              <strong>Run creator.</strong> Creating a first run sets <code className="font-mono text-ink-200">asb_user</code>, an HTTP-only
-              cookie with a random secret. The database keeps a hash of that secret. Accessing your runs renews the cookie for up to
+              <strong>Run creator.</strong> Starting your first run sets <code className="font-mono text-ink-200">asb_user</code>, an HTTP-only
+              cookie with a random secret. The database keeps its hash. We only create the task after your browser returns this cookie. Accessing your runs renews it for up to
               400 days, so continued use can keep it active indefinitely. Anyone using that browser profile may access the runs.
             </p>
             <p>

@@ -1,7 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import { useRef, useState } from 'react'
-import { createRun } from '~/server/data.functions'
+import { CreatorCookieError, useCreateRun } from '~/hooks/useNewRun'
 import { noteCopied } from '~/lib/watch'
 import { copyText } from './PromptCard'
 
@@ -29,18 +28,18 @@ async function copyNewPrompt(run: Promise<{ prompt: string }>) {
 }
 
 export function StartRun({ mode = 'both' }: { mode?: 'both' | 'human' | 'agent' }) {
-  const create = useServerFn(createRun)
+  const create = useCreateRun()
   const navigate = useNavigate()
   const inFlight = useRef(false)
   const [busy, setBusy] = useState<'human' | 'agent' | null>(null)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<CreatorCookieError | 'failed' | null>(null)
   async function start(kind: 'human' | 'agent') {
     if (inFlight.current) return
     inFlight.current = true
     setBusy(kind)
-    setError(false)
+    setError(null)
     try {
-      const request = create({ data: { title: kind === 'human' ? 'My browser' : null } })
+      const request = create(kind === 'human' ? 'My browser' : undefined)
       if (kind === 'human') {
         const { runId, path } = await request
         try {
@@ -55,8 +54,8 @@ export function StartRun({ mode = 'both' }: { mode?: 'both' | 'human' | 'agent' 
       const [{ runId }, copied] = await Promise.all([request, copyNewPrompt(request)])
       if (copied) noteCopied(runId)
       await navigate({ to: '/runs/$runId', params: { runId }, state: { asbPrompt: copied ? 'copied' : 'manual' } })
-    } catch {
-      setError(true)
+    } catch (e) {
+      setError(e instanceof CreatorCookieError ? e : 'failed')
     } finally {
       inFlight.current = false
       setBusy(null)
@@ -79,7 +78,8 @@ export function StartRun({ mode = 'both' }: { mode?: 'both' | 'human' | 'agent' 
           </button>
         )}
       </div>
-      {error && <p role="alert" className="mt-3 text-sm text-fail">Couldn’t open the run. Check <Link className="underline" to="/dashboard">your dashboard</Link> before trying again.</p>}
+      {error instanceof CreatorCookieError && <p role="alert" className="mt-3 text-sm text-fail">{error.message}</p>}
+      {error === 'failed' && <p role="alert" className="mt-3 text-sm text-fail">Couldn’t open the run. Check <Link className="underline" to="/dashboard">your dashboard</Link> before trying again.</p>}
       {mode === 'both' && (
         <p className="mt-3 max-w-lg text-xs leading-relaxed text-ink-300">
           Each button creates a separate run. We store IP, browser and interaction data on the server. A cookie in this browser gives you access.{' '}
