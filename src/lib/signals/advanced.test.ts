@@ -132,6 +132,22 @@ describe('TLS handshake vs User-Agent', () => {
     expect(status({ ...obs, fingerprint: fingerprint({ ua: WINDOWS_UA }) }, 'voices_vs_os')).toBe('fail')
     expect(status(withHeaders({ 'user-agent': 'node-fetch' }, NODE), 'ua_bot_keyword')).toBe('fail')
   })
+  it('does not attribute an uncorroborated middleware address to the browser', () => {
+    const obs = firefox()
+    obs.page = request({
+      tls: { ja4: NODE }, ip: '198.51.100.12',
+      ipIntel: { ok: true, provider: 'test', isDatacenter: true, timezone: 'Asia/Tokyo' },
+    }, { 'x-middleware-subrequest': 'middleware', 'user-agent': 'node-fetch' })
+    obs.webrtc = { supported: true, srflx: [obs.beacon!.ip!], candidates: { host: 0, srflx: 1, relay: 0, other: 0 }, ended: 'answered', ms: 500 }
+    for (const id of ['ip_reputation', 'timezone_vs_ip', 'webrtc_address']) {
+      expect(result(obs, id)).toMatchObject({ status: 'na', summary: expect.stringMatching(/intermediary/) })
+    }
+    const analysis = analyzeLive(obs, at, at)
+    expect(analysis.verdict.flags).toEqual([])
+    expect(analysis.observed?.datacenter).toBeNull()
+    expect(analysis.visits[0]).toMatchObject({ userAgent: '', ip: null })
+    expect(status({ ...obs, beacon: null }, 'ip_reputation')).toBe('na')
+  })
   it('does not excuse a direct mismatch or combine markers and handshakes from different requests', () => {
     const obs = firefox()
     const page = obs.page!

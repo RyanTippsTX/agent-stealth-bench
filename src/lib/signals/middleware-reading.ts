@@ -22,3 +22,15 @@ export function middlewareReading(page: ServerRequestData | null, ...headers: st
     },
   }
 }
+
+/** Use a middleware document's address only if later requests corroborate it. */
+export function uncertainAddress({ page, requests = [] }: { page: ServerRequestData | null; requests?: ServerRequestData[] }): SignalResult | null {
+  const intermediary = middlewareReading(page)
+  if (!intermediary) return null
+  const later = requests.filter((r) => r?.source !== 'page' && r?.ip)
+  if (later.length && later.every((r) => r.ip === page?.ip)) return null
+  return {
+    ...intermediary,
+    summary: intermediary.summary + ' Later requests do not confirm the page address.',
+  }
+}

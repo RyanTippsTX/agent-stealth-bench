@@ -1,5 +1,5 @@
 import type { SignalDef } from './types'
-import { middlewareReading } from './middleware-reading'
+import { middlewareReading, uncertainAddress } from './middleware-reading'
 import { matchBotKeywords, parseUa, platformToOs } from './ua'
 import { readJa4, type BrowserFamily } from './ja4'
 import { describeMatches } from '../agent-ranges'
@@ -235,6 +235,8 @@ export const serverSignals: SignalDef[] = [
     evaluate(ctx) {
       const p = ctx.page
       if (!p) return na('No page request recorded.')
+      const skipped = uncertainAddress(ctx)
+      if (skipped) return skipped
       const intel = p.ipIntel
       if (!p.ip) return na('Client IP not available.')
       // A network match describes the range only. We have no authenticated operator identity.

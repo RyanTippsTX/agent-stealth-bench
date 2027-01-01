@@ -39,6 +39,18 @@ describe('what the visitor finished', () => {
     expect(submitted({ behavior: null }).completionKind).toBe('unrecorded')
     expect(submitted({ method: 'unknown' }).completionKind).toBe('unrecorded')
   })
+  it('uses the accepted attempt when an earlier short-press fallback had the wrong phrase', () => {
+    const history = [event('task_wrong_code', { typed: 'first attempt' })]
+    const full = complete.hold!.attempts[0]
+    const short = { ...full, ms: 100, full: false }
+    const finish = (attempts: typeof full[]) => submitted({ behavior: { ...complete, hold: { ...complete.hold, gaveUp: true, attempts } } }, history)
+    expect(finish([short, short, short, full]).completionKind).toBe('all_steps')
+    expect(finish([full, short, short, short]).completionKind).toBe('fallback')
+  })
+  it('distinguishes a submitted phrase from following the ready-made link', () => {
+    expect(submitted({ method: 'get' }).completionNote).toContain('submitted a phrase')
+    expect(submitted({ method: 'get', via: 'link' }).completionNote).toContain('without requiring the phrase')
+  })
   it('keeps provisional visits separate from closed visits', () => {
     expect(buildContext(started, [], now).progress.completionKind).toBeNull()
     expect(buildContext(started, [event('task_complete', { method: 'js', behavior: complete })], now).progress).toMatchObject({ settling: true, completionKind: null })

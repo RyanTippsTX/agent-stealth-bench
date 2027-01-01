@@ -1,5 +1,5 @@
 import type { SignalDef } from './types'
-import { middlewareReading } from './middleware-reading'
+import { middlewareReading, uncertainAddress } from './middleware-reading'
 import { VOICES_SETTLE_MS, voicesSettled } from '../probe-types'
 import { parseUa, platformToOs, type UaInfo } from './ua'
 
@@ -101,7 +101,8 @@ export const jsSignals: SignalDef[] = [
       if (!others.length) return { status: 'pass', summary: 'One page request was recorded.' }
       // A shared cookie or matching IP and User-Agent suggest a repeat visit.
       const same = (v: typeof mine) =>
-        v.cookieFrom === mine.id || mine.cookieFrom === v.id || (v.userAgent === mine.userAgent && v.ip === mine.ip)
+        v.cookieFrom === mine.id || (v.id !== null && mine.cookieFrom === v.id) ||
+        (!!mine.userAgent && !!mine.ip && v.userAgent === mine.userAgent && v.ip === mine.ip)
       const different = others.filter((v) => !same(v))
       const which = mine.completed ? 'finished the task' : 'got furthest'
       if (!different.length)
@@ -192,6 +193,8 @@ export const jsSignals: SignalDef[] = [
     evaluate(ctx) {
       const fp = ctx.fingerprint
       if (!fp) return na('No JS fingerprint.')
+      const skipped = uncertainAddress(ctx)
+      if (skipped) return skipped
       const ipTz = ctx.page?.ipIntel?.timezone || ctx.page?.geo?.timezone
       const tz = fp.timezone
       if (/^(UTC|Etc\/UTC|Etc\/GMT|GMT)$/i.test(tz)) return { status: 'warn', summary: `The browser reports ${tz}, which this check flags.`, evidence: { tz, ipTz } }

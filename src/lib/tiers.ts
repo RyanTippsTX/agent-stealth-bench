@@ -1,7 +1,7 @@
 /** Display a short observation about the assessed visit, independent of its score. */
 import type { SignalContext } from './signals/types'
 import { matchBotKeywords } from './signals/ua'
-import { middlewareReading } from './signals/middleware-reading'
+import { middlewareReading, uncertainAddress } from './signals/middleware-reading'
 
 /** Historical keys are retained for callers. They group observations, without identifying the operator. */
 export type ToolTier = 'fetcher' | 'script' | 'cloud_browser' | 'automated_browser' | 'own_browser' | 'request_only'
@@ -80,14 +80,14 @@ export interface ObservedClient {
 
 const HTTP_LIBRARY = /\b(curl|wget|python|httpx|aiohttp|urllib|node|undici|axios|got|go-http-client|okhttp|java|libwww|ruby|php|powershell|httpie)\b/i
 
-type Observations = Pick<SignalContext, 'page' | 'jsBeacon' | 'fingerprint'> & Partial<Pick<SignalContext, 'behavior' | 'webrtc'>>
+type Observations = Pick<SignalContext, 'page' | 'jsBeacon' | 'fingerprint'> & Partial<Pick<SignalContext, 'behavior' | 'webrtc' | 'requests'>>
 
 export function classifyObserved(ctx: Observations): ObservedClient | null {
   if (!ctx.page) return null
   const headers = middlewareReading(ctx.page) ? null : ctx.page.headers
   const userAgent = headers?.['user-agent'] ?? ''
   const js = !!(ctx.jsBeacon || ctx.fingerprint || ctx.behavior || ctx.webrtc)
-  const intel = ctx.page.ipIntel
+  const intel = uncertainAddress(ctx) ? null : ctx.page.ipIntel
   const datacenter = intel?.ok ? intel.isDatacenter ?? null : null
   const automation = ctx.fingerprint?.webdriver === true || /headless/i.test(userAgent) || /headless/i.test(headers?.['sec-ch-ua'] ?? '')
   let tier: ToolTier

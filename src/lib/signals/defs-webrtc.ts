@@ -1,5 +1,6 @@
 import type { SignalContext, SignalDef } from './types'
 import { ipFamily, isPublicIp, sameAddress } from '../ip'
+import { uncertainAddress } from './middleware-reading'
 
 /** The optional WebRTC probe reports address candidates and how its attempt ended. */
 
@@ -27,6 +28,8 @@ export const webrtcSignals: SignalDef[] = [
     evaluate(ctx) {
       const w = ctx.webrtc
       if (!w) return noWebRtc(ctx)
+      const skipped = uncertainAddress(ctx)
+      if (skipped) return skipped
       const from = ctx.page?.ip
       if (!w.supported || !w.srflx.length) return na(w.supported ? 'No STUN address was reported for comparison.' : 'WebRTC was unavailable for this check.')
       if (!from) return na('The address the page was requested from is not known, so there is nothing to compare.')

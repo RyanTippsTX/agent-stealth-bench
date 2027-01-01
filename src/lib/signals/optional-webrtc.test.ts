@@ -55,6 +55,32 @@ describe('an optional WebRTC reading at completion', () => {
     expect(analyzeRun(run, after, finish + 300).signals).toEqual(analyzeRun(run, before, finish + 1).signals)
   })
 
+  it('waits for a delayed check-in on a scripted submission even when WebRTC is off', () => {
+    const noBeacon = completed(false).filter((e) => e.kind !== 'js_beacon')
+    const waiting = analyzeRun(run, noBeacon, finish + 1)
+    expect(waiting.progress.state).toBe('in_progress')
+    expect(waiting.verdict.score).toBeNull()
+    const beacon = event(finish + 200, 'js_beacon', { _req: request({ source: 'event' }) })
+    const settled = analyzeRun(run, [...noBeacon, beacon], finish + 201)
+    expect(settled.progress.state).toBe('completed')
+    expect(settled.verdict).toEqual(analyzeRun(run, completed(false), finish + 1).verdict)
+    const missing = analyzeRun(run, noBeacon, finish + RECORD_CLOSES_MS)
+    expect(missing.progress.state).toBe('completed')
+    expect(missing.verdict.flags.some((f) => f.id === 'js_executes')).toBe(true)
+  })
+
+  it('ignores duplicate reports once the result is final, including within five seconds', () => {
+    const initial = completed(false)
+    const extra = [
+      event(finish + 100, 'js_beacon', { _req: request({ source: 'event', ip: '198.51.100.7' }) }),
+      event(finish + 200, 'fingerprint', { ...fingerprint({ webdriver: true }) }),
+    ]
+    const before = analyzeRun(run, initial, finish + 1)
+    const after = analyzeRun(run, [...initial, ...extra], finish + 300)
+    expect(after.signals).toEqual(before.signals)
+    expect(after.verdict).toEqual(before.verdict)
+  })
+
   it.each([true, undefined])('waits for a requested or legacy reading (%s) only inside the closing window', (requested) => {
     const events = completed(requested)
     expect(buildContext(run, events, finish + 1).settling).toBe(true)

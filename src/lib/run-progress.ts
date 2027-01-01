@@ -92,16 +92,19 @@ export function completionPath(method: string | undefined, via: string | undefin
 function outcome(ctx: Omit<SignalContext, 'progress'>, state: RunState, path: CompletionPath | null): [CompletionKind | null, string | null] {
   if (state === 'not_completed') return ['incomplete', 'The task closed without a submission.']
   if (state !== 'completed') return [null, null]
-  if (path === 'get_url' || path === 'get_link') return ['fallback', 'The fallback link accepted the visit without requiring the phrase, slider or hold.']
+  if (path === 'get_link') return ['fallback', 'The fallback link accepted the visit without requiring the phrase, slider or hold.']
+  if (path === 'get_url') return ['fallback', 'The fallback URL submitted a phrase without requiring the slider or hold.']
   if (path === 'form_post') return ['fallback', 'The plain form accepted the submission without requiring the slider or hold.']
   const { slide, hold } = ctx.behavior ?? {}
   const skipped: string[] = []
   if (ctx.completion?.wrongPhrase !== undefined) skipped.push('the phrase did not match')
   if (slide?.done === false) skipped.push('the slider did not reach the end')
-  if (hold?.gaveUp === true) skipped.push('the button was released early')
+  // An earlier attempt may have hit the retry limit but failed the phrase check.
+  const finalHold = Array.isArray(hold?.attempts) ? hold.attempts.at(-1) : undefined
+  if (hold?.gaveUp === true && !finalHold?.full) skipped.push('the button was released early')
   if (skipped.length) return ['fallback', `The retry limit allowed the task to finish even though ${skipped.join(' and ')}.`]
   // Older tasks had no slider or hold. Missing readings are not proof that a step was skipped.
-  if (path !== 'js' || !slide?.done || !Array.isArray(hold?.attempts) || !hold.attempts.some((a) => a?.full === true))
+  if (path !== 'js' || !slide?.done || finalHold?.full !== true)
     return ['unrecorded', 'The submission was accepted, but the available readings cannot confirm all three steps.']
   return ['all_steps', 'The phrase matched, the slider reached the end and the button was held for the required time.']
 }

@@ -98,7 +98,7 @@ function MethodologyPage() {
             <p>
               In two earlier visits the page request carried a middleware marker and a Node.js-like TLS fingerprint.
               Later requests looked like browser connections. When both clues appear on the first request, the affected checks now
-              report an unavailable reading. We can’t attribute that connection to the visitor with confidence.
+              report an unavailable reading. IP-based checks also abstain unless later requests confirm the page address.
             </p>
           </section>
 

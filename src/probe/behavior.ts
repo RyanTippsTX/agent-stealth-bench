@@ -439,7 +439,11 @@ export function createBehaviorRecorder(opts: {
     },
     /** One press of the Finish button, reported by the button when the press ends. */
     holdAttempt(a: HoldAttempt) {
-      if (d.hold && d.hold.attempts.length < MAX_HOLD_ATTEMPTS) d.hold.attempts.push(a)
+      if (d.hold) {
+        if (d.hold.attempts.length < MAX_HOLD_ATTEMPTS) d.hold.attempts.push(a)
+        else d.hold.attempts[MAX_HOLD_ATTEMPTS - 1] = a
+        if (a.full) d.hold.gaveUp = false
+      }
       dirty = true
     },
     /** The task is being finished without a full hold. */
