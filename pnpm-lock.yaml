@@ -166,6 +166,15 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/inter':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@fontsource-variable/jetbrains-mono':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@fontsource-variable/space-grotesk':
+        specifier: ^6.0.2
+        version: 6.0.2
       '@tanstack/react-router':
         specifier: 1.171.0
         version: 1.171.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -345,6 +354,15 @@ packages:
 
   '@electric-sql/pglite@0.6.3':
     resolution: {integrity: sha512-iTCYXXUbH81ZxLZ2A79/pOSpVfPlP2lzxmWSCKTfvI6C6MoXuouHPl/PJwSPbvdq9YzJX+Vqp0SmsmykrUAYOQ==}
+
+  '@fontsource-variable/inter@6.0.2':
+    resolution: {integrity: sha512-uAlj+iKhhJb1UCISBoaEvsUrZXHK/ku2MP63EB9jTkODXic6Huob0PSAkXhWLuGEN7Ug5lpjDtGF/T56ku3tNA==}
+
+  '@fontsource-variable/jetbrains-mono@6.0.2':
+    resolution: {integrity: sha512-ZtMKYw/1Ls+hGmccjoLraPvM+sYCSMZx5A57ULC6aQJ+ppp1QWZGbas/7rz6a9FOJb6f/FvQBf3rKf/N90eWxw==}
+
+  '@fontsource-variable/space-grotesk@6.0.2':
+    resolution: {integrity: sha512-B/2qx6F1pzgXU4BMWgTbX/dM9Na5NVTta/TjmTIKgRxkKZ883tGG2FhjIWxUQzii2hbRK8pWeqRAhk0RDEif6w==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1464,6 +1482,12 @@ snapshots:
       '@electric-sql/pglite-pgvector': 0.1.3(@electric-sql/pglite@0.6.3)
 
   '@electric-sql/pglite@0.6.3': {}
+
+  '@fontsource-variable/inter@6.0.2': {}
+
+  '@fontsource-variable/jetbrains-mono@6.0.2': {}
+
+  '@fontsource-variable/space-grotesk@6.0.2': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

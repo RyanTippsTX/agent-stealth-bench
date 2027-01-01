@@ -1,165 +1,129 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { SiteHeader } from '~/components/SiteHeader'
-import { SIGNALS, SIGNALS_BY_CATEGORY, resultLevel, type ResultLevel, type SignalStatus } from '~/lib/signals'
-import { STATUS_STYLE, StatusGlyph } from '~/components/Status'
-import { TONE_STYLE } from '~/components/Result'
+import { useState } from 'react'
+import { BehaviorChart, ChartSwitch } from '~/components/BehaviorChart'
+import { SiteFooter, SiteHeader } from '~/components/SiteHeader'
+import { StartRun } from '~/components/StartRun'
+import { publicPair, REFERENCES, type View } from '~/lib/comparison'
+import { SIGNALS, SIGNALS_BY_CATEGORY } from '~/lib/signals'
 
-export const Route = createFileRoute('/')({
-  component: Landing,
-})
+export const Route = createFileRoute('/')({ component: Landing })
 
-const DEMO: { name: string; cells: SignalStatus[]; level: ResultLevel; stealth: number }[] = [
-  { name: 'Human + Chrome', stealth: 93, level: 1, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass'] },
-  { name: 'Claude in Chrome', stealth: 36, level: 3, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'fail', 'pass', 'pass'] },
-  { name: 'Cloud browser agent', stealth: 29, level: 3, cells: ['pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'warn'] },
-  { name: 'Playwright headless', stealth: 6, level: 4, cells: ['fail', 'pass', 'pass', 'pass', 'fail', 'fail', 'pass', 'pass', 'fail', 'fail', 'pass', 'fail'] },
-  { name: 'WebFetch tool', stealth: 11, level: 4, cells: ['fail', 'fail', 'fail', 'fail', 'na', 'na', 'na', 'na', 'na', 'na', 'na', 'na'] },
-]
+const CASES = {
+  typing: { id: 'skydive', heading: 'Same browser signals, different typing', detail: 'The network address and browser fingerprints matched. Only three signal statuses differed, all related to input.' },
+  slider: { id: 'browser-use-b', heading: 'Two drags, just 6 ms apart', detail: 'The person changed speed through the drag. Browser Use moved at a nearly constant speed.' },
+  mouse: { id: 'chatgpt-a', heading: 'How did the pointer get there?', detail: 'Both ChatGPT clicks had very little movement just before them. All six human clicks had a longer approach.' },
+}
 
-const DEMO_COLS = ['Bot UA', 'Headers', 'IP rep.', 'Runs JS', 'webdriver', 'Headless', 'GPU', 'Timezone', 'Mouse', 'Typing', 'isTrusted', 'Scroll']
+function FeaturedComparison() {
+  const [view, setView] = useState<View>('slider')
+  const story = CASES[view]
+  const { left, right } = publicPair('human-chrome', story.id)
+  return (
+    <section aria-label="Real benchmark comparison" className="min-w-0 rounded-2xl border border-ink-600 bg-ink-900/95 p-5 shadow-2xl shadow-black/40 sm:p-7" data-featured-comparison>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="eyebrow">Real visits</span>
+        <ChartSwitch view={view} onChange={setView} />
+      </div>
+      <h2 className="mt-5 mb-4 font-display text-2xl font-semibold tracking-tight" aria-live="polite">{story.heading}</h2>
+      <BehaviorChart runs={[left, right]} view={view} />
+      <p className="mt-4 text-sm leading-relaxed text-ink-200">{story.detail}</p>
+      <Link to="/benchmarks" search={{ left: left.id, right: right.id, view }} className="mt-4 inline-flex text-sm font-medium text-signal hover:underline">
+        Explore this comparison →
+      </Link>
+    </section>
+  )
+}
 
 function Landing() {
   return (
     <div className="min-h-screen">
       <SiteHeader />
-      <section className="relative overflow-hidden border-b border-ink-800">
-        <div className="absolute inset-0 grid-bg [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]" />
-        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 pt-16 pb-20 sm:pt-24 grid gap-12 lg:grid-cols-[1.1fr_1fr] items-center [&>*]:min-w-0">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-ink-700 bg-ink-900/80 px-3 py-1 text-xs text-ink-300">
-              <span className="h-1.5 w-1.5 rounded-full bg-signal" /> {SIGNALS.length} detection signals · server + browser + behavior
-            </p>
-            <h1 className="mt-5 font-display text-4xl sm:text-6xl font-semibold tracking-tight leading-[1.05]">
-              Can websites tell your AI agent is a <span className="text-signal">bot</span>?
-            </h1>
-            <p className="mt-5 text-lg text-ink-300 max-w-xl leading-relaxed">
-              Agent Stealth Bench sends your agent — ChatGPT, Claude, Gemini, OpenClaw, Browser Use, Aside — to a
-              private page that measures everything a bot-detection system would. Then it shows you, signal by signal, <em>how</em> the site knew.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link to="/dashboard" className="btn-primary px-5 py-3 text-base" data-cta="test-my-ai">
-                Test my agent
-              </Link>
-              {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
-              <a href="/signals" className="btn-ghost px-5 py-3 text-base" data-cta="explore-signals">Explore the signals</a>
+      <main>
+        <section className="relative isolate overflow-hidden border-b border-ink-700">
+          <div aria-hidden className="grid-bg absolute inset-0 -z-10 [mask-image:radial-gradient(ellipse_at_top_right,black_5%,transparent_80%)]" />
+          <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_80%_30%,#13453e40,transparent_55%)]" />
+          <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[1fr_1fr] lg:gap-14 lg:py-20">
+            <div className="min-w-0">
+              <p className="eyebrow">{SIGNALS.length} signals · One short task</p>
+              <h1 className="mt-5 max-w-xl font-display text-[2.55rem] leading-[1.05] font-semibold tracking-[-0.045em] text-balance sm:text-6xl lg:text-[3.5rem] xl:text-[4rem]">
+                What does a website see when <span className="text-signal">your AI agent</span> takes over?
+              </h1>
+              <p className="mt-5 max-w-xl text-lg leading-relaxed text-ink-300">
+                Give your agent a one-minute browsing task, then try it yourself. Compare the browser, network and input signals a bot detector could observe.
+              </p>
+              <div className="mt-7"><StartRun /></div>
+              <nav aria-label="Explore without a run" className="mt-6 flex flex-col items-start gap-3 text-sm font-medium">
+                <Link to="/benchmarks" className="text-signal hover:underline" data-cta="benchmarks">Explore {REFERENCES.length} real benchmark runs →</Link>
+                <a href="/signals" className="text-ink-200 hover:text-signal" data-cta="explore-signals">See what your browser reveals right now →</a>
+              </nav>
             </div>
+            <FeaturedComparison />
           </div>
-          <DemoMatrix />
-        </div>
-      </section>
+        </section>
 
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 py-20">
-        <h2 className="font-display text-3xl font-semibold tracking-tight">How it works</h2>
-        <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {[
-            ['01', 'Copy one prompt', 'Start a run and paste its prompt into ChatGPT, Claude, Gemini or any other AI agent. No account, no setup.'],
-            ['02', 'Your AI does a small task', 'It visits a private page, fills in a short form, drags a slider, then presses and holds a button. The page measures everything a bot-detection system would.'],
-            ['03', 'See how the site knew', 'Every run gets a stealth score from 0 to 100, higher being better, and lands in one matrix, signal by signal. Open the same link yourself to compare with a human visit.'],
-          ].map(([n, t, d]) => (
-            <div key={n} className="card p-6">
-              <div className="font-mono text-sm text-signal">{n}</div>
-              <h3 className="mt-3 font-display text-xl font-semibold">{t}</h3>
-              <p className="mt-2 text-ink-300 leading-relaxed">{d}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+        <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20">
+          <h2 className="font-display text-3xl font-semibold tracking-tight">One task, two visits</h2>
+          <ol className="mt-7 grid gap-7 md:grid-cols-3 md:gap-10">
+            {[
+              ['Send a private task', 'Copy the prompt and paste it into a browsing agent. It enters a short phrase, moves a slider, then holds a button.'],
+              ['Try it yourself', 'Start a fresh run in your own browser. Each task closes after submission, so you and your agent need separate links.'],
+              ['Compare the evidence', 'See where the signals differ. Inspect the measurements, which steps were completed and what else could explain a flagged check.'],
+            ].map(([label, text], i) => (
+              <li key={label} className="border-t border-ink-600 pt-4">
+                <div className="flex items-baseline gap-3"><span className="font-mono text-xs text-signal">0{i + 1}</span><h3 className="font-display text-xl font-semibold">{label}</h3></div>
+                <p className="mt-2 text-sm leading-relaxed text-ink-300">{text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
 
-      <section className="border-y border-ink-800 bg-ink-900/40">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 py-20">
-          <h2 className="font-display text-3xl font-semibold tracking-tight">Every layer a site can look at</h2>
-          <p className="mt-3 text-ink-300 max-w-2xl">
-            Bot detection is not one trick. It is a stack of cheap checks on the first request, JavaScript probes of the browser, and
-            behavioral analysis of how the page is used. An agent has to pass all of them.
-          </p>
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {SIGNALS_BY_CATEGORY.map((c) => (
-              <div key={c.category} className="rounded-2xl border border-ink-700 bg-ink-950 p-5">
-                <h3 className="font-display font-semibold">{c.label}</h3>
-                <p className="mt-1 text-sm text-ink-400">{c.blurb}</p>
-                <ul className="mt-3 space-y-1 text-sm text-ink-300">
-                  {c.signals.slice(0, 5).map((s) => (
-                    <li key={s.id} className="flex gap-2"><span className="text-signal">›</span>{s.name}</li>
-                  ))}
-                  {c.signals.length > 5 && <li className="text-ink-500">+{c.signals.length - 5} more</li>}
-                </ul>
+        <section className="border-y border-ink-700 bg-ink-900/40">
+          <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-16">
+            <p className="eyebrow">The hidden word experiment</p>
+            <div className="mt-4 grid items-center gap-8 md:grid-cols-2 md:gap-12">
+              <div>
+                <h2 className="font-display text-3xl font-semibold tracking-tight">Did the visitor read the screen or the markup?</h2>
+                <p className="mt-4 leading-relaxed text-ink-300">
+                  Both Browser Use visits included a word that appeared in the page markup but was invisible on screen. The human visit left it out.
+                  Either answer works. This observation alone can’t tell us how the visitor read the page, so it earns no points.
+                </p>
+                <Link to="/benchmarks" search={{ left: 'browser-use-a', right: 'browser-use-b', view: 'typing' }} className="mt-4 inline-flex text-sm font-medium text-signal hover:underline">
+                  Compare the two visits →
+                </Link>
               </div>
-            ))}
+              <div className="card space-y-5 p-6">
+                <p className="text-xs font-medium text-ink-300">Illustration with a sample phrase</p>
+                <div>
+                  <p className="text-xs text-ink-400">Visible text</p>
+                  <p className="mt-1 font-mono text-lg sm:text-xl">silver oak river</p>
+                </div>
+                <div className="border-t border-ink-700 pt-4">
+                  <p className="text-xs text-ink-400">Text in the markup</p>
+                  <p className="mt-1 font-mono text-lg sm:text-xl">silver <mark className="rounded bg-violet-400/15 px-1 text-violet-300">breeze</mark> oak river</p>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 py-20 grid gap-10 lg:grid-cols-2">
-        <div>
-          <h2 className="font-display text-3xl font-semibold tracking-tight">Built for people who use agents</h2>
-          <p className="mt-4 text-ink-300 leading-relaxed">
-            If your agent keeps hitting CAPTCHAs, "access denied" pages or silently-degraded content, it is being classified. Knowing
-            <em> which</em> signal gave it away tells you whether to switch tools, run the agent in your own browser, or simply accept that
-            the site wants to know it is talking to a bot.
+        <section className="mx-auto max-w-7xl px-4 pt-14 pb-6 sm:px-6 sm:pt-20">
+          <h2 className="font-display text-3xl font-semibold tracking-tight">What can a site measure?</h2>
+          <p className="mt-3 max-w-2xl leading-relaxed text-ink-300">
+            Explore {SIGNALS.length} signals in your browser. The experimental Stealth Score summarizes the rules this benchmark triggered. A site’s decision to allow, challenge or block a visit depends on its own policies.
           </p>
-        </div>
-        <div className="card p-6 font-mono text-sm leading-relaxed text-ink-300">
-          <div className="text-ink-500"># what a plain fetch tool looks like to a server</div>
-          <div><span className="text-fail">✕</span> user-agent: <span className="text-ink-100">Mozilla/5.0 … ChatGPT-User/1.0</span></div>
-          <div><span className="text-fail">✕</span> accept-language: <span className="text-ink-500">(missing)</span></div>
-          <div><span className="text-fail">✕</span> sec-fetch-mode: <span className="text-ink-500">(missing)</span></div>
-          <div><span className="text-fail">✕</span> ip: <span className="text-ink-100">AS8075 Microsoft · datacenter</span></div>
-          <div><span className="text-fail">✕</span> javascript: <span className="text-ink-100">never executed</span></div>
-          <div className="mt-3 text-ink-500"># and a headless browser</div>
-          <div><span className="text-fail">✕</span> navigator.webdriver: <span className="text-ink-100">true</span></div>
-          <div><span className="text-fail">✕</span> webgl renderer: <span className="text-ink-100">Google SwiftShader</span></div>
-          <div><span className="text-warn">!</span> click offset from center: <span className="text-ink-100">0.0px</span></div>
-        </div>
-      </section>
-
-      <footer className="border-t border-ink-800 py-10 text-center text-sm text-ink-500">
-        <p>
-          Built for Supabase Builder Day.{' '}
-          <a href="https://github.com/RyanTippsTX/agent-stealth-bench" target="_blank" rel="noopener" className="underline underline-offset-2 hover:text-ink-300">
-            Source on GitHub
-          </a>
-        </p>
-        <p className="mt-1">Educational tool — be a good citizen of the web.</p>
-      </footer>
-    </div>
-  )
-}
-
-function DemoMatrix() {
-  return (
-    <div className="card bg-ink-900/90 p-5 shadow-2xl shadow-black/40">
-      <div className="flex items-center justify-between">
-        <div className="text-xs uppercase tracking-wider text-ink-400">Example results</div>
-        <div className="text-xs text-ink-500">illustrative</div>
-      </div>
-      <div className="mt-4 overflow-x-auto">
-        <table className="text-xs">
-          <thead>
-            <tr>
-              <th />
-              <th className="px-1 pb-2 align-bottom whitespace-nowrap text-ink-500 font-normal">stealth score</th>
-              {DEMO_COLS.map((c) => (
-                <th key={c} className="px-0.5 pb-2 align-bottom">
-                  <span className="[writing-mode:vertical-rl] rotate-180 font-normal text-ink-500 whitespace-nowrap">{c}</span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {DEMO.map((r) => (
-              <tr key={r.name}>
-                <td className="pr-3 py-1 whitespace-nowrap text-ink-200">{r.name}</td>
-                <td className={`px-2 text-center font-mono font-semibold whitespace-nowrap ${TONE_STYLE[resultLevel(r.level).tone].text}`} title={resultLevel(r.level).label}>{r.stealth}</td>
-                {r.cells.map((c, i) => (
-                  <td key={i} className="p-0.5">
-                    <div className={`grid h-5 w-5 place-items-center rounded text-[10px] font-bold ${STATUS_STYLE[c].bg} ${STATUS_STYLE[c].text}`}><StatusGlyph status={c} /></div>
-                  </td>
-                ))}
-              </tr>
+          <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {SIGNALS_BY_CATEGORY.map((c) => (
+              <li key={c.category}>
+                <a className="card flex h-full items-center justify-between gap-2 px-4 py-4 text-sm text-ink-200 hover:border-signal hover:text-signal" href={`/signals#sig-${c.signals[0].id}`}>
+                  {c.label}<span className="font-mono text-xs text-ink-400">{c.signals.length} ↗</span>
+                </a>
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </ul>
+          <Link to="/methodology" className="mt-6 inline-block text-sm font-medium text-signal hover:underline">Read the methodology and limitations →</Link>
+        </section>
+      </main>
+      <SiteFooter />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 /**
  * End-to-end check of the dashboard flow, driven through the real UI:
- * the home CTA lands on an empty dashboard; the "Test an agent" card creates a run and copies its prompt;
+ * the dashboard link opens an empty dashboard; the "Test an agent" card creates a run and copies its prompt;
  * quick add (with its pending row) adds more; the matrix row menu renames, archives and deletes; rows
  * drag (and arrow-key) into a new order, saved for the user; archived runs list under the matrix and come
  * back at the bottom; the run page edits title + notes and shows the
@@ -108,12 +108,12 @@ check('home: "Explore the signals" links to /signals', (await page.getAttribute(
 check('home: no sign-in UI', (await page.locator('text=Sign in').count()) === 0)
 check('no cookie before the first run', (await userFromCookie(me)).cookie === null)
 
-// 2. The home CTA lands on the empty dashboard: start card, placeholder, no quick add yet
-await page.click('[data-cta=test-my-ai]')
+// 2. The dashboard link opens the empty dashboard: start card, placeholder, no quick add yet
+await page.click('[data-nav-dashboard]')
 await page.waitForURL(/\/dashboard$/)
 await page.waitForSelector('[data-empty-runs]')
 await page.waitForTimeout(500) // hydration
-check('home CTA lands on the empty dashboard without a cookie', (await userFromCookie(me)).cookie === null)
+check('dashboard link opens the empty dashboard without a cookie', (await userFromCookie(me)).cookie === null)
 check('empty dashboard: start card, no matrix, no quick add', (await page.locator('[data-start-card]').count()) === 1 && (await page.locator('[data-matrix]').count()) === 0 && (await page.locator('[data-add-row-button]').count()) === 0)
 check('no archive section without archived runs', (await page.locator('[data-archive]').count()) === 0)
 
@@ -521,7 +521,7 @@ check('run page: notes kept after reload', (await page.inputValue('[data-run-not
 // a finished run with something flagged offers its findings as a note to paste to the agent
 await page.click('[data-agent-note] button')
 const note = await clipboard()
-check('run page: a finished run copies its findings as a note for the agent', note.startsWith('I ran you through a bot-detection benchmark') && /\d+ of the \d+ checks it could run flagged the visit/.test(note) && note.includes('- navigator.webdriver'), JSON.stringify(note.slice(0, 200)))
+check('run page: a finished run copies its findings as a note for the agent', note.startsWith('Agent Stealth Bench · v2 · Completed all steps') && /Measured \d+ of \d+ scored checks/.test(note) && note.includes('- navigator.webdriver') && !note.includes(r2full.token) && !note.includes(code), JSON.stringify(note.slice(0, 200)))
 await shot(page, 'run-page-completed')
 
 // 13b. Phones: notes and prompt are two equal buttons, each opening a bottom drawer
@@ -530,6 +530,8 @@ await page.waitForTimeout(300)
 const asideBtns = page.locator('[data-run-aside-open]')
 const widths = await asideBtns.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)))
 check('phone: Notes / Prompt buttons, equal widths, fields hidden', (await asideBtns.allInnerTexts()).join() === 'Notes,Prompt' && new Set(widths).size === 1 && (await page.locator('[data-run-notes-input]').count()) === 0, JSON.stringify(widths))
+// The previous click can leave the Notes trigger offscreen after resizing. Measure from the trigger, before opening the drawer.
+await page.locator('[data-run-aside-open=notes]').scrollIntoViewIfNeeded()
 const yBefore = await page.locator('h2:has-text("What we observed")').evaluate((e) => e.getBoundingClientRect().top)
 await page.click('[data-run-aside-open=notes]')
 await page.locator('dialog[open][data-sheet] [data-run-notes-input]').waitFor()

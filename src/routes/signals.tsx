@@ -292,15 +292,14 @@ function DemoPage() {
           ))}
           <RawData page={page} beacon={beacon} fingerprint={fingerprint} endRef={rawEndRef} />
         </div>
+        <section ref={footerRef} id="footer" className="mt-8 border-t border-ink-800 px-4 pt-10 text-center lg:col-span-full">
+          <p className="mx-auto max-w-xl text-ink-300">A dashboard run adds a task and saves the readings for the run creator.</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <Link to="/dashboard" className="btn-primary" data-cta="test-my-ai">Test my agent</Link>
+          </div>
+        </section>
       </main>
       <SiteFooter />
-
-      <footer ref={footerRef} id="footer" className="border-t border-ink-800 px-4 py-12 text-center">
-        <p className="mx-auto max-w-xl text-ink-300">A dashboard run adds a task and saves the readings for the run creator.</p>
-        <div className="mt-5 flex flex-wrap justify-center gap-3">
-          <Link to="/dashboard" className="btn-primary" data-cta="test-my-ai">Test my agent</Link>
-        </div>
-      </footer>
 
       <MobileResultBar verdict={verdict} counts={counts} pending={pending} hidden={panelInView} />
     </div>

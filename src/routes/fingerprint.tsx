@@ -214,17 +214,16 @@ function FingerprintPage() {
         )}
 
         <Limits inputs={strict.length} />
+        <section className="mt-8 border-t border-ink-800 px-4 pt-10 text-center lg:col-span-full">
+          <p className="mx-auto max-w-xl text-ink-300">Explore the request and interaction readings used by the benchmark.</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
+            <a href="/signals" className="btn-ghost">Open the live playground</a>
+            <Link to="/dashboard" className="btn-primary">Test my agent</Link>
+          </div>
+        </section>
       </main>
       <SiteFooter />
-
-      <footer className="border-t border-ink-800 px-4 py-12 text-center">
-        <p className="mx-auto max-w-xl text-ink-300">Explore the request and interaction readings used by the benchmark.</p>
-        <div className="mt-5 flex flex-wrap justify-center gap-3">
-          {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation. */}
-          <a href="/signals" className="btn-ghost">Open the live playground</a>
-          <Link to="/dashboard" className="btn-primary">Test my agent</Link>
-        </div>
-      </footer>
     </div>
   )
 }
