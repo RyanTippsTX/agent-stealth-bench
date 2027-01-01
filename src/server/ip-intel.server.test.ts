@@ -101,6 +101,17 @@ describe('lookupIp with the Supabase 7-day cache', () => {
     expect(fetchMock).toHaveBeenCalledWith('https://api.ipapi.is/?q=2001%3Adb8%3A%3A42', expect.objectContaining({ redirect: 'error' }))
   })
 
+  it('distinguishes flat network names from explicit provider classifications', async () => {
+    const flat = { ip: IP, hostname: 'dns.google', asn: 'AS15169 Google LLC', company: 'Google LLC', country: 'United States', timezone: 'America/Los_Angeles' }
+    fetchMock.mockResolvedValueOnce(json(flat))
+    expect(await lookupIp(IP)).toMatchObject({ ok: true, hostingInferred: true, asn: 15169, isDatacenter: true, timezone: flat.timezone })
+    const parse = (raw: object) => parseCachedPayload({ source: 'ipapi.is', raw })
+    expect(parse({ ...flat, is_datacenter: false })).toMatchObject({ isDatacenter: false, hostingInferred: false })
+    for (const company of ['Google Fiber Inc.', 'Colorado Telephone']) {
+      expect(parse({ ip: IP, company })).toMatchObject({ isDatacenter: false, hostingInferred: true })
+    }
+  })
+
   it.each([
     ['a rate limit', json({}, 429)],
     ['a provider error', json({ error: 'reserved range' })],

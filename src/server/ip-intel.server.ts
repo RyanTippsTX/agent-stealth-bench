@@ -25,7 +25,7 @@ const MEM_TTL_MS = 6 * 60 * 60 * 1000
 const CACHE_RPC_TIMEOUT_MS = 1500
 
 const HOSTING_RE =
-  /amazon|aws|google|microsoft|azure|digitalocean|hetzner|ovh|linode|akamai|cloudflare|oracle|alibaba|tencent|vultr|choopa|scaleway|leaseweb|contabo|m247|datacamp|hostinger|fly\.io|render|vercel|netlify|fastly|zscaler|cdn77|kamatera|hostwinds|ionos|godaddy|colocrossing|psychz|quadranet|serverius|hivelocity|equinix|rackspace|ubiquity|packet|latitude|gcore|g-core|hosting|datacenter|data center|server|cloud|vps|compute|colo/i
+  /amazon|\baws\b|google|microsoft|azure|digitalocean|hetzner|ovh|linode|akamai|cloudflare|oracle|alibaba|tencent|vultr|choopa|scaleway|leaseweb|contabo|m247|datacamp|hostinger|fly\.io|render|vercel|netlify|fastly|zscaler|cdn77|kamatera|hostwinds|ionos|godaddy|colocrossing|psychz|quadranet|serverius|hivelocity|equinix|rackspace|ubiquity|packet|latitude|gcore|g-core|hosting|datacenter|data center|server|cloud|vps|compute|\bcolo\b/i
 const VPN_RE = /mullvad|nordvpn|proton|private internet access|expressvpn|surfshark|ipvanish|cyberghost|windscribe|hide\.me|purevpn|tunnelbear|\bvpn\b/i
 const asnNum = (s: string | undefined) => {
   const m = s?.match(/AS(\d+)/)
@@ -48,6 +48,7 @@ export function parseIpApiCom(j: any): IpIntel {
     isDatacenter: !!j.hosting,
     isProxy: !!j.proxy,
     isVpn: VPN_RE.test(label),
+    vpnInferred: true,
     isMobile: !!j.mobile,
     asn: asnNum(j.as),
     asnOrg: j.asname ?? j.as,
@@ -62,15 +63,17 @@ export function parseIpApiCom(j: any): IpIntel {
 export function parseIpapiIs(j: any): IpIntel {
   const asnStr = typeof j.asn === 'string' ? j.asn : j.asn?.org
   const label = `${typeof j.company === 'string' ? j.company : j.company?.name ?? ''} ${asnStr ?? ''} ${j.hostname ?? ''}`
-  const residentialHost = /\b(res|dsl|cable|fios|dhcp|dyn|pool|broadband|ftth|home)\b|comcast|spectrum|verizon|att\.net|cox\.net/i.test(j.hostname ?? '')
+  const residentialHost = /google fiber/i.test(label) || /\b(res|dsl|cable|fios|dhcp|dyn|pool|broadband|ftth|home)\b|comcast|spectrum|verizon|att\.net|cox\.net/i.test(j.hostname ?? '')
   return {
     ok: true,
-    provider: typeof j.is_datacenter === 'boolean' ? IPAPI_IS_TAG : 'ipapi.is (hosting inferred from network details)',
+    provider: IPAPI_IS_TAG,
+    hostingInferred: typeof j.is_datacenter !== 'boolean',
+    vpnInferred: typeof j.is_vpn !== 'boolean',
     isDatacenter: typeof j.is_datacenter === 'boolean' ? j.is_datacenter : !residentialHost && HOSTING_RE.test(label),
     isVpn: typeof j.is_vpn === 'boolean' ? j.is_vpn : VPN_RE.test(label),
-    isProxy: !!j.is_proxy,
-    isTor: !!j.is_tor,
-    isAbuser: !!j.is_abuser,
+    isProxy: typeof j.is_proxy === 'boolean' ? j.is_proxy : undefined,
+    isTor: typeof j.is_tor === 'boolean' ? j.is_tor : undefined,
+    isAbuser: typeof j.is_abuser === 'boolean' ? j.is_abuser : undefined,
     asn: typeof j.asn === 'object' ? j.asn?.asn : asnNum(asnStr),
     asnOrg: asnStr,
     company: typeof j.company === 'string' ? j.company : j.company?.name,

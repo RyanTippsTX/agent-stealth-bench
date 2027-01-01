@@ -96,6 +96,10 @@ function MethodologyPage() {
               or the connecting system’s TCP/IP fingerprint. Sites can also use account history and patterns across many visits.
             </p>
             <p>
+              IP lookup coverage varies. If the provider omits a hosting or VPN classification, a network name can raise a warning.
+              A name alone cannot fail the check. Published agent ranges are evaluated separately.
+            </p>
+            <p>
               In two earlier visits the page request carried a middleware marker and a Node.js-like TLS fingerprint.
               Later requests looked like browser connections. When both clues appear on the first request, the affected checks now
               report an unavailable reading. IP-based checks also abstain unless later requests confirm the page address.

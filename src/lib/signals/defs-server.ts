@@ -1,3 +1,4 @@
+import { hostingInferred } from '../probe-types'
 import type { SignalDef } from './types'
 import { middlewareReading, uncertainAddress } from './middleware-reading'
 import { matchBotKeywords, parseUa, platformToOs } from './ua'
@@ -230,7 +231,7 @@ export const serverSignals: SignalDef[] = [
     category: 'network',
     weight: 4,
     reach: 'basic',
-    how: 'This check compares the page request’s IP address with network classifications and address ranges published by agent and crawler providers. A match describes an address. It does not authenticate the operator or establish abuse.',
+    how: 'This check compares the page request’s IP address with network classifications and address ranges published by agent and crawler providers. When the provider lacks a hosting or VPN classification, a network name can suggest one. A name alone can only warn. A range match cannot authenticate the operator or establish abuse.',
     otherCauses: 'A workplace gateway, VPN or shared hosting provider can put many unrelated visitors on the same address. Network labels can be wrong and published lists can be incomplete or out of date.',
     evaluate(ctx) {
       const p = ctx.page
@@ -253,21 +254,26 @@ export const serverSignals: SignalDef[] = [
         if (!intel) return { status: 'na', summary: `IP ${p.ip}: not looked up (local/private address).` }
         return { status: 'na', summary: `IP lookup failed: ${intel.error ?? 'unknown'}`, evidence: { ip: p.ip, agentLists: lists } }
       }
+      const inferred = hostingInferred(intel)
       const org = intel.company || intel.asnOrg || 'unknown network'
       const flags = [
-        intel.isDatacenter && 'datacenter/hosting',
-        intel.isVpn && 'VPN',
+        intel.isDatacenter && (inferred ? 'possible hosting (network name)' : 'datacenter/hosting'),
+        intel.isVpn && (intel.vpnInferred ? 'possible VPN (network name)' : 'VPN'),
         intel.isProxy && 'proxy',
         intel.isTor && 'Tor',
         intel.isAbuser && 'abuse-listed',
         intel.isCrawler && 'IP listed as a crawler',
       ].filter(Boolean) as string[]
-      const evidence = { ip: p.ip, asn: intel.asn, org, type: intel.asnType ?? intel.companyType, flags, agentLists: lists, ...(named ? { published: agents!.matches } : {}) }
+      const evidence = { ip: p.ip, provider: intel.provider, hostingInferred: inferred, asn: intel.asn, org, type: intel.asnType ?? intel.companyType, flags, agentLists: lists, ...(named ? { published: agents!.matches } : {}) }
       const network = `${org}${intel.asn ? ` (AS${intel.asn})` : ''}`
       if (matchSummary) return { status: 'fail', summary: `${matchSummary} ${flags.length ? `${flags.join(', ')} — ` : ''}${network}`, evidence }
-      if (intel.isDatacenter || intel.isTor || intel.isAbuser || intel.isCrawler)
+      if ((intel.isDatacenter && !inferred) || intel.isTor || intel.isAbuser || intel.isCrawler)
         return { status: 'fail', summary: `${flags.join(', ')} — ${network}`, evidence }
-      if (intel.isVpn || intel.isProxy) return { status: 'warn', summary: `${flags.join(', ')} — ${org}`, evidence }
+      if (intel.isDatacenter || intel.isVpn || intel.isProxy) return { status: 'warn', summary: `${flags.join(', ')} — ${org}`, evidence }
+      if (inferred) {
+        if (!intel.company && !intel.asnOrg) return { status: 'na', summary: 'No provider hosting classification or network name was available.', evidence }
+        return { status: 'pass', summary: `No network flags for ${org}. Hosting was estimated from network names.`, evidence }
+      }
       return { status: 'pass', summary: `No network flags reported for ${org}${intel.isMobile ? ' (mobile carrier)' : ''}`, evidence }
     },
   },

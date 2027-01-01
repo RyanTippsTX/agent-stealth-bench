@@ -1,4 +1,5 @@
 /** Display a short observation about the assessed visit, independent of its score. */
+import { hostingInferred } from './probe-types'
 import type { SignalContext } from './signals/types'
 import { matchBotKeywords } from './signals/ua'
 import { middlewareReading, uncertainAddress } from './signals/middleware-reading'
@@ -88,7 +89,7 @@ export function classifyObserved(ctx: Observations): ObservedClient | null {
   const userAgent = headers?.['user-agent'] ?? ''
   const js = !!(ctx.jsBeacon || ctx.fingerprint || ctx.behavior || ctx.webrtc)
   const intel = uncertainAddress(ctx) ? null : ctx.page.ipIntel
-  const datacenter = intel?.ok ? intel.isDatacenter ?? null : null
+  const datacenter = intel?.ok && !hostingInferred(intel) ? intel.isDatacenter ?? null : null
   const automation = ctx.fingerprint?.webdriver === true || /headless/i.test(userAgent) || /headless/i.test(headers?.['sec-ch-ua'] ?? '')
   let tier: ToolTier
   if (!js) {

@@ -39,6 +39,18 @@ const withFp = (fp: Partial<FingerprintData>): LiveObservation => ({ ...base, fi
 const withHeaders = (headers: Record<string, string>, tls?: string): LiveObservation => ({ ...base, page: request(tls === undefined ? {} : { tls: tls ? { ja4: tls } : {} }, headers) })
 
 describe('a person in Chrome', () => {
+  it('lets an inferred hosting name warn without classifying the client as a datacenter browser', () => {
+    const lookup = { ok: true, provider: 'ipapi.is', isDatacenter: true, company: 'Example Cloud' }
+    for (const ipIntel of [{ ...lookup, hostingInferred: true }, { ...lookup, provider: 'ipapi.is (anonymous tier, hosting inferred from ASN)' }]) {
+      const obs = { ...base, page: request({ ipIntel }) }
+      expect(result(obs, 'ip_reputation')).toMatchObject({ status: 'warn', summary: expect.stringContaining('possible hosting') })
+      expect(analyzeLive(obs, at, at).observed?.datacenter).toBeNull()
+    }
+    expect(status({ ...base, page: request({ ipIntel: lookup }) }, 'ip_reputation')).toBe('fail')
+    const empty = { ok: true, provider: 'ipapi.is', hostingInferred: true }
+    expect(status({ ...base, page: request({ ipIntel: empty }) }, 'ip_reputation')).toBe('na')
+  })
+
   it('trips nothing, old checks or new', () => {
     const a = analyzeLive(base, at, at)
     const flagged = a.signals.filter((s) => s.status === 'fail' || s.status === 'warn').map((s) => `${s.id}: ${s.summary}`)
