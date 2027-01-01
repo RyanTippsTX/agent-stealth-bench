@@ -42,15 +42,15 @@ export function SiteHeader() {
         </Link>
 
         {/* Desktop / tablet nav */}
-        <nav className="ml-auto hidden items-center gap-1 text-sm sm:flex">
+        <nav className="ml-auto hidden items-center gap-1 text-sm md:flex">
+          <Link to="/benchmarks" className={navLink} activeProps={{ className: 'text-signal' }}>Benchmarks</Link>
           {/* Plain <a>: /signals scores the page request itself, so it must be a real document navigation, not a client-side fetch. */}
           <a href="/signals" className={onSignals ? `${navLink} text-ink-100` : navLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
-          <Link to="/fingerprint" className={navLink} activeProps={{ className: 'text-ink-100' }}>
-            Fingerprint
-          </Link>
-          <Link to="/dashboard" className={navLink} activeProps={{ className: 'text-ink-100' }}>
+          <Link to="/methodology" className={navLink} activeProps={{ className: 'text-signal' }}>Methodology</Link>
+          <Link to="/privacy" className={navLink} activeProps={{ className: 'text-signal' }}>Privacy</Link>
+          <Link to="/dashboard" data-nav-dashboard className={`${navLink} ml-2 border border-ink-600`} activeProps={{ className: 'text-ink-100' }}>
             Dashboard
           </Link>
         </nav>
@@ -58,7 +58,7 @@ export function SiteHeader() {
         {/* Phone: menu button */}
         <button
           type="button"
-          className="ml-auto inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-ink-600 text-ink-200 hover:bg-ink-800 sm:hidden"
+          className="ml-auto inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-ink-600 text-ink-200 hover:bg-ink-800 md:hidden"
           aria-expanded={open}
           aria-controls={menuId}
           aria-label={open ? 'Close menu' : 'Open menu'}
@@ -75,19 +75,39 @@ export function SiteHeader() {
         <nav
           id={menuId}
           aria-label="Main"
-          className="absolute right-4 top-full mt-2 w-max rounded-xl border border-ink-700 bg-ink-900 p-1.5 text-sm shadow-xl shadow-black/40 sm:hidden"
+          className="absolute right-4 top-full mt-2 w-max rounded-xl border border-ink-700 bg-ink-900 p-1.5 text-sm shadow-xl shadow-black/40 md:hidden"
         >
+          <Link to="/benchmarks" className={menuLink} activeProps={{ className: 'text-signal bg-ink-800' }}>Benchmarks</Link>
           <a href="/signals" className={onSignals ? `${menuLink} text-ink-100 bg-ink-800` : menuLink} aria-current={onSignals ? 'page' : undefined}>
             Signals
           </a>
           <Link to="/fingerprint" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
             Fingerprint
           </Link>
+          <Link to="/methodology" className={menuLink} activeProps={{ className: 'text-signal bg-ink-800' }}>Methodology</Link>
+          <Link to="/privacy" className={menuLink} activeProps={{ className: 'text-signal bg-ink-800' }}>Privacy</Link>
           <Link to="/dashboard" className={menuLink} activeProps={{ className: 'text-ink-100 bg-ink-800' }}>
             Dashboard
           </Link>
         </nav>
       )}
     </header>
+  )
+}
+
+export function SiteFooter() {
+  return (
+    <footer className="mt-10 border-t border-ink-700 text-sm text-ink-300">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 px-4 py-8 sm:px-6">
+        <span className="inline-flex items-center gap-2 font-display font-semibold text-ink-200"><Logo className="size-6" />Agent Stealth Bench</span>
+        <nav className="flex flex-wrap gap-x-6 gap-y-3 [&_a:hover]:text-signal" aria-label="Resources">
+          <Link to="/benchmarks">Benchmarks</Link>
+          <Link to="/fingerprint">Fingerprint experiment</Link>
+          <Link to="/methodology">Methodology</Link>
+          <Link to="/privacy">Privacy</Link>
+          <a href="https://github.com/RyanTippsTX/agent-stealth-bench" rel="noreferrer" target="_blank">GitHub ↗</a>
+        </nav>
+      </div>
+    </footer>
   )
 }

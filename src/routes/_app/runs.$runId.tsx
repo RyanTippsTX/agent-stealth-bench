@@ -1,7 +1,11 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute, useLocation } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { getRunDetail } from '~/server/data.functions'
-import { SiteHeader } from '~/components/SiteHeader'
+import { BehaviorChart, ChartSwitch } from '~/components/BehaviorChart'
+import type { View } from '~/lib/comparison'
+import { StartRun } from '~/components/StartRun'
+import { useLastBaseline } from '~/components/BaselineReturn'
+import { SiteHeader, SiteFooter } from '~/components/SiteHeader'
 import { ObservedLabel, RunStatusBadge, StatusPill } from '~/components/Status'
 import { ResultBadge, ResultLadder, ResultMethod, ResultReasons, ResultScale } from '~/components/Result'
 import { VisitStatus } from '~/components/PromptCard'
@@ -27,7 +31,10 @@ export const Route = createFileRoute('/_app/runs/$runId')({
 })
 
 function RunDetail() {
-  const { run, events, analysis } = Route.useLoaderData()
+  const { run, events, analysis, metrics } = Route.useLoaderData()
+  const baseline = useLastBaseline()
+  const [view, setView] = useState<View>('typing')
+  const promptState = useLocation({ select: (location) => location.state.asbPrompt })
   const reload = useReload()
   const byId = new Map(analysis.signals.map((s) => [s.id, s]))
   // the run is assessed from one visit: show that visit's page request, not the first one stored
@@ -63,6 +70,26 @@ function RunDetail() {
             <span suppressHydrationWarning>Created {fullDate(run.created_at)}</span>
           </div>
         </div>
+
+        {waiting && promptState && (
+          <div className="rounded-xl border border-signal/30 bg-signal/5 p-4 text-sm" role="status" data-prompt-status={promptState}>
+            {promptState === 'copied' ? (
+              <strong className="text-signal">Prompt copied. Paste it into your agent to start.</strong>
+            ) : (
+              <>
+                <strong>Automatic copy was unavailable. Select the prompt below and copy it manually.</strong>
+                <textarea aria-label="Prompt to copy" readOnly className="input mt-3 block font-mono" rows={5} value={run.prompt} onFocus={(e) => e.currentTarget.select()} />
+              </>
+            )}
+            <p className="mt-1 text-ink-300">Use this task link only for your agent. Start a separate run to try it yourself. Rename the run from the menu next to its title.</p>
+          </div>
+        )}
+        {progress.completionKind && !run.archived_at && (
+          <div className="flex flex-wrap items-center gap-4">
+            <Link className="btn-primary" to="/dashboard" search={{ compare: run.id }} hash="compare" data-compare-run>Compare this run →</Link>
+            <StartRun mode={baseline?.runId === run.id ? 'agent' : 'human'} />
+          </div>
+        )}
 
         <div className="grid gap-8 pt-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] xl:gap-10">
           {/* details about the run (what you set up and check), sticky beside what was observed; first on phones */}
@@ -113,10 +140,33 @@ function RunDetail() {
               </dl>
             </div>
 
-            <div className="grid items-start gap-4 lg:grid-cols-[260px_1fr]">
+            {progress.completionKind && (metrics.keys !== null || metrics.moves !== null || metrics.slider) && (
+              <section className="card space-y-4 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="font-display text-xl font-semibold">How the page was used</h2>
+                  <ChartSwitch view={view} onChange={setView} />
+                </div>
+                <BehaviorChart runs={[{ name: run.title, metrics }]} view={view} />
+                {metrics.hiddenWord !== null && (
+                  <p className="border-t border-ink-700 pt-3 text-sm leading-relaxed text-ink-300" data-hidden-word={String(metrics.hiddenWord)}>
+                    The submitted phrase <strong className="text-ink-100">{metrics.hiddenWord ? 'included' : 'omitted'}</strong> a word present in the markup but invisible on screen.
+                    Either version is accepted. <a className="text-signal hover:underline" href="#sig-decoy_word">About this unscored experiment →</a>
+                  </p>
+                )}
+              </section>
+            )}
+
+            {byId.get('web_bot_auth')?.evidence?.agent && (
+              <p className="rounded-xl border border-info/30 bg-info/5 p-4 text-sm text-ink-200">
+                The request declared an agent identity in its headers. The signature and operator are unverified.
+                This declaration adds no points. <a href="#sig-web_bot_auth" className="text-signal hover:underline">Inspect the declaration →</a>
+              </p>
+            )}
+
+            <div className="grid items-start gap-4 xl:grid-cols-[260px_minmax(0,1fr)]">
               <ResultBadge verdict={analysis.verdict} size="lg" />
               <div className="card p-5">
-                <h2 className="font-display font-semibold">Why this score</h2>
+                <h2 className="font-display font-semibold">What the rules found</h2>
                 {analysis.verdict.pending ? (
                   <div className="mt-2" data-result-pending>
                     <ResultReasons verdict={analysis.verdict} />
@@ -198,10 +248,10 @@ function RunDetail() {
                 {events.length === 0 && <p className="text-sm text-ink-500">No events yet.</p>}
                 {events.map((e) => (
                   <details key={e.id} className="rounded-lg border border-ink-800 bg-ink-950/50">
-                    <summary className="cursor-pointer px-3 py-2 text-sm flex items-center gap-3">
+                    <summary className="cursor-pointer px-3 py-2 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="font-mono text-signal">{e.kind}</span>
-                      <span className="text-xs text-ink-500">{new Date(e.created_at).toLocaleTimeString()}</span>
-                      <span className="text-xs text-ink-600">{JSON.stringify(e.data).length.toLocaleString()} bytes</span>
+                      <span className="text-xs text-ink-500" suppressHydrationWarning>{new Date(e.created_at).toLocaleTimeString()}</span>
+                      <span className="text-xs text-ink-400" suppressHydrationWarning>{new TextEncoder().encode(JSON.stringify(e.data)).byteLength.toLocaleString()} bytes</span>
                     </summary>
                     <pre className="max-h-96 overflow-auto border-t border-ink-800 p-3 text-[11px] leading-relaxed text-ink-300">{JSON.stringify(e.data, null, 2)}</pre>
                   </details>
@@ -211,6 +261,7 @@ function RunDetail() {
           </div>
         </div>
       </main>
+      <SiteFooter />
     </div>
   )
 }
@@ -323,8 +374,8 @@ function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
       data-target={target || undefined}
       className={`scroll-mt-20 transition-colors duration-700 ${target ? 'bg-signal/10' : ''}`}
     >
-      <button className="flex w-full cursor-pointer items-start gap-3 px-5 py-3 text-left hover:bg-ink-850/60" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <div className="w-28 shrink-0 pt-0.5"><StatusPill status={status} /></div>
+      <button className="flex w-full cursor-pointer items-start gap-2 px-3 py-3 text-left hover:bg-ink-850/60 sm:gap-3 sm:px-5" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <div className="w-20 shrink-0 pt-0.5 sm:w-28"><StatusPill status={status} /></div>
         <div className="min-w-0 flex-1">
           <div className="font-medium">{def.name}</div>
           <div className="text-sm text-ink-400 break-words">
@@ -333,7 +384,7 @@ function SignalRow({ id, result }: { id: string; result?: EvaluatedSignal }) {
           </div>
         </div>
         <span className="flex items-center gap-2 pt-1">
-          <WeightTag def={def} />
+          <span className="hidden sm:inline-flex"><WeightTag def={def} /></span>
           <span className="text-xs text-ink-500" aria-hidden>{open ? '▾' : '▸'}</span>
         </span>
       </button>

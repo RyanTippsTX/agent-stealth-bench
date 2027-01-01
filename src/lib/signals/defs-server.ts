@@ -1,4 +1,6 @@
+import { hostingInferred } from '../probe-types'
 import type { SignalDef } from './types'
+import { middlewareReading, uncertainAddress } from './middleware-reading'
 import { matchBotKeywords, parseUa, platformToOs } from './ua'
 import { readJa4, type BrowserFamily } from './ja4'
 import { describeMatches } from '../agent-ranges'
@@ -9,34 +11,38 @@ const pageHeaders = (ctx: Parameters<SignalDef['evaluate']>[0]) => ctx.page?.hea
 export const serverSignals: SignalDef[] = [
   {
     id: 'ua_bot_keyword',
-    name: 'User-Agent says "bot"',
+    name: 'User-Agent name',
     category: 'identity',
     weight: 5,
     reach: 'basic',
-    how: 'Every request carries a User-Agent: a short label naming the software that sent it. Crawlers and scripts often label themselves honestly ("GPTBot", "curl", "python-requests"), so a site only has to read the name.',
-    evade: 'Browser-based agents send a normal browser User-Agent. Fetch tools would need to claim a browser UA — which then has to stay consistent with every other header (see the consistency checks), and many operators deliberately keep their bot UA so sites can apply policy.',
+    how: 'The User-Agent header describes the software making the request. This check looks for crawler and HTTP tool names, missing headers and formats it does not recognize.',
+    otherCauses: 'A link preview, search crawler or manual command-line request can match. A name is a claim about software. It cannot establish who sent the request or whether it was abusive.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
-      if (!h) return na('The page HTML was never requested (no server request recorded).')
+      if (!h) return na('No page request recorded.')
+      const skipped = middlewareReading(ctx.page, 'user-agent')
+      if (skipped) return skipped
       const ua = h['user-agent'] ?? ''
-      if (!ua) return { status: 'fail', summary: 'No User-Agent header at all.', evidence: { ua } }
+      if (!ua) return { status: 'fail', summary: 'No User-Agent header recorded.', evidence: { ua } }
       const hits = matchBotKeywords(ua)
       if (hits.length) return { status: 'fail', summary: `User-Agent contains: ${hits.slice(0, 4).join(', ')}`, evidence: { ua, matched: hits } }
       if (!parseUa(ua).looksLikeBrowser) return { status: 'warn', summary: 'User-Agent does not look like a mainstream browser.', evidence: { ua } }
-      return { status: 'pass', summary: 'Looks like a normal browser User-Agent.', evidence: { ua } }
+      return { status: 'pass', summary: 'The User-Agent names a recognized browser.', evidence: { ua } }
     },
   },
   {
     id: 'ua_headless',
-    name: 'Headless browser UA',
+    name: 'Headless browser headers',
     category: 'identity',
     weight: 5,
     reach: 'basic',
-    how: 'A "headless" browser is a real browser running with no window, the usual way to automate one. Older versions say "HeadlessChrome" right in their User-Agent, and default Puppeteer and Playwright setups still do.',
-    evade: 'Use Chrome\'s new headless mode with an overridden UA, or run headed (real window, e.g. under Xvfb).',
+    how: 'A headless browser can run without a visible window. This check looks for the word “Headless” in the User-Agent and browser brand headers.',
+    otherCauses: 'People use headless browsers for testing, screenshots and document previews. A headless label says little about the purpose of a visit.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
       if (!h) return na('No page request recorded.')
+      const skipped = middlewareReading(ctx.page, 'user-agent', 'sec-ch-ua')
+      if (skipped) return skipped
       const ua = h['user-agent'] ?? ''
       const brands = h['sec-ch-ua'] ?? ''
       if (/headless/i.test(ua) || /headless/i.test(brands))
@@ -46,25 +52,37 @@ export const serverSignals: SignalDef[] = [
   },
   {
     id: 'web_bot_auth',
-    name: 'Signed agent identity',
+    name: 'Declared identity',
     category: 'identity',
-    weight: 5,
+    weight: 0,
     reach: 'common',
-    how: 'Some agents now sign their own requests so a site can verify who runs them (the Web Bot Auth standard). Each request carries a signature and the address of the operator\'s public keys. ChatGPT agent does this. A person\'s browser never sends these headers, so their presence alone marks an agent.',
-    evade: 'Nothing to get around: signing is voluntary. An agent signs because it wants to be recognised and let in, and one that wants to pass for a person simply does not sign.',
+    how: 'Some requests include HTTP signature headers. Web Bot Auth uses them to declare an agent identity. The benchmark reads the declaration without verifying the signature or checking who controls the key.',
+    otherCauses: 'HTTP signatures have other uses, including service requests. A declaration can be incomplete or inaccurate. Even a verified signature would leave the question of abuse open.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
       if (!h) return na('No page request recorded.')
+      const skipped = middlewareReading(ctx.page, 'signature-agent')
+      if (skipped) return skipped
       const agentHeader = h['signature-agent']
       const input = h['signature-input']
-      if (!agentHeader && !input && !h['signature']) return { status: 'pass', summary: 'No agent signature. Browsers used by people never send one.' }
+      if (!agentHeader && !input && !h['signature']) return { status: 'info', summary: 'No HTTP signature headers observed.' }
       const param = (name: string) => input?.match(new RegExp(`;\\s*${name}=("?)([^";]+)\\1`))?.[2]
       const agents = Array.from(agentHeader?.matchAll(/"(https?:\/\/[^"]+)"/g) ?? [], (m) => m[1])
       const tag = param('tag')
-      const evidence = { 'signature-agent': agentHeader, agent: agents[0], tag, keyid: param('keyid'), created: param('created'), expires: param('expires'), verified: 'no: this benchmark reads the headers but does not fetch the key directory' }
-      if (!agents.length && tag !== 'web-bot-auth')
-        return { status: 'info', summary: 'The request is signed (HTTP Message Signatures), but not as a Web Bot Auth agent.', evidence }
-      return { status: 'fail', summary: `Declares itself a signed agent${agents[0] ? ` of ${agents[0]}` : ''} (signature not verified here).`, evidence }
+      const evidence = {
+        'signature-agent': agentHeader,
+        agent: agents[0],
+        tag,
+        keyid: param('keyid'),
+        created: param('created'),
+        expires: param('expires'),
+        signaturePresent: !!h['signature'],
+        verified: false,
+      }
+      if (!agents.length)
+        return { status: 'info', summary: 'HTTP signature headers observed. No agent identity was recognized or verified.', evidence }
+      const signed = evidence.signaturePresent ? 'The signature and operator are unverified.' : 'No signature was recorded. The operator is unverified.'
+      return { status: 'info', summary: `Declared identity in HTTP headers. ${signed} These headers alone do not establish abuse.`, evidence }
     },
   },
   {
@@ -73,11 +91,13 @@ export const serverSignals: SignalDef[] = [
     category: 'identity',
     weight: 3,
     reach: 'basic',
-    how: 'Every real browser tells the site which languages you prefer (e.g. "en-US,en;q=0.9") when it loads a page. Many scripts and fetch tools never send it, so a missing header is a classic first-request giveaway.',
-    evade: 'Send a realistic Accept-Language that matches the browser locale (navigator.languages) and IP country.',
+    how: 'Accept-Language lists preferred languages for a response. This check looks for a missing header, a wildcard or an unfamiliar language format.',
+    otherCauses: 'Privacy settings, a browser with no language preference or a gateway can limit the languages sent. A wildcard is valid HTTP.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
       if (!h) return na('No page request recorded.')
+      const skipped = middlewareReading(ctx.page, 'accept-language')
+      if (skipped) return skipped
       const v = h['accept-language']
       if (!v) return { status: 'fail', summary: 'Accept-Language missing.' }
       if (!/^[a-z]{2,3}/i.test(v) || v === '*') return { status: 'warn', summary: `Unusual Accept-Language: "${v}"` }
@@ -90,15 +110,17 @@ export const serverSignals: SignalDef[] = [
     category: 'identity',
     weight: 2,
     reach: 'basic',
-    how: 'When a browser opens a page, it tells the site which formats it can display, starting with web pages (text/html). Scripts typically say "anything" (*/*) or nothing, and page-to-markdown tools sometimes ask for markdown.',
-    evade: 'Send the exact Accept header the claimed browser sends for top-level navigations.',
+    how: 'The Accept header lists response formats. This check looks for the HTML and XHTML entries often sent when opening a document.',
+    otherCauses: 'An embedded browser, a link preview or a request for data can ask for different formats. A wildcard also accepts HTML.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
       if (!h) return na('No page request recorded.')
+      const skipped = middlewareReading(ctx.page, 'accept')
+      if (skipped) return skipped
       const v = h['accept']
       if (!v) return { status: 'fail', summary: 'Accept header missing.' }
       if (!v.includes('text/html')) return { status: 'fail', summary: `Accept is "${v.slice(0, 80)}" (no text/html).`, evidence: { accept: v } }
-      if (!v.includes('application/xhtml+xml')) return { status: 'warn', summary: 'Accept mentions text/html but not the full browser list.', evidence: { accept: v } }
+      if (!v.includes('application/xhtml+xml')) return { status: 'warn', summary: 'Accept includes text/html and omits application/xhtml+xml.', evidence: { accept: v } }
       return { status: 'pass', summary: 'Browser-style Accept header.', evidence: { accept: v } }
     },
   },
@@ -108,11 +130,13 @@ export const serverSignals: SignalDef[] = [
     category: 'identity',
     weight: 1,
     reach: 'basic',
-    how: 'Browsers tell the site which compression formats they can unpack (gzip, br, and zstd in newer Chrome). Simple tools list fewer, or none.',
-    evade: 'Advertise the same encodings as the claimed browser version.',
+    how: 'Accept-Encoding lists compression formats the client can read. This check looks for Brotli support on the page request.',
+    otherCauses: 'Browsers can advertise different formats over plain HTTP. A proxy or hosting platform can also change the list.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
       if (!h) return na('No page request recorded.')
+      const skipped = middlewareReading(ctx.page, 'accept-encoding')
+      if (skipped) return skipped
       const v = h['accept-encoding']
       if (!v) return { status: 'warn', summary: 'Accept-Encoding missing.' }
       if (!/br/.test(v)) return { status: 'warn', summary: `Accept-Encoding "${v}" lacks brotli.` }
@@ -125,18 +149,20 @@ export const serverSignals: SignalDef[] = [
     category: 'identity',
     weight: 3,
     reach: 'common',
-    how: 'Modern browsers label every request with what caused it, such as "the user opened a page". Scripts that copy a browser\'s User-Agent usually forget these labels.',
-    evade: 'Use a real browser engine, or copy the complete header set (not just the UA) for the claimed browser.',
+    how: 'Fetch Metadata headers describe the purpose of a request. This check compares its mode and destination with those of a page navigation.',
+    otherCauses: 'In-app navigation can fetch data in the background. Older browsers may omit these headers, and a gateway can change them.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
       if (!h) return na('No page request recorded.')
       const ua = parseUa(h['user-agent'])
+      const skipped = middlewareReading(ctx.page, 'sec-fetch-mode', 'sec-fetch-dest')
+      if (skipped) return skipped
       const mode = h['sec-fetch-mode']
       const dest = h['sec-fetch-dest']
       if (!mode && !dest) {
         if (ua.looksLikeBrowser && (ua.majorVersion ?? 0) >= 80)
-          return { status: 'fail', summary: 'Claims a modern browser but sent no Sec-Fetch-* headers.' }
-        return { status: 'warn', summary: 'No Sec-Fetch-* headers (non-browser client).' }
+          return { status: 'fail', summary: 'The User-Agent names a recent browser. Fetch mode and destination are missing.' }
+        return { status: 'warn', summary: 'No fetch mode or destination header observed.' }
       }
       if (mode !== 'navigate' || dest !== 'document')
         return { status: 'warn', summary: `Sec-Fetch-Mode=${mode ?? '∅'}, Dest=${dest ?? '∅'} (expected navigate/document).` }
@@ -149,19 +175,21 @@ export const serverSignals: SignalDef[] = [
     category: 'consistency',
     weight: 3,
     reach: 'common',
-    how: 'Chrome-based browsers send extra details about themselves (brand, version, operating system) alongside the User-Agent. If those details are missing or contradict it, the browser\'s identity was faked.',
-    evade: 'Keep sec-ch-ua, sec-ch-ua-platform and sec-ch-ua-mobile consistent with the User-Agent — easiest by not overriding the UA of a real Chromium.',
+    how: 'Some browsers send client hints about their version, platform and device type. This check compares those values with the User-Agent when available.',
+    otherCauses: 'Browser support varies. Firefox and Safari commonly omit these hints. Privacy policies, compatibility settings and network intermediaries can change which details arrive.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
       if (!h) return na('No page request recorded.')
       const ua = parseUa(h['user-agent'])
+      const skipped = middlewareReading(ctx.page, 'sec-ch-ua', 'sec-ch-ua-platform', 'sec-ch-ua-mobile')
+      if (skipped) return skipped
       const brands = h['sec-ch-ua']
       const plat = platformToOs(h['sec-ch-ua-platform'])
       const mobile = h['sec-ch-ua-mobile']
       if (!brands) {
         if (ua.chromium && (ua.majorVersion ?? 0) >= 90)
           return { status: 'warn', summary: 'Chromium UA but no Sec-CH-UA client hints.' }
-        return { status: 'na', summary: 'No client hints (expected for non-Chromium clients).' }
+        return { status: 'na', summary: 'No client hints were available for comparison.' }
       }
       if (!ua.chromium) return { status: 'fail', summary: 'Client hints sent, but the UA claims a non-Chromium browser.', evidence: { brands, ua: ua.raw } }
       const issues: string[] = []
@@ -175,69 +203,78 @@ export const serverSignals: SignalDef[] = [
   },
   {
     id: 'hdr_shape',
-    name: 'Header set completeness',
+    name: 'Page request headers',
     category: 'identity',
     weight: 1,
     reach: 'basic',
-    how: 'Real browsers send a large, very consistent set of headers with every page request. Fetch tools usually send only 3–6, so even the overall shape of the request stands out.',
-    evade: 'Use a real browser network stack, or tools like curl-impersonate that replay a browser\'s exact header set and order.',
+    how: 'The benchmark counts a small set of headers commonly seen on a page request. It allows for a missing upgrade header on Safari and iOS.',
+    otherCauses: 'A browser update can change the set. Extensions and network gateways can also remove headers. Several header flags can reflect a single change.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
       if (!h) return na('No page request recorded.')
       const browserish = ['accept', 'accept-language', 'accept-encoding', 'user-agent', 'upgrade-insecure-requests', 'sec-fetch-mode', 'sec-fetch-dest', 'sec-fetch-site']
+      const skipped = middlewareReading(ctx.page, ...browserish)
+      if (skipped) return skipped
       const present = browserish.filter((k) => h[k])
-      // Safari does not send Upgrade-Insecure-Requests on a page load (measured on Mac and iPhone, Safari 27.2); Chrome and
-      // Firefox do. Every browser on iOS runs on Safari's engine, so they are treated the same.
+      // Safari 27.2 on Mac and iPhone omitted this header in the recorded runs. Allow that on iOS too.
       const ua = parseUa(h['user-agent'])
       const safari = ua.family === 'safari' || ua.os === 'ios'
       const missing = browserish.filter((k) => !h[k] && !(safari && k === 'upgrade-insecure-requests'))
       if (present.length <= 4) return { status: 'fail', summary: `Only ${present.length}/8 standard browser headers.`, evidence: { missing } }
       if (missing.length) return { status: 'warn', summary: `Missing: ${missing.join(', ')}`, evidence: { missing } }
-      return { status: 'pass', summary: safari ? 'All the navigation headers Safari sends are present.' : 'All standard browser navigation headers present.' }
+      return { status: 'pass', summary: 'All headers expected by this check are present.' }
     },
   },
   {
     id: 'ip_reputation',
-    name: 'IP reputation (datacenter / VPN / proxy)',
+    name: 'IP reputation and published ranges',
     category: 'network',
     weight: 4,
     reach: 'basic',
-    how: 'Your IP address reveals what kind of network you\'re on. People browse from home and mobile networks; bots usually run in cloud data centers like AWS, and VPNs, proxies and Tor add more risk. Some AI vendors also publish the addresses their own agents and fetchers browse from, so a visit from one of those is recognised by name, however human the browser looks.',
-    evade: 'Route through residential or mobile proxies, or run the agent on the user\'s own machine/browser (local agents inherit the user\'s home IP — the single biggest advantage of extension-based agents). An agent a vendor hosts browses from that vendor\'s published addresses and cannot change them.',
+    how: 'This check compares the page request’s IP address with network classifications and address ranges published by agent and crawler providers. When the provider lacks a hosting or VPN classification, a network name can suggest one. A name alone can only warn. A range match cannot authenticate the operator or establish abuse.',
+    otherCauses: 'A workplace gateway, VPN or shared hosting provider can put many unrelated visitors on the same address. Network labels can be wrong and published lists can be incomplete or out of date.',
     evaluate(ctx) {
       const p = ctx.page
       if (!p) return na('No page request recorded.')
+      const skipped = uncertainAddress(ctx)
+      if (skipped) return skipped
       const intel = p.ipIntel
       if (!p.ip) return na('Client IP not available.')
-      // the vendors' own published lists: a match names the agent and needs no reputation lookup
+      // A network match describes the range only. We have no authenticated operator identity.
       const agents = p.agentNetwork
       const named = agents?.matches.length ? describeMatches(agents.matches) : null
+      const matchSummary = named && `A published address of ${named} matches the request. The operator is unverified.`
       const lists = !agents
         ? undefined
         : agents.checked === 0
           ? 'not checked'
           : `${agents.checked} checked${agents.missing.length ? `, ${agents.missing.length} unavailable` : ''}${agents.oldest ? `, oldest copy from ${agents.oldest.slice(0, 10)}` : ''}`
       if (!intel || !intel.ok) {
-        if (named) return { status: 'fail', summary: `A published address of ${named}.`, evidence: { ip: p.ip, agentLists: lists, published: agents!.matches } }
+        if (matchSummary) return { status: 'fail', summary: matchSummary, evidence: { ip: p.ip, agentLists: lists, published: agents!.matches } }
         if (!intel) return { status: 'na', summary: `IP ${p.ip}: not looked up (local/private address).` }
         return { status: 'na', summary: `IP lookup failed: ${intel.error ?? 'unknown'}`, evidence: { ip: p.ip, agentLists: lists } }
       }
+      const inferred = hostingInferred(intel)
       const org = intel.company || intel.asnOrg || 'unknown network'
       const flags = [
-        intel.isDatacenter && 'datacenter/hosting',
-        intel.isVpn && 'VPN',
+        intel.isDatacenter && (inferred ? 'possible hosting (network name)' : 'datacenter/hosting'),
+        intel.isVpn && (intel.vpnInferred ? 'possible VPN (network name)' : 'VPN'),
         intel.isProxy && 'proxy',
         intel.isTor && 'Tor',
         intel.isAbuser && 'abuse-listed',
-        intel.isCrawler && 'known crawler',
+        intel.isCrawler && 'IP listed as a crawler',
       ].filter(Boolean) as string[]
-      const evidence = { ip: p.ip, asn: intel.asn, org, type: intel.asnType ?? intel.companyType, flags, agentLists: lists, ...(named ? { published: agents!.matches } : {}) }
+      const evidence = { ip: p.ip, provider: intel.provider, hostingInferred: inferred, asn: intel.asn, org, type: intel.asnType ?? intel.companyType, flags, agentLists: lists, ...(named ? { published: agents!.matches } : {}) }
       const network = `${org}${intel.asn ? ` (AS${intel.asn})` : ''}`
-      if (named) return { status: 'fail', summary: `A published address of ${named}. Network: ${flags.length ? `${flags.join(', ')} — ` : ''}${network}`, evidence }
-      if (intel.isDatacenter || intel.isTor || intel.isAbuser || intel.isCrawler)
+      if (matchSummary) return { status: 'fail', summary: `${matchSummary} ${flags.length ? `${flags.join(', ')} — ` : ''}${network}`, evidence }
+      if ((intel.isDatacenter && !inferred) || intel.isTor || intel.isAbuser || intel.isCrawler)
         return { status: 'fail', summary: `${flags.join(', ')} — ${network}`, evidence }
-      if (intel.isVpn || intel.isProxy) return { status: 'warn', summary: `${flags.join(', ')} — ${org}`, evidence }
-      return { status: 'pass', summary: `Residential/business network — ${org}${intel.isMobile ? ' (mobile carrier)' : ''}`, evidence }
+      if (intel.isDatacenter || intel.isVpn || intel.isProxy) return { status: 'warn', summary: `${flags.join(', ')} — ${org}`, evidence }
+      if (inferred) {
+        if (!intel.company && !intel.asnOrg) return { status: 'na', summary: 'No provider hosting classification or network name was available.', evidence }
+        return { status: 'pass', summary: `No network flags for ${org}. Hosting was estimated from network names.`, evidence }
+      }
+      return { status: 'pass', summary: `No network flags reported for ${org}${intel.isMobile ? ' (mobile carrier)' : ''}`, evidence }
     },
   },
   {
@@ -246,8 +283,8 @@ export const serverSignals: SignalDef[] = [
     category: 'network',
     weight: 0,
     reach: 'common',
-    how: 'Before any page is requested, the client and server set up an encrypted connection, and the way a client does that identifies its software. A "Chrome" that connects like a Python script is caught before it asks for anything.',
-    evade: 'Use a real browser, or libraries that impersonate a browser\'s TLS stack (curl-impersonate, curl_cffi, tls-client, uTLS).',
+    how: 'The hosting service can report a short summary of how an encrypted connection began. JA4 and JA3 describe features of that TLS handshake.',
+    otherCauses: 'Different browsers can share a fingerprint. A proxy or hosting service may set up a separate connection, so the handshake can describe an intermediary.',
     evaluate(ctx) {
       const tls = ctx.page?.tls ?? {}
       // the edge's header is also stored under its own name: show each distinct value once, short name first
@@ -257,31 +294,34 @@ export const serverSignals: SignalDef[] = [
         .sort(([a], [b]) => a.length - b.length)
         .filter(([, v]) => !seen.has(v!) && !!seen.add(v!))
       if (!entries.length) return na('The hosting edge did not expose a TLS fingerprint for this request.')
-      return { status: 'info', summary: entries.map(([k, v]) => `${k}: ${String(v).slice(0, 36)}`).join(' · '), evidence: Object.fromEntries(entries) }
+      const summary = middlewareReading(ctx.page)?.summary ?? entries.map(([k, v]) => `${k}: ${String(v).slice(0, 36)}`).join(' · ')
+      return { status: 'info', summary, evidence: Object.fromEntries(entries) }
     },
   },
   {
     id: 'tls_vs_ua',
-    name: 'TLS handshake matches the browser',
+    name: 'TLS handshake and User-Agent',
     category: 'consistency',
     weight: 4,
     reach: 'common',
-    how: 'The encrypted connection is set up before any header is sent, and each browser does it in its own recognisable way. A client that calls itself Safari but connects the way Chrome does, or the way a Python script does, was caught before it asked for the page.',
-    evade: 'Use a real browser, or a library that copies a browser\'s handshake byte for byte (curl-impersonate, curl_cffi, uTLS). Those copy Chrome well enough to pass, which is why this is one signal among many.',
+    how: 'The benchmark compares the browser family in the User-Agent with a small set of known TLS handshakes. It uses the page request’s JA4 fingerprint when available.',
+    otherCauses: 'A workplace proxy or hosting middleware can open its own connection. Browser updates can change a fingerprint, and tested versions of Chrome and Firefox shared the same cipher list.',
     evaluate(ctx) {
       const h = pageHeaders(ctx)
       if (!h) return na('No page request recorded.')
+      const skipped = middlewareReading(ctx.page, 'user-agent')
+      if (skipped) return skipped
       const r = readJa4(ctx.page?.tls?.ja4)
       if (!r) return na(ctx.page?.tls?.ja4 ? `Unrecognised fingerprint format: ${ctx.page.tls.ja4}` : 'The hosting edge did not report a TLS fingerprint for this request.')
       const ua = parseUa(h['user-agent'])
       const claimed: BrowserFamily | null = !ua.looksLikeBrowser ? null : ua.os === 'ios' ? 'safari' : ua.chromium ? 'chromium' : ua.family === 'firefox' ? 'firefox' : ua.family === 'safari' ? 'safari' : null
-      const evidence = { ja4: r.ja4.raw, handshake: r.label, ciphers: r.ja4.ciphers, alpn: r.ja4.alpn, tls: r.ja4.tlsVersion, claims: claimed ?? 'not a browser' }
-      if (!claimed) return { status: 'info', summary: `Connects like ${r.label}. The User-Agent does not claim to be a browser, so there is nothing to contradict.`, evidence }
+      const evidence = { ja4: r.ja4.raw, handshake: r.label, ciphers: r.ja4.ciphers, alpn: r.ja4.alpn, tls: r.ja4.tlsVersion, claims: claimed ?? 'unrecognized' }
+      if (!claimed) return { status: 'info', summary: `Handshake resembles ${r.label}. No recognized browser family to compare.`, evidence }
       const says = { chromium: 'a Chrome-family browser', firefox: 'Firefox', safari: 'Safari' }[claimed]
-      if (r.families.includes(claimed)) return { status: 'pass', summary: `Connects like ${r.label}, as ${says} should.`, evidence }
+      if (r.families.includes(claimed)) return { status: 'pass', summary: `The handshake is consistent with ${says}.`, evidence }
       if (r.families.length || r.library) return { status: 'fail', summary: `The User-Agent says ${says}, but the connection was set up like ${r.label}.`, evidence }
       if (!r.browserShaped)
-        return { status: 'fail', summary: `The User-Agent says ${says}, but the handshake lacks ${r.ja4.tlsVersion !== '13' ? 'TLS 1.3' : 'HTTP/2'}, which every current browser offers.`, evidence }
+        return { status: 'fail', summary: `The User-Agent names ${says}. The handshake lacks the expected ${r.ja4.tlsVersion !== '13' ? 'TLS 1.3' : 'HTTP/2'} offer.`, evidence }
       return { status: 'warn', summary: `The handshake is not one this benchmark knows for ${says} (${r.ja4.ciphers} ciphers).`, evidence }
     },
   },

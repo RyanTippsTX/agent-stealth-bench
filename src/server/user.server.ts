@@ -39,12 +39,9 @@ export async function getUserId(): Promise<string | null> {
   return row.id as string
 }
 
-/** The current user, created (with a fresh cookie) if there is none. */
-export async function ensureUserId(): Promise<string> {
-  const existing = await getUserId()
-  if (existing) return existing
+/** Issue a new cookie. Wait for the browser to return it before creating its first run. */
+export async function issueUserCookie() {
   const secret = randomBytes(32).toString('base64url')
-  const [row] = await getSql()`insert into public.users (token_hash) values (${hash(secret)}) returning id`
+  await getSql()`insert into public.users (token_hash) values (${hash(secret)})`
   writeSecret(secret)
-  return row.id as string
 }

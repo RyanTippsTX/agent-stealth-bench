@@ -1,94 +1,103 @@
-/**
- * The handful of fundamentally different ways an agent can reach a website. Most of what a site can
- * learn about a visit follows from which of these it is, so the product report explains results
- * through them, and each run is checked against the type its tool was supposed to be.
- */
+/** Display a short observation about the assessed visit, independent of its score. */
+import { hostingInferred } from './probe-types'
 import type { SignalContext } from './signals/types'
+import { matchBotKeywords } from './signals/ua'
+import { middlewareReading, uncertainAddress } from './signals/middleware-reading'
 
-export type ToolTier = 'fetcher' | 'script' | 'cloud_browser' | 'automated_browser' | 'own_browser'
+/** Historical keys are retained for callers. They group observations, without identifying the operator. */
+export type ToolTier = 'fetcher' | 'script' | 'cloud_browser' | 'automated_browser' | 'own_browser' | 'request_only'
 
 export interface TierMeta {
-  /** shown on the run as what the evidence points to, hence "Detected …" */
   label: string
-  /** one line: what this is */
   what: string
-  /** what a website sees when this shows up */
   sees: string
-  /** what that means in practice */
   outcome: string
-  /** real browsers run JavaScript; fetchers and scripts don't */
+  /** Whether the group requires a reading from page JavaScript. */
   runsJs: boolean
-  /** lower = harder for a site to tell from a person; used to order explanations */
+  /** Legacy ordering for displaying descriptions. */
   exposure: number
 }
 
 export const TIER_META: Record<ToolTier, TierMeta> = {
   own_browser: {
-    label: 'Detected regular browser',
-    what: 'A normal browser on a home connection with no automation flag: a person, or an agent acting inside someone\'s everyday browser (an extension or built-in assistant). Only the behavior signals can tell those apart.',
-    sees: 'Your IP address, your real browser and its history of cookies. Only the input can look robotic: instant typing, clicks with no mouse movement.',
-    outcome: 'The hardest kind to tell from you. What gives it away is how it types, clicks and scrolls, and those are habits an agent can change.',
+    label: 'JavaScript observed',
+    what: 'The page received a JavaScript reading. Both manual and automated visits can produce one.',
+    sees: 'The page script reported at least one observation.',
+    outcome: 'The operator and browser location remain unknown.',
     runsJs: true,
     exposure: 1,
   },
   automated_browser: {
-    label: 'Detected automated browser',
-    what: 'A browser started and driven by an automation framework (Playwright, Puppeteer, Selenium, the DevTools protocol).',
-    sees: 'Your IP address, but a fresh profile with no history, and often a flag the framework leaves in the page such as navigator.webdriver.',
-    outcome: 'A good network identity with a tell-tale browser. Sites that check for automation flags catch it; sites that only check the IP do not.',
+    label: 'Automation marker observed',
+    what: 'Page JavaScript reported and the visit included a WebDriver or headless browser marker.',
+    sees: 'The WebDriver property was true or a request header mentioned a headless browser.',
+    outcome: 'This marker can appear during testing and other legitimate automation.',
     runsJs: true,
     exposure: 2,
   },
   cloud_browser: {
-    label: 'Detected cloud browser',
-    what: 'A real browser running in a datacenter (the vendor\'s or a browser-hosting service), operated by the agent.',
-    sees: 'A real browser, but the request comes from a cloud provider\'s IP range instead of a home connection, usually with automation flags and robotic input.',
-    outcome: 'Runs every page correctly, yet the IP address alone is enough for many sites to challenge or block it. Nothing the agent does inside the page changes its IP.',
+    label: 'JavaScript · datacenter IP',
+    what: 'The page received a JavaScript reading from a visit with a datacenter IP classification. A network relay can also explain that address.',
+    sees: 'The IP lookup classified the request address as a datacenter address.',
+    outcome: 'The browser’s location remains unknown.',
     runsJs: true,
     exposure: 3,
   },
+  fetcher: {
+    label: 'Agent or tool in User-Agent',
+    what: 'The User-Agent matched an agent or tool keyword. The client supplies this header.',
+    sees: 'A matching keyword appeared in the page request and no JavaScript reading arrived.',
+    outcome: 'The header alone cannot verify the client or its capabilities.',
+    runsJs: false,
+    exposure: 4,
+  },
   script: {
-    label: 'Detected HTTP script',
-    what: 'A command-line HTTP client such as curl or Python requests, run in a sandbox or on your machine.',
-    sees: 'One bare request: a library name as the user agent, almost no headers, no JavaScript, no images loaded.',
-    outcome: 'The easiest kind to spot. Fine for APIs and plain pages; blocked on the first request by any site that checks.',
+    label: 'HTTP client in User-Agent',
+    what: 'The User-Agent contains an HTTP client or library name. The client supplies this header.',
+    sees: 'A client name appeared in the page request and no JavaScript reading arrived.',
+    outcome: 'The header alone cannot verify how the request was made.',
     runsJs: false,
     exposure: 5,
   },
-  fetcher: {
-    label: 'Detected server-side fetcher',
-    what: 'The vendor\'s servers download the page and hand the text to the model. Nothing is rendered or clicked.',
-    sees: 'A request from the vendor\'s datacenter that usually names itself in the user agent (ChatGPT-User, Claude-User), with no JavaScript and no input at all.',
-    outcome: 'It announces itself, so sites that allow that bot let it through and sites that don\'t refuse it. It cannot log in, click or pass a challenge.',
+  request_only: {
+    label: 'No JavaScript reading',
+    what: 'The page was requested but no JavaScript reading arrived. Scripts or reports may be delayed, blocked or disabled.',
+    sees: 'A page request arrived without a corresponding JavaScript report.',
+    outcome: 'The client type remains unknown.',
     runsJs: false,
-    exposure: 4,
+    exposure: 6,
   },
 }
 
 export interface ObservedClient {
-  /** the type of client the evidence points to */
   tier: ToolTier
   js: boolean
-  /** null = no IP reputation data */
+  /** Null if the lookup did not supply a datacenter classification. */
   datacenter: boolean | null
+  /** WebDriver or headless marker present. */
   automation: boolean
   userAgent: string
 }
 
 const HTTP_LIBRARY = /\b(curl|wget|python|httpx|aiohttp|urllib|node|undici|axios|got|go-http-client|okhttp|java|libwww|ruby|php|powershell|httpie)\b/i
 
-/** What actually showed up, judged from the evidence alone. Null until the task page has been fetched. */
-export function classifyObserved(ctx: Pick<SignalContext, 'page' | 'jsBeacon' | 'fingerprint'>): ObservedClient | null {
+type Observations = Pick<SignalContext, 'page' | 'jsBeacon' | 'fingerprint'> & Partial<Pick<SignalContext, 'behavior' | 'webrtc' | 'requests'>>
+
+export function classifyObserved(ctx: Observations): ObservedClient | null {
   if (!ctx.page) return null
-  const userAgent = ctx.page.headers['user-agent'] ?? ''
-  const js = !!ctx.jsBeacon || !!ctx.fingerprint
-  const intel = ctx.page.ipIntel
-  const datacenter = intel?.ok ? !!(intel.isDatacenter || intel.isProxy || intel.isVpn || intel.isTor) : null
-  const automation = ctx.fingerprint?.webdriver === true || /HeadlessChrome/i.test(userAgent)
+  const headers = middlewareReading(ctx.page) ? null : ctx.page.headers
+  const userAgent = headers?.['user-agent'] ?? ''
+  const js = !!(ctx.jsBeacon || ctx.fingerprint || ctx.behavior || ctx.webrtc)
+  const intel = uncertainAddress(ctx) ? null : ctx.page.ipIntel
+  const datacenter = intel?.ok && !hostingInferred(intel) ? intel.isDatacenter ?? null : null
+  const automation = ctx.fingerprint?.webdriver === true || /headless/i.test(userAgent) || /headless/i.test(headers?.['sec-ch-ua'] ?? '')
   let tier: ToolTier
-  if (!js) tier = !userAgent || (HTTP_LIBRARY.test(userAgent) && !/mozilla/i.test(userAgent)) ? 'script' : 'fetcher'
+  if (!js) {
+    if (HTTP_LIBRARY.test(userAgent) && !/mozilla/i.test(userAgent)) tier = 'script'
+    else if (matchBotKeywords(userAgent).length) tier = 'fetcher'
+    else tier = 'request_only'
+  } else if (automation) tier = 'automated_browser'
   else if (datacenter) tier = 'cloud_browser'
-  else if (automation) tier = 'automated_browser'
   else tier = 'own_browser'
   return { tier, js, datacenter, automation, userAgent }
 }

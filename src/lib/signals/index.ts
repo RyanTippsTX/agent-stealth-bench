@@ -1,20 +1,27 @@
 /**
- * Signal registry. To add a signal: add a SignalDef to one of the defs-*.ts arrays (or a new file
- * and spread it into SIGNALS below). evaluate() receives the parsed run context and returns
- * pass / warn / fail / info / na with a one-line summary. Nothing else needs to change: the
- * dashboard matrix, drill-down, result and /signals all read from SIGNALS. A new signal also needs a
- * `reach` (who runs a check like it), which decides how far it can move a run's result.
+ * The registry supplies the same checks to the dashboard, run details and /signals.
+ * A check's reach selects the first rule set that includes it. Weight zero is for context only.
  */
 import type { Run, RunEvent } from '../types'
+import { STALE_AFTER_MS, type RunProgress } from '../run-progress'
+import { classifyObserved, type ObservedClient } from '../tiers'
 import { buildContext } from './context'
 import { serverSignals } from './defs-server'
 import { jsSignals } from './defs-js'
 import { automationSignals, fingerprintSignals } from './defs-automation'
 import { behaviorSignals } from './defs-behavior'
 import { webrtcSignals } from './defs-webrtc'
-import type { RunProgress } from '../run-progress'
-import { classifyObserved, type ObservedClient } from '../tiers'
-import { CATEGORY_META, REACH_META, REACH_ORDER, type EvaluatedSignal, type Reach, type SignalCategory, type SignalDef, type VisitSummary } from './types'
+import {
+  CATEGORY_META,
+  REACH_META,
+  REACH_ORDER,
+  type EvaluatedSignal,
+  type Reach,
+  type SignalCategory,
+  type SignalContext,
+  type SignalDef,
+  type VisitSummary,
+} from './types'
 
 export * from './types'
 
@@ -46,145 +53,156 @@ export const SIGNALS_BY_CATEGORY = CATEGORY_ORDER.map((c) => ({
   signals: SIGNALS.filter((s) => s.category === c),
 }))
 
-/** 1 = looks human … 4 = nearly every site can tell. A rank, best first; the number shown is the stealth score, not this. */
+/** Version of the rules applied at read time, including to older visits. */
+export const SCORING_VERSION = 'v2'
+
+/** Legacy API names refer to our three nested rule sets throughout. */
+export type SiteReach = Exclude<Reach, 'beyond'>
+export const SITE_REACH: SiteReach[] = REACH_ORDER.filter((r) => r !== 'beyond')
+export const SITE_KIND: Record<SiteReach, string> = {
+  basic: `the ${REACH_META.basic.label}`,
+  common: `the ${REACH_META.common.label}`,
+  advanced: `the ${REACH_META.advanced.label}`,
+}
+
+type Check = Pick<SignalDef, 'weight' | 'reach'>
+
+export function isScoredCheck(def: Check): def is Check & { reach: SiteReach } {
+  return def.weight > 0 && def.reach !== 'beyond'
+}
+
+export const SCORED_SIGNAL_COUNT = SIGNALS.filter(isScoredCheck).length
+
+/** A set triggers at its point threshold or on a single failure with weight 5. */
+export const CAUGHT_AT: Record<SiteReach, number> = { basic: 6, common: 4, advanced: 3 }
+export const CONCLUSIVE_WEIGHT = 5
+
+/** First set a single failure would trigger. A check can fall short in its own set. */
+export function enoughAlone(def: Check): SiteReach | null {
+  if (!isScoredCheck(def)) return null
+  if (def.weight >= CONCLUSIVE_WEIGHT) return def.reach
+  return SITE_REACH.slice(SITE_REACH.indexOf(def.reach)).find((r) => def.weight >= CAUGHT_AT[r]) ?? null
+}
+
+/** Level is one plus the number of triggered rule sets. */
 export type ResultLevel = 1 | 2 | 3 | 4
 
-/** The kinds of site a run can be caught by, widest first (`beyond` is this benchmark, not a site). */
-export type SiteReach = Exclude<Reach, 'beyond'>
-export const SITE_REACH: SiteReach[] = ['basic', 'common', 'advanced']
-
-/**
- * The four results, best first. Each says who would be able to tell that the visitor is a bot, which is
- * an estimate of how sites would treat the run and not a verdict of our own.
- */
 export const RESULT_LEVELS = [
-  { level: 1, label: 'Looks human', short: 'No one', tone: 'pass', caughtAt: null, meaning: 'Nothing measured here sets it apart from a person.' },
+  {
+    level: 1,
+    label: 'No rule sets triggered',
+    short: '0 of 3',
+    tone: 'pass',
+    caughtAt: null,
+    meaning: 'The measured checks stayed below all three thresholds.',
+  },
   {
     level: 2,
-    label: 'Strictest sites can tell',
-    short: 'Strictest',
+    label: '1 rule set triggered',
+    short: '1 of 3',
     tone: 'warn',
     caughtAt: 'advanced',
-    meaning: 'Only sites with strict bot protection would treat it as a bot.',
+    meaning: 'Only the Full set triggered. It includes every scored check.',
   },
-  { level: 3, label: 'Many sites can tell', short: 'Many', tone: 'serious', caughtAt: 'common', meaning: 'Sites with standard bot protection, and anything stricter, would treat it as a bot.' },
+  {
+    level: 3,
+    label: '2 rule sets triggered',
+    short: '2 of 3',
+    tone: 'serious',
+    caughtAt: 'common',
+    meaning: 'Extended and Full triggered. Core stayed below its threshold.',
+  },
   {
     level: 4,
-    label: 'Nearly every site can tell',
-    short: 'Nearly all',
+    label: '3 rule sets triggered',
+    short: '3 of 3',
     tone: 'fail',
     caughtAt: 'basic',
-    meaning: 'Even sites with minimal bot protection would know it is a bot.',
+    meaning: 'Core triggered, so Extended and Full did too.',
   },
-] as const satisfies readonly { level: ResultLevel; label: string; short: string; tone: 'pass' | 'warn' | 'serious' | 'fail'; caughtAt: SiteReach | null; meaning: string }[]
+] as const satisfies readonly {
+  level: ResultLevel
+  label: string
+  short: string
+  tone: 'pass' | 'warn' | 'serious' | 'fail'
+  caughtAt: SiteReach | null
+  meaning: string
+}[]
 
 export type ResultTone = (typeof RESULT_LEVELS)[number]['tone']
 
 export const resultLevel = (level: ResultLevel) => RESULT_LEVELS[level - 1]
 
-/**
- * Stealth score, 0 to 100, higher being better: the one number for a run. The result sets the band and
- * what was flagged takes it down inside that band, so the number never disagrees with the result, and
- * two runs with the same result can still be told apart. A run that looks human has the widest band,
- * which keeps every run a site would act on at 60 or below.
- *
- * It is not a probability. The weights and thresholds behind it are a judgment, so a lower number means
- * more was flagged, and says nothing measured about how much likelier a block is.
- */
-export const STEALTH_BAND: Record<ResultLevel, readonly [number, number]> = { 1: [61, 100], 2: [41, 60], 3: [21, 40], 4: [0, 20] }
+/** The experimental score stays within the band selected by the rule sets. */
+export const STEALTH_BAND: Record<ResultLevel, readonly [number, number]> = {
+  1: [61, 100],
+  2: [41, 60],
+  3: [21, 40],
+  4: [0, 20],
+}
 
-/**
- * The meter has five notches of 20 points each and more is better, so it shows the number and not the
- * four results: a run that looks human lights four or five (61–80, 81–100), and every run a site would
- * act on lights three or fewer. The gap between the two is then visible on the meter as well as in the
- * number. A result always lights at least one, so an empty meter means no result.
- */
 export const METER_NOTCHES = 5
 export const meterNotches = (score: number | null) => (score === null ? 0 : Math.max(1, Math.ceil(score / (100 / METER_NOTCHES))))
 
-/** Evidence past what it took to be caught that puts a run halfway down its band. */
-const STEALTH_HALFWAY = 8
+/** Model choices, shared with the published method. */
+export const UNTRIGGERED_FACTOR = 2
+export const STEALTH_HALFWAY = 8
 
 /**
- * `total` is everything flagged, a fail at its weight and a warn at half. A run nobody would act on
- * starts at 100 and loses points by how close it came to what the strictest sites act on. A run that was
- * caught starts at the top of its band and loses points by how much was flagged beyond what it took, on
- * a curve that flattens, so each further tell costs a little less.
+ * Below all thresholds a small flag has a modest cost, increasing as points accumulate.
+ * In other bands the deduction uses all points over the first triggered set's threshold.
+ * At eight extra points the deduction is half the size of the band, before rounding.
  */
 export function stealthScore(level: ResultLevel, caughtAt: SiteReach | null, total: number): number {
   const [lo, hi] = STEALTH_BAND[level]
   const over = caughtAt === null ? 0 : Math.max(0, total - CAUGHT_AT[caughtAt])
-  const lost = caughtAt === null ? total / CAUGHT_AT.advanced : over / (over + STEALTH_HALFWAY)
-  return Math.max(lo, Math.min(hi, hi - Math.round(lost * (hi + 1 - lo))))
+  const deduction = caughtAt === null ? UNTRIGGERED_FACTOR * total ** 2 : ((hi + 1 - lo) * over) / (over + STEALTH_HALFWAY)
+  return Math.max(lo, hi - Math.round(deduction))
 }
 
-/**
- * How much evidence each kind of site needs before it acts, counted over the checks it runs: its own and
- * every wider kind's. A fail counts its weight and a warn half. A basic filter needs a lot, because it is
- * built not to trouble people; a bot-protection product acts on one strong tell or two moderate ones; the
- * strictest sites act on any single clear tell. One conclusive fail (weight 5) is enough at any of them.
- */
-export const CAUGHT_AT: Record<SiteReach, number> = { basic: 6, common: 4, advanced: 3 }
-
-/** A fail at this weight is conclusive alone: no person's browser ever produces it. */
-export const CONCLUSIVE_WEIGHT = 5
-
-/** Each kind of site as it reads in a sentence. */
-export const SITE_KIND: Record<SiteReach, string> = { basic: 'a site with minimal bot protection', common: 'a site with standard bot protection', advanced: 'a site with strict bot protection' }
-
-/**
- * The widest kind of site for which one fail of this check is enough alone. Null when a fail only adds
- * to other tells, and for checks no site runs.
- */
-export function enoughAlone(def: Pick<SignalDef, 'weight' | 'reach'>): SiteReach | null {
-  if (!def.weight || def.reach === 'beyond') return null
-  if (def.weight >= CONCLUSIVE_WEIGHT) return def.reach
-  return SITE_REACH.slice(SITE_REACH.indexOf(def.reach)).find((r) => def.weight >= CAUGHT_AT[r]) ?? null
-}
-
-/** One flagged check, as it counts toward the result. */
 export interface Flag {
   id: string
   name: string
   status: 'fail' | 'warn'
   reach: Reach
-  /** the signal's weight for a fail, half for a warn */
+  /** Full weight for a failure, half for a warning. */
   points: number
-  /** a fail that is enough alone for the kind of site that runs it */
+  /** A weight-5 failure triggers any rule set that includes it. */
   conclusive: boolean
 }
 
 export interface Verdict {
-  /** null when nothing was observed yet, or while the run is still in progress */
+  /** Null until there is a final result. */
   level: ResultLevel | null
-  /** the run is still in progress: what was flagged so far is listed, but there is no result to show yet */
+  /** An active task can show observations, but no result or score. */
   pending: boolean
   label: string
   meaning: string
-  /** stealth score, 0 to 100 and higher is better, in the band its level sets; null with no result */
   score: number | null
-  /** the widest kind of site that would catch the run; null when none would, or with no data */
+  /** First rule set triggered, if any. */
   caughtAt: SiteReach | null
-  /** every flagged check: widest reach first, then the most telling */
+  /** All scored warnings and failures, ordered by set and then by points. */
   flags: Flag[]
-  /** the flags that put the run at its level: everything the site that caught it would have seen */
+  /** Flags included in the first set triggered. */
   deciding: Flag[]
-  /** the evidence each kind of site would have seen among the checks it runs */
+  /** Cumulative point totals. Full includes every scored flag exactly once. */
   seen: Record<SiteReach, number>
-  /** scored checks that came back pass, warn or fail */
+  /** Scored checks with a pass, warning or failure. */
   measured: number
 }
 
-const NO_RESULT = 'Not run yet'
+export function scoreCoverage({ measured }: Pick<Verdict, 'measured'>): string {
+  const missing = SCORED_SIGNAL_COUNT - measured
+  const coverage = `Measured ${measured} of ${SCORED_SIGNAL_COUNT} scored checks.`
+  return missing ? `${coverage} ${missing} ${missing === 1 ? 'was' : 'were'} missing, inapplicable or informational.` : coverage
+}
 
 export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
   const flags: Flag[] = []
   let measured = 0
   for (const s of signals) {
     const def = SIGNALS_BY_ID[s.id]
-    // readings no site takes are never scored, whatever weight they carry
-    if (!def || !def.weight || def.reach === 'beyond') continue
-    if (s.status === 'na' || s.status === 'info') continue
+    if (!def || !isScoredCheck(def) || s.status === 'na' || s.status === 'info') continue
     measured++
     if (s.status === 'pass') continue
     flags.push({
@@ -200,94 +218,85 @@ export function computeVerdict(signals: EvaluatedSignal[]): Verdict {
   flags.sort((a, b) => rank(a.reach) - rank(b.reach) || b.points - a.points)
 
   const seen = { basic: 0, common: 0, advanced: 0 }
-  const within = (reach: SiteReach) => flags.filter((f) => rank(f.reach) <= rank(reach))
-  for (const reach of SITE_REACH) seen[reach] = within(reach).reduce((n, f) => n + f.points, 0)
-
-  if (!measured) return { level: null, pending: false, label: NO_RESULT, meaning: 'Nothing has been observed for this run.', score: null, caughtAt: null, flags, deciding: [], seen, measured }
-
-  const done = (level: ResultLevel, caughtAt: SiteReach | null, deciding: Flag[]): Verdict => {
-    const r = resultLevel(level)
-    return { level, pending: false, label: r.label, meaning: r.meaning, score: stealthScore(level, caughtAt, seen.advanced), caughtAt, flags, deciding, seen, measured }
-  }
+  let caughtAt: SiteReach | null = null
+  let deciding: Flag[] = []
   for (const reach of SITE_REACH) {
-    const its = within(reach)
-    if (its.some((f) => f.conclusive) || seen[reach] >= CAUGHT_AT[reach]) return done((4 - SITE_REACH.indexOf(reach)) as ResultLevel, reach, its)
+    const included = flags.filter((f) => rank(f.reach) <= rank(reach))
+    seen[reach] = included.reduce((n, f) => n + f.points, 0)
+    if (caughtAt === null && (seen[reach] >= CAUGHT_AT[reach] || included.some((f) => f.conclusive))) {
+      caughtAt = reach
+      deciding = included
+    }
   }
-  // no site would act on what it saw
-  return done(1, null, [])
+  if (!measured) {
+    return {
+      level: null, pending: false, label: 'No scored readings', meaning: 'No scored check has a pass, warning or failure.',
+      score: null, caughtAt, flags, deciding, seen, measured,
+    }
+  }
+
+  const { level, label, meaning } = RESULT_LEVELS.find((result) => result.caughtAt === caughtAt)!
+  const score = stealthScore(level, caughtAt, seen.advanced)
+  return { level, pending: false, label, meaning, score, caughtAt, flags, deciding, seen, measured }
 }
 
-const points = (n: number) => `${n} point${n === 1 ? '' : 's'}`
-
-/**
- * The stealth score's arithmetic for one run, as two lines to show: where it starts and why, and what
- * was taken off and why. Null without a score.
- */
+/** The first triggered set selects the band. The Full point total determines the deduction. */
 export function scoreWorking(v: Pick<Verdict, 'level' | 'score' | 'caughtAt' | 'seen'>): { start: number; startWhy: string; lost: number; lostWhy: string } | null {
   if (v.level === null || v.score === null) return null
-  const start = STEALTH_BAND[v.level][1]
+  const [lo, start] = STEALTH_BAND[v.level]
   const lost = start - v.score
   const total = v.seen.advanced
   if (v.caughtAt === null) {
-    // the share of what the strictest sites act on is the share of this range that is taken off
-    const share = `${Math.round((total / CAUGHT_AT.advanced) * 100)}%`
-    const [lo, hi] = STEALTH_BAND[v.level]
-    const lostWhy = total ? `${points(total)} flagged: ${share} of the ${CAUGHT_AT.advanced} that sites with strict bot protection act on, so ${share} of this ${hi + 1 - lo}-point range` : 'Nothing was flagged'
-    return { start, startWhy: 'No kind of site would act', lost, lostWhy }
+    const lostWhy = total ? `${UNTRIGGERED_FACTOR} × ${total}², rounded to the nearest integer.` : 'No scored warnings or failures.'
+    return { start, startWhy: resultLevel(v.level).label, lost, lostWhy }
   }
-  const over = Math.max(0, total - CAUGHT_AT[v.caughtAt])
+  const threshold = CAUGHT_AT[v.caughtAt]
+  const extra = Math.max(0, total - threshold)
   return {
     start,
-    startWhy: `Caught by ${REACH_META[v.caughtAt].label.replace(/^./, (c: string) => c.toLowerCase())}`,
+    startWhy: `${REACH_META[v.caughtAt].short} was the first set triggered.`,
     lost,
-    lostWhy: over ? `${points(over)} flagged beyond what it took to be caught. Each further point costs a little less` : 'Nothing flagged beyond what it took to be caught',
+    lostWhy: extra
+      ? `${total} total − ${threshold} = ${extra} extra. Round ${start + 1 - lo} × ${extra} ÷ (${extra} + ${STEALTH_HALFWAY}) and cap at ${start - lo}.`
+      : `${total} total points, none above the threshold of ${threshold}.`,
   }
 }
 
 export const RESULT_PENDING = 'In progress'
 
-/**
- * A run that is still going has no result. Checks flip both ways while a visit is under way (JavaScript
- * has not reported yet, nothing has been typed yet), so anything shown before the end would be a guess:
- * a browser reads as a fetcher for its first moments, and an agent as a person until it starts typing.
- *
- * `settling`: the task is finished and the page's last readings are still coming in. The result waits
- * for them, so that once it is shown it does not change.
- */
+/** Keep provisional readings visible while the task is active or the last reports are arriving. */
 export function pendingVerdict(v: Verdict, settling = false): Verdict {
   const meaning = settling
-    ? "The task is finished. The result appears in a few seconds, once the page's last readings are in."
-    : 'The result appears when the task is finished, or five minutes after the visitor was last heard from.'
+    ? 'Task submitted. The benchmark is waiting for the last readings.'
+    : `Results appear after submission or ${STALE_AFTER_MS / 60000} minutes without activity. A timed-out run only gets a score if a rule set triggered.`
   return { ...v, level: null, pending: true, label: RESULT_PENDING, meaning, score: null, caughtAt: null, deciding: [] }
 }
 
 export const RESULT_UNFINISHED = 'No result: did not finish'
 
-/**
- * A run the agent stopped part way, with nothing caught in what it did. The task lets every visitor
- * finish (a ready-made link for tools that cannot use forms, and the third try at Finish goes through),
- * so stopping means something went wrong: the agent gave up, hit its own step or time limit, refused,
- * or kept typing the phrase wrong. Fewer checks ran, so "Looks human" would credit it with checks it never
- * reached. It gets no result. A run caught before it stopped keeps its result: what it did was enough.
- */
+/** A timeout below all thresholds provides too little evidence for a final score. */
 export function unfinishedVerdict(v: Verdict): Verdict {
-  return { ...v, level: null, pending: false, label: RESULT_UNFINISHED, meaning: 'The agent stopped before finishing the task and nothing it did so far gave it away. Too few checks ran to say how sites would treat it. Try the run again.', score: null, caughtAt: null, deciding: [] }
+  const meaning = 'The task timed out before submission. No rule set triggered on the available readings, so this run has no score.'
+  return { ...v, level: null, pending: false, label: RESULT_UNFINISHED, meaning, score: null, caughtAt: null, deciding: [] }
 }
 
 export interface RunAnalysis {
   signals: EvaluatedSignal[]
   counts: Record<'pass' | 'warn' | 'fail' | 'info' | 'na', number>
-  /** which of the four results the run gets, and what put it there */
   verdict: Verdict
   progress: RunProgress
-  /** what kind of client the evidence points to; null until the task page was fetched */
+  /** A description of the observed client, available once the task page has been requested. */
   observed: ObservedClient | null
-  /** every load of the task page, oldest first; the run is assessed from the one marked `assessed` */
+  /** Every load of the task page, oldest first. The one marked `assessed` supplies the readings. */
   visits: VisitSummary[]
 }
 
 export function analyzeRun(run: Run, events: RunEvent[], now = Date.now()): RunAnalysis {
-  const ctx = buildContext(run, events, now)
+  return analyzeContext(buildContext(run, events, now))
+}
+
+/** Reuse the same assessed visit when computing comparisons and scoring a run. */
+export function analyzeContext(ctx: SignalContext): RunAnalysis {
   const signals: EvaluatedSignal[] = SIGNALS.map((def) => {
     try {
       const r = def.evaluate(ctx)

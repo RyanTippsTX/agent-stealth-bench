@@ -1,44 +1,31 @@
 /**
- * IP reputation lookup, shared by the public run page (/r/$token) and /signals.
+ * IP reputation lookup for the run page and the two public demos.
  *
- * Two cache layers sit in front of the free, keyless providers:
- *   1. a per-instance in-memory map (6 h), and
- *   2. a 7-day Supabase table, read and written only through the SECURITY DEFINER RPCs
- *      get_ip_reputation_cache / upsert_ip_reputation_cache (publishable key, no service role).
+ * A server instance reuses results in memory for six hours. Postgres returns a cached provider
+ * response for seven days after it was written. Neither freshness check deletes older entries.
  *
  * The Supabase layer stores the provider's raw JSON, not our parsed IpIntel, so a parser change
  * applies to cached rows too:
- *   - ip-api.com: the raw response as-is (it carries `status: 'success'`).
- *   - ipapi.is fallback: tagged as `{ source: 'ipapi.is', raw }`.
+ *   - ip-api.com: legacy cache rows only (the free service requires plaintext HTTP).
+ *   - ipapi.is: tagged as `{ source: 'ipapi.is', raw }`.
  * Failed lookups are never written. Any cache read/write problem logs a warning and falls back to
  * the live lookup, so the pages never break because of the cache.
  */
 import type postgres from 'postgres'
 import { getSql, withTimeout } from './sql.server'
 import type { IpIntel } from '~/lib/probe-types'
+import { isPublicIp, parseIp } from '~/lib/ip'
 
 export function isPrivateIp(ip: string) {
-  return (
-    ip === '::1' ||
-    ip.startsWith('127.') ||
-    ip.startsWith('10.') ||
-    ip.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
-    ip.startsWith('fc') ||
-    ip.startsWith('fd') ||
-    ip.startsWith('fe80') ||
-    ip === '::ffff:127.0.0.1'
-  )
+  return !isPublicIp(ip)
 }
 
-// Primary: ip-api.com (hosting / proxy / mobile flags; free tier is HTTP-only, 45 req/min).
-// Fallback: ipapi.is anonymous tier (no flags since 2026-09, so hosting is inferred from ASN/company/hostname).
 const memCache = new Map<string, { at: number; value: IpIntel }>()
 const MEM_TTL_MS = 6 * 60 * 60 * 1000
 const CACHE_RPC_TIMEOUT_MS = 1500
 
 const HOSTING_RE =
-  /amazon|aws|google|microsoft|azure|digitalocean|hetzner|ovh|linode|akamai|cloudflare|oracle|alibaba|tencent|vultr|choopa|scaleway|leaseweb|contabo|m247|datacamp|hostinger|fly\.io|render|vercel|netlify|fastly|zscaler|cdn77|kamatera|hostwinds|ionos|godaddy|colocrossing|psychz|quadranet|serverius|hivelocity|equinix|rackspace|ubiquity|packet|latitude|gcore|g-core|hosting|datacenter|data center|server|cloud|vps|compute|colo/i
+  /amazon|\baws\b|google|microsoft|azure|digitalocean|hetzner|ovh|linode|akamai|cloudflare|oracle|alibaba|tencent|vultr|choopa|scaleway|leaseweb|contabo|m247|datacamp|hostinger|fly\.io|render|vercel|netlify|fastly|zscaler|cdn77|kamatera|hostwinds|ionos|godaddy|colocrossing|psychz|quadranet|serverius|hivelocity|equinix|rackspace|ubiquity|packet|latitude|gcore|g-core|hosting|datacenter|data center|server|cloud|vps|compute|\bcolo\b/i
 const VPN_RE = /mullvad|nordvpn|proton|private internet access|expressvpn|surfshark|ipvanish|cyberghost|windscribe|hide\.me|purevpn|tunnelbear|\bvpn\b/i
 const asnNum = (s: string | undefined) => {
   const m = s?.match(/AS(\d+)/)
@@ -61,6 +48,7 @@ export function parseIpApiCom(j: any): IpIntel {
     isDatacenter: !!j.hosting,
     isProxy: !!j.proxy,
     isVpn: VPN_RE.test(label),
+    vpnInferred: true,
     isMobile: !!j.mobile,
     asn: asnNum(j.as),
     asnOrg: j.asname ?? j.as,
@@ -75,19 +63,22 @@ export function parseIpApiCom(j: any): IpIntel {
 export function parseIpapiIs(j: any): IpIntel {
   const asnStr = typeof j.asn === 'string' ? j.asn : j.asn?.org
   const label = `${typeof j.company === 'string' ? j.company : j.company?.name ?? ''} ${asnStr ?? ''} ${j.hostname ?? ''}`
-  const residentialHost = /\b(res|dsl|cable|fios|dhcp|dyn|pool|broadband|ftth|home)\b|comcast|spectrum|verizon|att\.net|cox\.net/i.test(j.hostname ?? '')
+  const residentialHost = /google fiber/i.test(label) || /\b(res|dsl|cable|fios|dhcp|dyn|pool|broadband|ftth|home)\b|comcast|spectrum|verizon|att\.net|cox\.net/i.test(j.hostname ?? '')
   return {
     ok: true,
-    provider: 'ipapi.is (anonymous tier, hosting inferred from ASN)',
+    provider: IPAPI_IS_TAG,
+    hostingInferred: typeof j.is_datacenter !== 'boolean',
+    vpnInferred: typeof j.is_vpn !== 'boolean',
     isDatacenter: typeof j.is_datacenter === 'boolean' ? j.is_datacenter : !residentialHost && HOSTING_RE.test(label),
     isVpn: typeof j.is_vpn === 'boolean' ? j.is_vpn : VPN_RE.test(label),
-    isProxy: !!j.is_proxy,
-    isTor: !!j.is_tor,
-    isAbuser: !!j.is_abuser,
+    isProxy: typeof j.is_proxy === 'boolean' ? j.is_proxy : undefined,
+    isTor: typeof j.is_tor === 'boolean' ? j.is_tor : undefined,
+    isAbuser: typeof j.is_abuser === 'boolean' ? j.is_abuser : undefined,
     asn: typeof j.asn === 'object' ? j.asn?.asn : asnNum(asnStr),
     asnOrg: asnStr,
     company: typeof j.company === 'string' ? j.company : j.company?.name,
     country: j.country ?? j.location?.country,
+    countryCode: j.country_code ?? j.location?.country_code,
     city: j.city ?? j.location?.city,
     timezone: j.timezone ?? j.location?.timezone,
   }
@@ -97,26 +88,22 @@ export function parseIpapiIs(j: any): IpIntel {
 export function parseCachedPayload(payload: unknown): IpIntel | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
   const p = payload as Record<string, any>
-  if (p.source === IPAPI_IS_TAG && p.raw && typeof p.raw === 'object') return parseIpapiIs(p.raw)
+  if (p.source === IPAPI_IS_TAG && typeof p.raw?.ip === 'string' && !p.raw.error) return parseIpapiIs(p.raw)
   if (p.status === 'success') return parseIpApiCom(p)
   return null
 }
 
-async function fromIpApiCom(ip: string): Promise<ProviderResult> {
-  const fields = 'status,message,country,countryCode,city,timezone,isp,org,as,asname,mobile,proxy,hosting'
-  const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=${fields}`, { signal: AbortSignal.timeout(2000) })
-  if (!res.ok) throw new Error(`ip-api.com HTTP ${res.status}`)
-  const j: any = await res.json()
-  if (j?.status !== 'success') throw new Error(`ip-api.com: ${j?.message ?? 'failed'}`)
-  return { value: parseIpApiCom(j), cachePayload: j }
-}
-
 async function fromIpapiIs(ip: string): Promise<ProviderResult> {
-  const res = await fetch(`https://api.ipapi.is/?q=${encodeURIComponent(ip)}`, { signal: AbortSignal.timeout(2500) })
+  // Do not forward the address to a redirect target, even when the first hop used HTTPS.
+  const res = await fetch(`https://api.ipapi.is/?q=${encodeURIComponent(ip)}`, { redirect: 'error', signal: AbortSignal.timeout(2500) })
   if (!res.ok) throw new Error(`ipapi.is HTTP ${res.status}`)
   const j: any = await res.json()
-  if (!j || typeof j !== 'object') throw new Error('ipapi.is: empty response')
-  if (j.error) throw new Error(String(j.error).slice(0, 120))
+  if (j?.error) throw new Error(String(j.error).slice(0, 120))
+  // A provider may return the caller's address if it does not recognise the query. Do not
+  // save that response under the visitor's IP. IPv6 can have several equivalent spellings.
+  const requested = parseIp(ip)
+  const returned = typeof j?.ip === 'string' ? parseIp(j.ip) : null
+  if (!requested || !returned || requested.bits !== returned.bits || requested.value !== returned.value) throw new Error('ipapi.is: invalid response')
   return { value: parseIpapiIs(j), cachePayload: { source: IPAPI_IS_TAG, raw: j } }
 }
 
@@ -166,16 +153,12 @@ export async function lookupIp(ip: string | null): Promise<IpIntel | null> {
 
   let result: ProviderResult
   try {
-    result = await fromIpApiCom(ip)
-  } catch (e1) {
-    try {
-      result = await fromIpapiIs(ip)
-    } catch (e2) {
-      const value: IpIntel = { ok: false, provider: 'ip-api.com + ipapi.is', error: `${errMsg(e1)}; ${errMsg(e2)}` }
-      // Remember failures in memory for a minute so a rate limit doesn't hammer the APIs. Never in Supabase.
-      remember(value, Date.now() - MEM_TTL_MS + 60_000)
-      return value
-    }
+    result = await fromIpapiIs(ip)
+  } catch (e) {
+    const value: IpIntel = { ok: false, provider: IPAPI_IS_TAG, error: errMsg(e) }
+    // Throttle failures for one minute in memory only. There is no insecure fallback.
+    remember(value, Date.now() - MEM_TTL_MS + 60_000)
+    return value
   }
   await writeSupabaseCache(ip, result.cachePayload)
   remember(result.value)

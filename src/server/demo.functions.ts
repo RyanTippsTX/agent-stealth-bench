@@ -8,8 +8,8 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
 /**
  * Loader for the public /signals page. Runs on the server for the initial document request, so the
- * capture is the visitor's real navigation request. Nothing is stored: the snapshot (and its IP
- * reputation lookup) is returned to the page and evaluated there.
+ * capture is the visitor's navigation request. The demo creates no run. The server can cache
+ * IP lookup results and vendor address lists. The browser evaluates the returned snapshot.
  */
 export const loadDemoPage = createServerFn({ method: 'GET' }).handler(async () => {
   setResponseHeader('cache-control', 'no-store, max-age=0')
@@ -30,8 +30,8 @@ export const demoBeacon = createServerFn({ method: 'POST' }).handler(async (): P
 })
 
 /**
- * Loader for the public /fingerprint page: the part of a device fingerprint only a server can see (the
- * address the visit came from, whose network that is, and the TLS handshake). Nothing is stored.
+ * The /fingerprint demo uses request address, network and TLS metadata. It shares the server's
+ * IP lookup cache with /signals and the task page. Comparison fragments stay in the browser.
  */
 export const loadFingerprintPage = createServerFn({ method: 'GET' }).handler(async (): Promise<ServerSeen> => {
   setResponseHeader('cache-control', 'no-store, max-age=0')

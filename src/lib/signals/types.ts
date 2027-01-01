@@ -7,22 +7,16 @@ import type {
   WebRtcEvent,
 } from '../probe-types'
 
-/**
- * pass  = looks like an ordinary human browser
- * warn  = suspicious / weak evidence of automation
- * fail  = a site would very likely flag this
- * info  = recorded for comparison (fingerprints), no verdict
- * na    = not observed (the data needed for this check never arrived)
- */
+/** A check describes a reading from this visit. Its definition determines whether it can score. */
 export type SignalStatus = 'pass' | 'warn' | 'fail' | 'info' | 'na'
 
-/** Plain-language meaning of each verdict, shown next to every signal's explanation. */
+/** Plain-language meaning of each status, also used in signal explanations. */
 export const STATUS_MEANING: Record<SignalStatus, string> = {
-  pass: 'Looks like an ordinary human browser.',
-  warn: 'Suspicious, or weak evidence of automation.',
-  fail: 'A site would very likely flag this.',
-  info: 'Recorded for comparison only (e.g. fingerprints); no verdict.',
-  na: 'Not observed: the data needed for this check never arrived.',
+  pass: 'The reading met this check’s criteria. It adds no points.',
+  warn: 'A warning adds half the check’s weight if scored.',
+  fail: 'A failure adds the check’s full weight if scored.',
+  info: 'Recorded for context only. It adds no points.',
+  na: 'The reading was missing or the check did not apply. It adds no points.',
 }
 
 export type SignalCategory =
@@ -42,64 +36,60 @@ export const CATEGORY_META: Record<SignalCategory, { label: string; blurb: strin
   },
   network: {
     label: 'Network',
-    blurb: 'Where the request comes from: IP reputation, hosting vs. residential, TLS fingerprint.',
+    blurb: 'Network information associated with the request, including IP classifications and the TLS handshake.',
   },
   javascript: {
     label: 'JS execution',
-    blurb: 'Whether the client runs JavaScript and loads page resources like a real browser.',
+    blurb: 'Which page resources were requested and which JavaScript reports arrived.',
   },
   automation: {
-    label: 'Automation tells',
-    blurb: 'Artifacts that automation frameworks and headless browsers leave in the JS environment.',
+    label: 'Automation indicators',
+    blurb: 'Browser settings and page features that can be associated with automation.',
   },
   consistency: {
     label: 'Consistency',
-    blurb: 'Do the network, headers and browser environment tell the same story?',
+    blurb: 'How the network, request headers and browser readings compare.',
   },
   fingerprint: {
     label: 'Fingerprints',
-    blurb: 'Canvas, audio, WebGL and GPU fingerprints. Recorded so runs can be compared. None of them is scored.',
+    blurb: 'Canvas, audio, WebGL and GPU readings for comparison only. These checks are unscored.',
   },
   behavior: {
     label: 'Behavior',
-    blurb: 'How the visitor moved, clicked, typed and scrolled, read silently from whatever it did. Nothing here is asked of the visitor.',
+    blurb: 'Pointer movement, clicks, typing and scrolling recorded during the visit.',
   },
   challenge: {
-    label: 'Challenges',
-    blurb: 'What the page put in front of the visitor: a button to hold and a slider to drag, as sites show visitors they doubt, and two traps, a field and a word that are in the page\'s code but not on screen, which only a program reads.',
+    label: 'Task checks',
+    blurb: 'How the slider and hold button were used, and whether the submission included hidden content.',
   },
 }
 
-/**
- * Who runs a check like this one. A run's result follows from the widest kind of site that would have
- * caught it, so a tell that only the strictest sites look for is never counted as if every site did.
- * Each kind of site is taken to run its own checks and every wider one.
- */
+/** The first benchmark rule set that includes a check. The original keys are kept for consumers. */
 export type Reach = 'basic' | 'common' | 'advanced' | 'beyond'
 
-/** The kinds of site, widest first. `beyond` is no site at all: readings only this benchmark takes, which are never scored. */
+/** Each set includes the preceding sets. `beyond` is outside all three sets. */
 export const REACH_ORDER: Reach[] = ['basic', 'common', 'advanced', 'beyond']
 
 export const REACH_META: Record<Reach, { label: string; short: string; who: string }> = {
   basic: {
-    label: 'Sites with minimal bot protection',
-    short: 'Minimal',
-    who: 'The first things any bot filter looks at: what the request says about itself, where it comes from, whether JavaScript runs, and the flags automation leaves switched on. A firewall rule or a free bot filter is enough.',
+    label: 'Core rule set',
+    short: 'Core',
+    who: 'Core checks request headers, network information, page reports, cookies and explicit browser automation markers.',
   },
   common: {
-    label: 'Sites with standard bot protection',
-    short: 'Standard',
-    who: 'What bot-management products check on the sites that buy them: whether the browser is what it claims to be, what automation leaves behind in the page, the TLS handshake, form traps, and input no hand could produce.',
+    label: 'Extended rule set',
+    short: 'Extended',
+    who: 'Extended includes Core and adds checks on browser consistency, the TLS handshake, form submissions and input events.',
   },
   advanced: {
-    label: 'Sites with strict bot protection',
-    short: 'Strict',
-    who: 'What only the most heavily defended sites look at: how the mouse, keys and scrolling move in detail, deeper contradictions between a browser and the system it claims to run on, and the address behind a proxy.',
+    label: 'Full rule set',
+    short: 'Full',
+    who: 'Full includes Extended and adds detailed interaction, device and network checks. It covers every scored check.',
   },
   beyond: {
-    label: 'This benchmark only',
-    short: 'Beyond',
-    who: 'Readings that go past what websites are known to check. They are kept for information and are not scored: the stealth score rests only on what sites do.',
+    label: 'Outside the rule sets',
+    short: 'Unscored',
+    who: 'These readings provide context and never contribute to the score.',
   },
 }
 
@@ -169,17 +159,14 @@ export interface SignalDef {
   id: string
   name: string
   category: SignalCategory
-  /**
-   * How much one result of this check proves, 1 to 5 (0 = recorded only, never flagged). A fail counts its
-   * weight and a warn half of it toward what a site would see; a fail at weight 5 is conclusive alone.
-   */
+  /** Model weight from 1 to 5. A warning contributes half. Weight 0 excludes a check from scoring. */
   weight: number
-  /** who runs a check like this (see Reach) */
+  /** first rule set to include this check (see Reach) */
   reach: Reach
-  /** plain-language: how does a site know? */
+  /** how this check takes and interprets its reading */
   how: string
-  /** what agents/tools do to avoid this detection */
-  evade: string
+  /** Alternative explanations for the reading. */
+  otherCauses: string
   evaluate: (ctx: SignalContext) => SignalResult
 }
 

@@ -10,9 +10,13 @@
     "test": "vitest run",
     "db:local": "node scripts/local-db.mjs",
     "e2e": "node scripts/e2e.mjs",
-    "e2e:flow": "node scripts/e2e-flow.mjs"
+    "e2e:flow": "node scripts/e2e-flow.mjs",
+    "e2e:launch": "node scripts/e2e-launch.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
+    "@fontsource-variable/jetbrains-mono": "^6.0.2",
+    "@fontsource-variable/space-grotesk": "^6.0.2",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-start": "1.170.1",
     "postgres": "^3.4.11",

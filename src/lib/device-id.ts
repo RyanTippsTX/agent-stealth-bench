@@ -1,15 +1,7 @@
 /**
- * Cross-browser device recognition for the /fingerprint demo.
- *
- * An ordinary browser fingerprint (canvas, audio, fonts, User-Agent…) changes when you switch browsers,
- * because most of it measures the browser. This module separates what belongs to the machine from what
- * belongs to the browser:
- *
- *   - a Device ID, hashed only from attributes that are the same in every browser on a machine
- *   - a Browser ID, hashed from everything that is stable inside one browser
- *   - a weighted comparison of two browsers' attributes, for attributes too soft to put in a hash
- *
- * Everything here is pure, so it can be tested without a browser. The measuring is in probe/device.ts.
+ * The /fingerprint experiment compares two browser snapshots. Each short hash summarises
+ * a different set of readings. Neither a matching hash nor a high overlap establishes identity.
+ * The browser measures the inputs in probe/device.ts.
  */
 import { fnv } from '~/probe/hash'
 import { isPixelRow, type GpuMath } from '~/probe/gpu'
@@ -56,19 +48,13 @@ export interface ServerSeen {
 export type Layer = 'hardware' | 'system' | 'network' | 'browser'
 
 export const LAYERS: { key: Layer; title: string; blurb: string }[] = [
-  { key: 'hardware', title: 'Hardware', blurb: 'The physical machine: processor, graphics chip, display, audio. Every browser on it sits on the same parts.' },
-  { key: 'system', title: 'Operating system', blurb: 'Settings and files the browsers share because the OS owns them: time zone, installed fonts, voices, appearance.' },
-  { key: 'network', title: 'Network', blurb: 'Seen by the server, not the page. Every browser on the machine leaves through the same connection.' },
-  { key: 'browser', title: 'This browser only', blurb: 'The classic fingerprint. These measure the browser engine as much as the device, so they change when you switch browsers.' },
+  { key: 'hardware', title: 'Hardware', blurb: 'Browser reports about the processor, graphics, display and audio. Drivers and browser settings can change the answers.' },
+  { key: 'system', title: 'Operating system', blurb: 'Time zone, fonts, voices and preferences can overlap across browsers and across devices.' },
+  { key: 'network', title: 'Network', blurb: 'The server sees the connection used for this visit. The comparison link includes only the network number from this section, when available.' },
+  { key: 'browser', title: 'Browser details', blurb: 'These readings can vary across browsers, versions and sessions. They do not contribute to the overlap calculation.' },
 ]
 
-/**
- * Whether the GPU arithmetic signature is part of the Device ID hash, or only of the comparison.
- * It is by far the most identifying attribute that survives a change of browser.
- */
-export const GPU_MATH_IN_DEVICE_ID = true
-
-type MatchKind = 'exact' | 'bits' | 'tokens' | 'rows' | 'ip' | 'none'
+type MatchKind = 'exact' | 'bits' | 'tokens' | 'rows' | 'none'
 
 export interface Component {
   id: string
@@ -79,13 +65,13 @@ export interface Component {
   /** normalised form used for hashing and matching; null when this browser doesn't give a usable answer */
   key: string | null
   match: MatchKind
-  /** goes into the Device ID hash */
+  /** included in the setup hash */
   strict: boolean
-  /** what the Device ID hashes, where that is narrower than the key */
+  /** a narrower input for the setup hash, if needed */
   hashKey?: string | null
   /** shown in place of the value in a comparison link */
   shareValue?: string
-  /** weight in the cross-browser comparison (0 for browser-only attributes) */
+  /** relative weight for hardware and system readings, 0 to leave a value out of the link */
   weight: number
   how: string
   limits: string
@@ -194,16 +180,6 @@ export function rowAgreement(a: string, b: string): number {
   return of ? same / of : 0
 }
 
-/** The network an address belongs to: the first three bytes of an IPv4, the /64 of an IPv6. */
-export function ipNetwork(ip: string): string {
-  if (!ip.includes(':')) return ip.split('.').slice(0, 3).join('.')
-  const [head, tail = ''] = ip.split('::')
-  const h = head.split(':').filter(Boolean)
-  const t = ip.includes('::') ? tail.split(':').filter(Boolean) : []
-  const full = ip.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h
-  return full.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '').toLowerCase()).join(':')
-}
-
 export function similarity(kind: MatchKind, a: string, b: string): number {
   if (kind === 'bits') return bitContainment(a, b)
   if (kind === 'tokens') return tokenContainment(a, b)
@@ -212,11 +188,6 @@ export function similarity(kind: MatchKind, a: string, b: string): number {
     // different chips and counts for nothing. Only (near-)total agreement is evidence.
     const agree = rowAgreement(a, b)
     return agree === 1 ? 1 : agree >= 0.95 ? 0.5 : 0
-  }
-  if (kind === 'ip') {
-    const [ipA, netA] = a.split('/')
-    const [ipB, netB] = b.split('/')
-    return ipA === ipB ? 1 : netA === netB ? 0.6 : 0
   }
   return a === b ? 1 : 0
 }
@@ -228,6 +199,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
   const ua = parseUa(raw.ua)
   const long = Math.max(raw.screen.width, raw.screen.height)
   const short = Math.min(raw.screen.width, raw.screen.height)
+  const shape = short > 0 ? (long / short).toFixed(2) : null
+  const size = short > 0 ? `${long}x${short}` : null
   const family = gpuFamily(raw.webgl)
   const bucket = coreBucket(raw.cores)
   const voices = raw.voices?.length ? raw.voices : null
@@ -241,75 +214,78 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       id: 'gpu_math',
       layer: 'hardware',
       label: 'GPU arithmetic',
-      value: gpu ? `${gpu.hash} · ${gpu.count} results computed on the GPU${gpu.noisy ? ' · this browser adds noise to what pages read back' : ''}` : 'unavailable (no WebGL2)',
+      value: gpu ? `${gpu.hash} · ${gpu.count} results computed on the GPU${gpu.noisy ? ' · readback varied' : ''}` : 'unavailable (no WebGL2)',
       key: gpu ? gpu.rows.map((r, i) => (gpu.noisy && isPixelRow(i) ? '-' : fnv(r).slice(0, 4))).join('.') : null,
-      // the Device ID takes only the rows that can be cleaned of readback noise, so it is the same with and without
+      // Exclude rows most sensitive to readback noise from the setup hash.
       hashKey: gpu ? fnv(gpu.rows.filter((_, i) => !isPixelRow(i)).join('')) : null,
       match: 'rows',
-      strict: GPU_MATH_IN_DEVICE_ID,
+      strict: true,
       weight: 4,
-      how: 'The page hands the graphics chip a list of sums (sin, pow, 1/√x…) and reads the answers back bit for bit. Shader maths is approximate, and every GPU family and driver rounds it its own way, so the low bits are a signature of the hardware. It is measured, not reported: hiding or faking the GPU\'s name does not change it.',
-      limits: 'Identifies the GPU model and driver, not the individual chip: two of the same laptop agree. Measured bit-for-bit identical in Chrome, Firefox and Safari on one Intel Mac; other hardware is untested.',
+      how: 'A small graphics program calculates values such as sine and square roots. Rounding can vary by graphics chip, driver and browser. The demo compares groups of results.',
+      limits: 'Different chips can give the same answers. The comparison skips groups affected by readback noise when detected.',
     },
     {
       id: 'gpu_vendor',
       layer: 'hardware',
       label: 'GPU maker',
-      value: raw.webgl ? `${family ?? 'hidden by this browser'} · reported as "${raw.webgl.renderer}"` : 'unavailable',
+      value: raw.webgl ? `${family ?? 'unknown vendor'} · reported as "${raw.webgl.renderer}"` : 'unavailable',
       key: family,
+      shareValue: family ?? 'unavailable',
       match: 'exact',
       strict: false,
       weight: 1,
-      how: 'Browsers describe the same graphics chip differently: Chrome names the exact model and Firefox rounds it to a similar one. They agree on who made it, so that is the part kept.',
-      limits: 'A handful of possible values, and Safari hides it: it says "Apple GPU" on every Apple device, Intel Macs included. So it is compared where two browsers both answer, and left out of the Device ID.',
+      how: 'The demo groups WebGL renderer names by graphics vendor when it can recognise one.',
+      limits: 'Many devices share a vendor. A generic label such as “Apple GPU” can hide which chip is in use.',
     },
     {
       id: 'cpu_arch',
       layer: 'hardware',
       label: 'Processor family',
       value: archName(raw.archByte) === 'x86' ? 'x86 (Intel / AMD)' : archName(raw.archByte) === 'arm' ? 'ARM (Apple silicon, Snapdragon…)' : `unrecognised (${raw.archByte})`,
-      key: archName(raw.archByte),
+      key: [127, 255].includes(raw.archByte) ? archName(raw.archByte) : null,
       match: 'exact',
       strict: true,
       weight: 1,
-      how: 'Infinity minus infinity is "not a number", and x86 and ARM processors write that value with a different sign bit. A page can put one into memory and look at the raw byte.',
-      limits: 'One bit of information: it splits the world in two.',
+      how: 'The demo uses a bit from a floating-point calculation as a clue to the processor family.',
+      limits: 'Browser engines can choose how to represent the result. This is a rough hint.',
     },
     {
       id: 'cores',
       layer: 'hardware',
       label: 'Processor cores',
-      value: raw.cores == null ? 'not reported' : `${raw.cores} reported → "${bucket === 8 ? '8 or more' : 'fewer than 8'}"${raw.brave ? ' · ignored: Brave randomises this' : ''}`,
+      value: raw.cores == null ? 'not reported' : `${raw.cores} reported → "${bucket === 8 ? '8 or more' : 'fewer than 8'}"${raw.brave ? ' · skipped in Brave' : ''}`,
       key: raw.brave || bucket == null ? null : String(bucket),
+      shareValue: raw.brave || bucket == null ? 'unavailable' : bucket === 8 ? '8 or more' : 'fewer than 8',
       match: 'exact',
       strict: false,
       weight: 0.5,
-      how: 'navigator.hardwareConcurrency. Chrome and Firefox give a count; Safari gives only 8 (eight or more) or 4 (fewer). Reducing every answer to those two makes the browsers comparable.',
-      limits: 'Browsers do not count the same thing. On an Intel Mac with hyper-threading, Chrome and Firefox count 6 physical cores where Safari counts 12 logical ones, so the two land on different sides of the line. Too shaky for the Device ID.',
+      how: 'The browser reports a processor count through navigator.hardwareConcurrency. The demo groups answers into fewer than eight or eight and above.',
+      limits: 'Browser limits and virtual machines can change this count. The comparison skips it when Brave is detected.',
     },
     {
       id: 'screen_ratio',
       layer: 'hardware',
       label: 'Screen shape',
-      value: `${(long / short).toFixed(2)} : 1`,
-      key: (long / short).toFixed(2),
+      value: shape ? `${shape} : 1` : 'unavailable',
+      key: shape,
       match: 'exact',
       strict: true,
       weight: 1,
-      how: 'The screen\'s width divided by its height. The ratio stays put when the page is zoomed, where the reported pixel size does not in every browser.',
-      limits: 'Changes if the window moves to a different monitor. Safari Private Browsing reports the window instead of the screen.',
+      how: 'The longer reported screen dimension divided by the shorter one gives an aspect ratio rounded to two decimals.',
+      limits: 'Many displays share a shape. Moving the window to another display or using a private mode can change the reading.',
     },
     {
       id: 'screen_size',
       layer: 'hardware',
       label: 'Screen size',
       value: `${raw.screen.width} × ${raw.screen.height}, ${raw.screen.dpr}× pixels, ${raw.screen.colorDepth}-bit`,
-      key: `${long}x${short}`,
+      key: size,
+      shareValue: size ?? 'unavailable',
       match: 'exact',
       strict: false,
       weight: 2,
-      how: 'The size of the display in CSS pixels. Laptop panels come in many sizes, so this narrows the model down well.',
-      limits: 'Page zoom changes it in Firefox, and an external monitor changes it everywhere, so it is compared but not hashed.',
+      how: 'The page reads the reported screen dimensions in CSS pixels and compares them in landscape order.',
+      limits: 'Zoom, scaling or another monitor can change these dimensions.',
     },
     {
       id: 'touch',
@@ -317,23 +293,24 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       label: 'Touch screen',
       value: raw.maxTouchPoints > 0 ? `yes (${raw.maxTouchPoints} touch points)` : 'no',
       key: raw.maxTouchPoints > 0 ? 'touch' : 'none',
+      shareValue: yn(raw.maxTouchPoints > 0),
       match: 'exact',
       strict: true,
       weight: 0.5,
-      how: 'Whether the device has a touch screen at all.',
-      limits: 'Yes or no.',
+      how: 'The demo checks whether the browser reports any touch points.',
+      limits: 'This coarse reading can also reflect an attached display or an emulated device.',
     },
     {
       id: 'display',
       layer: 'hardware',
       label: 'Display colour',
       value: `${raw.display.gamut ?? 'unknown'} gamut, HDR ${yn(raw.display.hdr)}`,
-      key: `${raw.display.gamut}|${raw.display.hdr}`,
+      key: raw.display.gamut ? `${raw.display.gamut}|${raw.display.hdr}` : null,
       match: 'exact',
       strict: false,
       weight: 1,
-      how: 'CSS media queries reveal whether the panel shows wide colour (P3) and high dynamic range.',
-      limits: 'Follows the monitor the window is on.',
+      how: 'CSS media queries report a colour range and whether high dynamic range is available.',
+      limits: 'These answers depend on the browser and the active display.',
     },
     {
       id: 'audio_hw',
@@ -344,8 +321,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'exact',
       strict: false,
       weight: 1,
-      how: 'The sample rate and channel count of the current sound output, which the browser takes from the operating system.',
-      limits: 'Plugging in headphones or a Bluetooth headset changes it.',
+      how: 'An audio context reports a sample rate and maximum channel count. This test plays no sound.',
+      limits: 'Headphones and Bluetooth speakers can change these readings.',
     },
     // ---- operating system ----
     {
@@ -353,12 +330,13 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       layer: 'system',
       label: 'Operating system',
       value: `${ua.os} · platform "${raw.platform}"`,
-      key: ua.os,
+      key: ua.os === 'other' ? null : ua.os,
+      shareValue: ua.os,
       match: 'exact',
       strict: true,
       weight: 2,
-      how: 'From the User-Agent and navigator.platform. Browsers no longer give the exact OS version there, only the family.',
-      limits: 'A few values, and the easiest thing here to fake.',
+      how: 'The demo estimates an operating system family from the browser’s User-Agent string and shows the reported platform alongside it.',
+      limits: 'Browser settings and compatibility modes can change these labels.',
     },
     {
       id: 'timezone',
@@ -369,8 +347,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'exact',
       strict: true,
       weight: 2,
-      how: 'The system time zone, which every browser reads from the OS.',
-      limits: 'Shared by everyone in the region. Firefox\'s resist-fingerprinting mode reports UTC.',
+      how: 'The browser supplies a time zone name using its internationalisation settings.',
+      limits: 'A whole region can share one time zone. Privacy settings can also return UTC.',
     },
     {
       id: 'fonts',
@@ -381,8 +359,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'bits',
       strict: false,
       weight: 3,
-      how: 'A page cannot list fonts, but it can measure a line of text in each one and see whether the width changes from the fallback. Which fonts exist depends on the OS version and on the applications installed.',
-      limits: 'Some browsers show fewer: Safari and Brave hide fonts the user installed, and a Firefox private window hid 6 of 63 here. So one browser\'s set sits inside another\'s, and they are compared by how much of the smaller set the larger contains.',
+      how: 'The page tries a fixed list of fonts and checks whether text widths change. The link carries a compact list of which ones appear available.',
+      limits: 'Privacy settings can hide fonts. Two lists count as a full match when the smaller one is contained in the larger one.',
     },
     {
       id: 'voices',
@@ -393,8 +371,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'tokens',
       strict: false,
       weight: 2,
-      how: 'The text-to-speech voices installed in the operating system, including any the user downloaded. Browsers pass the OS list through.',
-      limits: 'Browsers list different amounts (on one Mac: Chrome 180, Safari 68, Firefox 53), and Chrome takes about two seconds to list any. Compared the same way as fonts, and kept out of both IDs.',
+      how: 'The browser lists local text-to-speech voices. The comparison uses short hashes of their names and checks how much of the smaller list appears in the larger one.',
+      limits: 'Voices can take a few seconds to appear. Browser versions can show different subsets, and different names can share a short hash.',
     },
     {
       id: 'language',
@@ -402,11 +380,12 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       label: 'Language',
       value: raw.languages.join(', ') || 'not reported',
       key: raw.languages[0]?.toLowerCase() ?? null,
+      shareValue: raw.languages[0] || 'not reported',
       match: 'exact',
       strict: false,
       weight: 1,
-      how: 'The preferred language, which browsers take from the OS unless told otherwise.',
-      limits: 'Can be set per browser.',
+      how: 'The comparison uses the first language the browser reports.',
+      limits: 'People can change language settings separately in each browser.',
     },
     {
       id: 'prefs',
@@ -417,8 +396,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'exact',
       strict: false,
       weight: 1,
-      how: 'Dark mode, reduced motion, high contrast and the kind of pointer attached are OS settings that pages can read through CSS media queries.',
-      limits: 'Dark mode can be overridden per browser.',
+      how: 'CSS media queries report preferences such as dark mode, reduced motion and contrast, along with pointer and hover support.',
+      limits: 'These preferences can differ across browsers. Some reflect accessibility settings and can be sensitive.',
     },
     // ---- network ----
     {
@@ -426,25 +405,25 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       layer: 'network',
       label: 'Public IP address',
       value: server.ip ?? 'not available (local request)',
-      key: server.ip ? `${fnv(server.ip)}/${fnv(ipNetwork(server.ip))}` : null,
-      shareValue: server.ip ? `${ipNetwork(server.ip)}${server.ip.includes(':') ? '::' : '.'}…` : undefined,
-      match: 'ip',
+      key: null,
+      match: 'none',
       strict: false,
-      weight: 5,
-      how: 'Every browser on the machine reaches the internet through the same connection, so the server sees them come from the same address. In practice this is the strongest link between two browsers, and what commercial systems lean on most.',
-      limits: 'Shared with everyone else on the Wi-Fi, and changed by a VPN, a different network or iCloud Private Relay. Never hashed into the Device ID, or the ID would change when you move.',
+      weight: 0,
+      how: 'The server sees the address used for this request. This demo leaves the address and its prefix out of new comparison links and both hashes.',
+      limits: 'Many devices can share an address. A VPN, a relay or simply switching networks can change it.',
     },
     {
       id: 'network',
       layer: 'network',
-      label: 'Provider and city',
+      label: 'Network provider',
       value: [server.org, server.asn ? `AS${server.asn}` : null, [server.city, server.country].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || 'not looked up',
-      key: server.asn || server.city ? `${server.asn ?? ''}|${server.city ?? ''}` : null,
+      key: server.asn ? String(server.asn) : null,
+      shareValue: server.asn ? `AS${server.asn}` : 'unavailable',
       match: 'exact',
       strict: false,
       weight: 1,
-      how: 'The internet provider and rough location the address belongs to: a softer match that survives the address itself changing.',
-      limits: 'Shared by a whole neighbourhood.',
+      how: 'An autonomous system number (ASN) describes a network. Only the number is compared. It has no effect on the hardware and system overlap.',
+      limits: 'A single network can serve many households and cities. The provider and location estimates may be inaccurate.',
     },
     // ---- this browser only ----
     {
@@ -456,8 +435,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'none',
       strict: false,
       weight: 0,
-      how: 'The User-Agent string.',
-      limits: 'Different in every browser by definition.',
+      how: 'The page reads a browser family and version from the User-Agent string.',
+      limits: 'Browsers can share a User-Agent or change it for compatibility.',
     },
     {
       id: 'canvas',
@@ -468,8 +447,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'none',
       strict: false,
       weight: 0,
-      how: 'Text and shapes drawn to a hidden canvas, then hashed. The pixels depend on the browser\'s text renderer as much as on the hardware.',
-      limits: 'Firefox, Brave and Safari\'s private mode add random noise to what a page reads back. In Firefox this hash was different in every session measured.',
+      how: 'The page draws text and shapes on a hidden canvas and hashes the pixels.',
+      limits: 'Fonts, graphics drivers and privacy settings can change the output between visits.',
     },
     {
       id: 'audio_fp',
@@ -480,8 +459,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'none',
       strict: false,
       weight: 0,
-      how: 'A tone run through the browser\'s audio compressor, summed and hashed. Each browser engine has its own audio code.',
-      limits: 'Mostly identifies the engine and its version. Safari and Brave add noise.',
+      how: 'An offline audio processor renders a short test signal. The demo hashes a summary of the output.',
+      limits: 'Browser engines can share audio code. Some browsers add noise to the output.',
     },
     {
       id: 'webgl_params',
@@ -492,8 +471,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'none',
       strict: false,
       weight: 0,
-      how: 'The renderer string plus dozens of limits (largest texture, supported extensions…), hashed.',
-      limits: 'Browsers cap these differently on the same GPU: on one test machine Chrome allowed 16384-pixel textures where Firefox said 8192.',
+      how: 'The demo hashes the WebGL renderer name and reported graphics capabilities.',
+      limits: 'Drivers and browsers can impose different limits on the same graphics chip.',
     },
     {
       id: 'math',
@@ -504,8 +483,8 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'none',
       strict: false,
       weight: 0,
-      how: 'Math.tan, Math.sinh and others, to the last digit. Each JavaScript engine ships its own maths library.',
-      limits: 'Identifies the engine, not the device.',
+      how: 'The page uses several JavaScript maths functions and hashes their results.',
+      limits: 'Many browsers use the same engine and may return identical answers.',
     },
     {
       id: 'tls',
@@ -516,21 +495,18 @@ export function buildComponents(raw: DeviceRaw, server: ServerSeen): Component[]
       match: 'none',
       strict: false,
       weight: 0,
-      how: 'How this browser opened its encrypted connection, as the hosting edge fingerprinted it.',
-      limits: 'Identifies the browser\'s network stack. Chrome and current Firefox even share most of it.',
+      how: 'The hosting service may provide a summary of how the encrypted connection started.',
+      limits: 'Browsers and network intermediaries can share a TLS profile. The demo excludes this reading from both hashes.',
     },
   ]
 }
 
-/** The Device ID: only attributes every browser on the machine reports alike. */
+/** A coarse setup hash from selected hardware and system readings. */
 export function deviceIdSource(components: Component[]): string {
   return components.filter((c) => c.strict).map((c) => `${c.id}=${(c.hashKey !== undefined ? c.hashKey : c.key) ?? '?'}`).join('\n')
 }
 
-/**
- * The Browser ID: everything stable inside this browser, device and browser attributes alike. Not the
- * network (it would change when you move) and not the voices (they arrive seconds after the rest).
- */
+/** A broader browser hash. Exclude network, TLS and voices that can arrive after the other readings. */
 export function browserIdSource(components: Component[]): string {
   return components.filter((c) => c.layer !== 'network' && c.id !== 'tls' && c.id !== 'voices').map((c) => `${c.id}=${c.key ?? '?'}`).join('\n')
 }
@@ -549,7 +525,7 @@ export const formatId = (id: string) => id.match(/.{1,4}/g)?.join('-') ?? id
 
 // ---- comparing two browsers ----
 
-/** What one browser hands the other through the link: keys and short display values, no raw measurements. */
+/** Public to anyone with the link. Several keys and labels contain sensitive settings in plain text. */
 export interface Shared {
   v: 1
   browser: string
@@ -573,10 +549,24 @@ export function encodeShared(shared: Shared): string {
 }
 
 export function decodeShared(text: string): Shared | null {
+  // Fragments can be edited or forged. Reject malformed fields before using them in the comparison or UI.
+  if (!text || text.length > 32_768) return null
   try {
     const json = new TextDecoder().decode(Uint8Array.from(unb64url(text), (ch) => ch.charCodeAt(0)))
     const s = JSON.parse(json)
-    if (s?.v !== 1 || typeof s.deviceId !== 'string' || typeof s.browserId !== 'string' || !s.c || typeof s.c !== 'object') return null
+    const validHash = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{12}$/.test(value)
+    if (s?.v !== 1 || !validHash(s.deviceId) || !validHash(s.browserId) || typeof s.browser !== 'string' || s.browser.length > 80) return null
+    if (!s.c || typeof s.c !== 'object' || Array.isArray(s.c)) return null
+    for (const row of Object.values(s.c)) {
+      if (!Array.isArray(row) || row.length !== 2 || (row[0] !== null && typeof row[0] !== 'string') || typeof row[1] !== 'string') return null
+    }
+    // Older links also held address keys and an ASN|city pair. Use only the network number.
+    delete s.c.ip
+    const network = s.c.network?.[0]
+    if (network?.includes('|')) {
+      const asn = network.split('|')[0]
+      s.c.network = asn ? [asn, `AS${asn}`] : [null, 'unavailable']
+    }
     return s as Shared
   } catch {
     return null
@@ -590,28 +580,24 @@ export interface ComparedRow {
   theirs: string | null
 }
 
-export type Verdict = 'same' | 'probable' | 'twin' | 'similar' | 'different'
+export type Verdict = 'high' | 'partial' | 'low' | 'insufficient'
 
 export interface Comparison {
   rows: Record<string, ComparedRow>
-  /** weighted agreement of the device attributes (hardware + operating system) both browsers could report, 0..1 */
+  /** Weighted overlap of hardware and system readings both browsers supplied, 0..1. */
   deviceScore: number
-  /** how many device attributes were compared, and how many of them agreed outright */
   compared: number
   agreed: number
   sameDeviceId: boolean
   sameBrowserId: boolean
-  /** 'address': same public IP. 'near': same network block, or same provider and city. */
-  network: 'address' | 'near' | 'different' | 'unknown'
+  network: 'matches' | 'differs' | 'unknown'
   verdict: Verdict
 }
 
-/** Device agreement at or above this counts as the same model and setup. */
-export const SAME_DEVICE_SCORE = 0.9
-/** With the Device ID equal, the hard attributes already agree, so the softer ones only need to mostly agree. */
-export const SAME_ID_SCORE = 0.75
-/** Below this, the two are different machines. */
-export const SIMILAR_DEVICE_SCORE = 0.7
+// Descriptive bands for this experiment. These cutoffs have no statistical interpretation.
+export const MIN_READINGS = 4
+export const HIGH_OVERLAP = 0.9
+export const PARTIAL_OVERLAP = 0.7
 
 export function compare(mine: Component[], mineIds: { deviceId: string; browserId: string }, theirs: Shared): Comparison {
   const rows: Comparison['rows'] = {}
@@ -631,65 +617,35 @@ export function compare(mine: Component[], mineIds: { deviceId: string; browserI
     if (sim === 1) agreed++
   }
   const deviceScore = of ? got / of : 0
-  const ip = rows.ip?.similarity ?? null
-  const provider = rows.network?.similarity ?? null
-  const network: Comparison['network'] =
-    ip === 1 ? 'address' : (ip ?? 0) > 0 || provider === 1 ? 'near' : ip === null && provider === null ? 'unknown' : 'different'
-  const sameDeviceId = mineIds.deviceId === theirs.deviceId
-  // Device attributes alone say "the same model, set up the same way". It takes the network as well to say "this one".
-  const verdict: Verdict =
-    deviceScore >= SAME_DEVICE_SCORE || (sameDeviceId && deviceScore >= SAME_ID_SCORE)
-      ? network === 'address'
-        ? 'same'
-        : network === 'near'
-          ? 'probable'
-          : 'twin'
-      : deviceScore >= SIMILAR_DEVICE_SCORE
-        ? 'similar'
-        : 'different'
+  const provider = rows.network?.similarity
+  // Matching hashes and network numbers are context only. They cannot establish identity or boost the overlap.
   return {
     rows,
     deviceScore,
     compared,
     agreed,
-    sameDeviceId,
+    sameDeviceId: mineIds.deviceId === theirs.deviceId,
     sameBrowserId: mineIds.browserId === theirs.browserId,
-    network,
-    verdict,
+    network: provider == null ? 'unknown' : provider === 1 ? 'matches' : 'differs',
+    verdict: compared < MIN_READINGS ? 'insufficient' : deviceScore >= HIGH_OVERLAP ? 'high' : deviceScore >= PARTIAL_OVERLAP ? 'partial' : 'low',
   }
 }
 
-export const VERDICTS: Record<Verdict, { title: string; tone: 'pass' | 'warn' | 'fail'; text: string }> = {
-  same: {
-    title: 'Same device',
-    tone: 'pass',
-    text: 'The hardware and system setup match, and both browsers came from the same public address. The only other explanation is an identical machine, set up the same way, on the same network.',
+export const VERDICTS: Record<Verdict, { title: string; text: string }> = {
+  high: {
+    title: 'High overlap',
+    text: 'Most of the weighted readings agree. Many devices can share hardware, settings and a network. Even a perfect overlap cannot establish which device or person produced these readings.',
   },
-  probable: {
-    title: 'Probably the same device',
-    tone: 'pass',
-    text: 'The hardware and system setup match and the two connections are close (the same network block, or the same provider and city) but not the same address. That happens when one browser connects over IPv6 and the other over IPv4, or when one of them uses a VPN or a relay.',
+  partial: {
+    title: 'Partial overlap',
+    text: 'Some readings line up and others differ. A browser update, a different display or privacy settings could explain the differences.',
   },
-  twin: {
-    title: 'Same kind of device',
-    tone: 'warn',
-    text: 'The hardware and system setup match, but the two visits came from different networks. Either this is the same machine on another connection, or a second machine of the same model. These measurements alone cannot tell the two apart.',
+  low: {
+    title: 'Low overlap',
+    text: 'Several readings differ. The same device can report different values after a change of browser, settings or hardware.',
   },
-  similar: {
-    title: 'Similar device',
-    tone: 'warn',
-    text: 'A lot matches, but not enough to call it the same machine. Either a browser here is hiding or randomising part of its answers, or this is a different machine of a similar kind.',
+  insufficient: {
+    title: 'Too little to compare',
+    text: `Fewer than ${MIN_READINGS} hardware and system readings were available in both snapshots. The individual readings are shown below.`,
   },
-  different: {
-    title: 'Different device',
-    tone: 'fail',
-    text: 'Too much differs in the hardware and system setup for these to be the same machine.',
-  },
-}
-
-/** The verdict in a sentence or two. */
-export function verdictText(c: Comparison): string {
-  if (c.verdict === 'twin' && c.network === 'unknown')
-    return 'The hardware and system setup match. The server saw no public address for one of the visits (as on localhost), so the network could not confirm that it is this machine and not a second one of the same model.'
-  return VERDICTS[c.verdict].text
 }

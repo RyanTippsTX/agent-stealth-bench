@@ -1,14 +1,6 @@
 # Bot detection research (source material)
 
-Condensed from a ChatGPT research thread on bot-detection and anti-detection techniques
-(https://chatgpt.com/share/6b1b449f-aed0-83e8-9424-27579cbc8b45). Use it as the reference for which
-signals this app should measure and how to explain each one to users ("how a site knows").
-
-**Practical priorities for this project (agent-stealth-bench):** server-side request signals (user-agent,
-headers, IP/ASN class, TLS fingerprint if exposed), JavaScript execution, automation/headless indicators,
-cross-layer consistency (UA vs client hints vs platform vs timezone vs IP geo), canvas/WebGL/audio
-fingerprints, and pointer/keyboard/scroll behavior. Anti-detection techniques are listed so the app can
-explain what agents/tools do to evade each detection.
+These historical notes summarize [an early research thread](https://chatgpt.com/share/6b1b449f-aed0-83e8-9424-27579cbc8b45). They helped identify areas to measure, including server requests, browser features, consistency across layers and interactions. The live benchmark now explains each check with its evidence, a source and other possible causes. Historical ideas and vendor descriptions below do not establish the accuracy of a detection rule. See [the current study](results.md).
 
 For browser-based computer use, three questions shape the landscape. **Is this client automated? Who operates it? Is this particular action abusive?** A search crawler can be automated and verified. A user-authorized shopping agent can run an ordinary browser. A credential-stuffing campaign can become obvious from login outcomes even when every individual browser looks ordinary. Different products specialize in answering different questions.
 

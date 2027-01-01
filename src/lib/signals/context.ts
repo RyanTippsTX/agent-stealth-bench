@@ -2,6 +2,7 @@ import type { Run, RunEvent } from '../types'
 import { voicesSettled, type BehaviorData, type FingerprintData, type ServerRequestData, type WebRtcEvent } from '../probe-types'
 import type { SignalContext, VisitSummary } from './types'
 import { computeProgress } from '../run-progress'
+import { middlewareReading, uncertainAddress } from './middleware-reading'
 
 /** One load of the task page and everything that page sent. */
 interface Visit {
@@ -14,6 +15,8 @@ interface Visit {
   fingerprint: FingerprintData | null
   behavior: BehaviorData | null
   webrtc: WebRtcEvent | null
+  /** A JS finish says whether to expect an optional reading. Older pages always asked. */
+  webrtcRequested?: boolean
   completion: SignalContext['completion']
   /** the request that finished the task carried the page's snapshot, which is then the record of the visit */
   sealed: boolean
@@ -63,7 +66,7 @@ function stillComing(v: Visit): boolean {
   // the page did not do the submitting: it sends a last snapshot as it unloads, and then it is gone
   if (!v.sealed) return !v.unloaded
   const read = (kind: 'fingerprint' | 'webrtc') => !!v[kind] || v.failed.includes(kind)
-  return !read('fingerprint') || !read('webrtc') || (!!v.behavior && !voicesSettled(v.behavior))
+  return !v.jsBeacon || !read('fingerprint') || (v.webrtcRequested !== false && !read('webrtc')) || (!!v.behavior && !voicesSettled(v.behavior))
 }
 
 /** The visit id an event carries. The server makes one per page load and everything the page sends echoes it. */
@@ -79,7 +82,10 @@ const userAgent = (r: ServerRequestData | null | undefined) => r?.headers?.['use
 
 function add(v: Visit, ev: RunEvent) {
   const d = ev.data ?? {}
-  if (v.completion && Date.parse(ev.created_at) - Date.parse(v.completion.at) > RECORD_CLOSES_MS) return
+  // A final verdict must replay identically even when duplicate reports arrive inside the grace period.
+  if (v.completion && (!stillComing(v) || Date.parse(ev.created_at) - Date.parse(v.completion.at) > RECORD_CLOSES_MS)) return
+  // A skipped reading does not keep the result open. Ignore it and its request if it arrives later.
+  if (ev.kind === 'webrtc' && v.webrtcRequested === false) return
   if (d._req) v.requests.push(d._req as ServerRequestData)
   switch (ev.kind) {
     case 'server_request':
@@ -106,7 +112,8 @@ function add(v: Visit, ev: RunEvent) {
       if (typeof d.where === 'string') v.failed.push(d.where)
       break
     case 'task_complete':
-      if (!v.completion)
+      if (!v.completion) {
+        if (typeof d.webrtcRequested === 'boolean') v.webrtcRequested = d.webrtcRequested
         v.completion = {
           method: String(d.method ?? 'unknown'),
           via: typeof d.via === 'string' ? d.via : undefined,
@@ -116,6 +123,7 @@ function add(v: Visit, ev: RunEvent) {
           wrongPhrase: typeof d.wrongPhrase === 'string' ? d.wrongPhrase : undefined,
           request: (d.request as ServerRequestData | undefined) ?? null,
         }
+      }
       if (d.behavior) {
         v.sealed = true
         if (!v.behavior || d.behavior.elapsedMs >= v.behavior.elapsedMs) v.behavior = d.behavior
@@ -178,8 +186,8 @@ export function buildContext(run: Run, events: RunEvent[], now = Date.now()): Si
     id: x.id,
     at: x.at,
     assessed: x === v,
-    userAgent: userAgent(x.page ?? x.requests[0]),
-    ip: (x.page ?? x.requests[0])?.ip ?? null,
+    userAgent: middlewareReading(x.page) ? '' : userAgent(x.page ?? x.requests[0]),
+    ip: uncertainAddress(x) ? null : (x.page ?? x.requests[0])?.ip ?? null,
     ranJs: !!(x.jsBeacon || x.fingerprint || x.behavior || x.webrtc),
     completed: !!x.completion,
     cookieFrom: x.page?.visitCookie ?? null,

@@ -31,7 +31,10 @@ export interface IpIntel {
   error?: string
   provider: string
   isDatacenter?: boolean
+  /** True when a network name supplied the hint instead of an explicit provider classification. */
+  hostingInferred?: boolean
   isVpn?: boolean
+  vpnInferred?: boolean
   isProxy?: boolean
   isTor?: boolean
   isAbuser?: boolean
@@ -47,6 +50,11 @@ export interface IpIntel {
   countryCode?: string
   city?: string
   timezone?: string
+}
+
+/** Older recordings stored the classification method in their provider label. */
+export function hostingInferred(intel: IpIntel) {
+  return intel.hostingInferred ?? /hosting inferred/i.test(intel.provider)
 }
 
 export interface FingerprintData {

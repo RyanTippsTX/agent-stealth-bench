@@ -286,28 +286,51 @@ describe('the note for the agent', () => {
   it('is empty before anything was observed', () => {
     expect(agentSummary(analyze([]))).toBeNull()
   })
-  it('splits findings into what the tool sets and how the page was used, and names other clients', () => {
-    const evs = events([0, 'server_request', curlPage('aaaaaaaaaaaa')], ...browserVisit(12, 'bbbbbbbbbbbb', { decoy: true, cookie: false, hidden: 'amber falcon ridge 42' }))
+  it('does not share a provisional note while a submitted task is settling', () => {
+    const evs = events(...browserVisit(0, 'bbbbbbbbbbbb', { hidden: 'text' }))
+    const a = analyzeRun(run, evs, T0 + 20_100)
+    expect(a.progress.settling).toBe(true)
+    expect(a.verdict.flags.length).toBeGreaterThan(0)
+    expect(agentSummary(a)).toBeNull()
+  })
+  it('reports fallback completion separately from the benchmark result', () => {
+    const evs = events([0, 'server_request', curlPage('aaaaaaaaaaaa')], [3, 'task_complete', { method: 'get', via: 'link', _v: 'aaaaaaaaaaaa' }])
     const note = agentSummary(analyze(evs))!
-    const tool = note.indexOf('Set by the browser or tool you drive')
-    const use = note.indexOf('How the page was used')
-    expect(tool).toBeGreaterThan(0)
-    expect(use).toBeGreaterThan(tool)
-    expect(note.slice(tool, use)).toContain("Keeps the page's cookie")
-    expect(note.slice(use)).toContain('Leaves the hidden field empty')
-    // the hidden word is reported apart from the findings, as something no site checks
-    expect(note.slice(use)).not.toContain('Types only what is on screen')
-    expect(note).toMatch(/Not scored, since no site is known to check it: Typed "/)
-    expect(note).toMatch(/Result: stealth score 3\d of 100, "Many sites can tell"\./)
-    expect(note).toContain('Higher is better. The four results and their ranges: Looks human 61–100, Strictest sites can tell 41–60, Many sites can tell 21–40, Nearly every site can tell 0–20')
-    expect(note).toContain('Not scored: Also opened by 1 other client')
-    expect(note).not.toMatch(/Playwright|ghost-cursor|--disable/) // what was seen, not how to get around it
+    expect(note).toContain('Completed with fallback')
+    expect(note).toContain('3 rule sets triggered')
+  })
+  it('summarizes scored observations and keeps other visits and the extra word separate', () => {
+    const evs = events([0, 'server_request', curlPage('aaaaaaaaaaaa')], ...browserVisit(12, 'bbbbbbbbbbbb', { decoy: true, cookie: false, hidden: 'amber falcon ridge 42' }))
+    const analysis = analyze(evs)
+    const note = agentSummary(analysis)!
+    expect(note).toContain('2 rule sets triggered')
+    expect(note).toContain(`Measured ${analysis.verdict.measured} of`)
+    expect(note).toContain(`Experimental Stealth Score ${analysis.verdict.score} of 100`)
+    expect(note).toContain("Keeps the page's cookie — fail, 3 points, starting in Core")
+    expect(note).toContain('Leaves the hidden field empty — fail, 4 points, starting in Extended')
+    expect(note).toContain('Unscored observations · The task page was opened 2 times. Only one visit was assessed. An entry included the hidden word.')
+    expect(note).not.toContain(CURL_UA)
+    expect(note).not.toContain(PHRASE.toLowerCase())
+    expect(note).not.toMatch(/looks human|sites can tell|change these|different tool/i)
+  })
+  it('reports a declared identity without copying the header or scoring it', () => {
+    const [p, ...rest] = browserVisit(0, 'bbbbbbbbbbbb')
+    p[2].headers['signature-agent'] = '"https://agent.example"'
+    const note = agentSummary(analyze(events(p, ...rest)))!
+    expect(note).toContain('Unscored observations · The request declared an agent identity.')
+    expect(note).not.toContain('agent.example')
+    expect(note).toContain('No rule sets triggered')
+  })
+  it('does not report an identity for a tag without a recognizable agent', () => {
+    const [p, ...rest] = browserVisit(0, 'bbbbbbbbbbbb')
+    p[2].headers['signature-input'] = 'sig1=("@authority");tag="web-bot-auth"'
+    expect(agentSummary(analyze(events(p, ...rest)))).not.toContain('declared an agent identity')
   })
   it('says so when nothing was flagged', () => {
     const [p, px, beacon, fp] = browserVisit(0, 'bbbbbbbbbbbb')
     const note = agentSummary(analyze(events(p, px, beacon, fp)))!
-    expect(note).toMatch(/None of the \d+ checks it could run flagged the visit\./)
-    expect(note).not.toContain("Don't change anything yet")
+    expect(note).toContain('No measured check returned a scored warning or failure.')
+    expect(note).not.toContain('Scored warnings and failures')
   })
 })
 

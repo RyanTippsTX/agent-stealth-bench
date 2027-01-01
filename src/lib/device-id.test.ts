@@ -12,7 +12,7 @@ import {
   encodeShared,
   fontBits,
   gpuFamily,
-  ipNetwork,
+  MIN_READINGS,
   rowAgreement,
   shortId,
   similarity,
@@ -121,13 +121,6 @@ describe('normalising what browsers report', () => {
     expect(coreBucket(null)).toBeNull()
   })
 
-  it('finds the network an address belongs to', () => {
-    expect(ipNetwork('198.51.100.24')).toBe('198.51.100')
-    expect(ipNetwork('2001:db8:85a3:8d3:1319:8a2e:370:7348')).toBe('2001:db8:85a3:8d3')
-    expect(ipNetwork('2001:0db8:85a3:08d3::7348')).toBe('2001:db8:85a3:8d3')
-    expect(ipNetwork('2001:db8::1')).toBe('2001:db8:0:0')
-  })
-
   it('packs the font list into a bitmap', () => {
     expect(fontBits([])).toMatch(/^0+$/)
     expect(fontBits([...DEVICE_FONTS])).toMatch(/^f+[137f]$/)
@@ -165,18 +158,10 @@ describe('comparing one attribute', () => {
     expect(rowAgreement('a.b.-.d', 'a.x.c.d')).toBeCloseTo(2 / 3)
     expect(rowAgreement('-.-', '-.-')).toBe(0)
   })
-
-  it('tells the same address from the same network from neither', async () => {
-    const key = (ip: string) => buildComponents(chrome(), { ...HOME, ip }).find((c) => c.id === 'ip')!.key!
-    expect(similarity('ip', key('198.51.100.24'), key('198.51.100.24'))).toBe(1)
-    expect(similarity('ip', key('198.51.100.24'), key('198.51.100.99'))).toBe(0.6)
-    expect(similarity('ip', key('198.51.100.24'), key('203.0.113.5'))).toBe(0)
-    expect(similarity('ip', key('2001:db8:1:2:aaaa::1'), key('2001:db8:1:2:bbbb::2'))).toBe(0.6)
-  })
 })
 
-describe('the two IDs', () => {
-  it('gives one Device ID to three browsers on the same machine, and three Browser IDs', async () => {
+describe('the two hashes', () => {
+  it('gives one setup hash to three browsers on the same machine, and three browser hashes', async () => {
     const [c, f, s] = await Promise.all([profile(chrome()), profile(firefox()), profile(safari())])
     expect(c.deviceId).toMatch(/^[0-9a-f]{12}$/)
     expect(f.deviceId).toBe(c.deviceId)
@@ -184,18 +169,18 @@ describe('the two IDs', () => {
     expect(new Set([c.browserId, f.browserId, s.browserId]).size).toBe(3)
   })
 
-  it('keeps the Device ID when the network changes or the browser adds readback noise', async () => {
+  it('keeps the setup hash when the network changes or the browser adds readback noise', async () => {
     const base = await profile(chrome())
     expect((await profile(chrome(), { ip: '203.0.113.5', asn: 64999, city: 'Porto' })).deviceId).toBe(base.deviceId)
     expect((await profile(chrome({ gpuMath: gpu('intel-630', true), canvasHash: 'noise' }))).deviceId).toBe(base.deviceId)
   })
 
-  it('keeps the Device ID when a browser reports cores or the GPU name differently', async () => {
+  it('keeps the setup hash when a browser reports cores or the GPU name differently', async () => {
     const base = await profile(chrome())
     expect((await profile(chrome({ cores: 12, webgl: null }))).deviceId).toBe(base.deviceId)
   })
 
-  it('changes the Device ID for different hardware, system or time zone', async () => {
+  it('changes the setup hash for different hardware, system or time zone', async () => {
     const base = (await profile(chrome())).deviceId
     for (const other of [
       chrome({ gpuMath: gpu('amd-5300m') }),
@@ -209,7 +194,7 @@ describe('the two IDs', () => {
     }
   })
 
-  it('changes the Browser ID when only the canvas noise changes (a new Firefox session)', async () => {
+  it('changes the browser hash when only the canvas noise changes (a new Firefox session)', async () => {
     const a = await profile(firefox())
     const b = await profile(firefox({ canvasHash: 'c00000000000ffff' }))
     expect(b.browserId).not.toBe(a.browserId)
@@ -217,14 +202,14 @@ describe('the two IDs', () => {
   })
 })
 
-describe('matching two browsers', () => {
-  it('calls three browsers on one machine and one address the same device', async () => {
+describe('comparing browser snapshots', () => {
+  it('reports high overlap for these three browser fixtures without assigning identity', async () => {
     for (const [a, b] of [[chrome(), firefox()], [chrome(), safari()], [firefox(), safari()], [safari(), chrome()]]) {
       const r = await match(a, b)
       expect(r.sameDeviceId).toBe(true)
       expect(r.sameBrowserId).toBe(false)
       expect(r.deviceScore).toBeGreaterThanOrEqual(0.9)
-      expect(r.verdict).toBe('same')
+      expect(r.verdict).toBe('high')
     }
   })
 
@@ -235,28 +220,40 @@ describe('matching two browsers', () => {
     expect(r.rows.voices.similarity).toBe(1) // Safari lists extra voices; Chrome's all appear in it
   })
 
-  it('still matches a private window that hides fonts and adds noise', async () => {
+  it('counts shared readings when one window hides fonts and adds noise', async () => {
     const r = await match(chrome(), firefox({ fonts: MAC_FONTS.slice(0, MAC_FONTS.length - 6), gpuMath: gpu('intel-630', true), voices: null }))
     expect(r.rows.fonts.similarity).toBe(1)
     expect(r.rows.gpu_math.similarity).toBe(1)
     expect(r.rows.voices.similarity).toBeNull()
-    expect(r.verdict).toBe('same')
+    expect(r.verdict).toBe('high')
   })
 
-  it('says "probably" when the address differs but the network is close', async () => {
-    expect((await match(chrome(), firefox(), HOME, { ...HOME, ip: '198.51.100.77' })).verdict).toBe('probable')
-    // one browser on IPv6, the other on IPv4, same provider and city
-    expect((await match(chrome(), firefox(), HOME, { ...HOME, ip: '2001:db8:1:2::9' })).verdict).toBe('probable')
+  it('keeps network information separate from the overlap label and value', async () => {
+    const a = await match(chrome(), firefox(), HOME, { ...HOME, ip: '2001:db8:1:2::9' })
+    const b = await match(chrome(), firefox(), HOME, { ip: '203.0.113.5', asn: 64999, org: 'Other Net', city: 'Porto', country: 'PT' })
+    const c = await match(chrome(), firefox(), HOME, { ip: null })
+    expect([a.network, b.network, c.network]).toEqual(['matches', 'differs', 'unknown'])
+    expect([a.verdict, b.verdict, c.verdict]).toEqual(['high', 'high', 'high'])
+    expect([a.deviceScore, b.deviceScore, c.deviceScore]).toEqual([a.deviceScore, a.deviceScore, a.deviceScore])
+    expect(a.rows.ip).toBeUndefined()
   })
 
-  it('cannot tell the same machine on another network from its twin', async () => {
-    const r = await match(chrome(), firefox(), HOME, { ip: '203.0.113.5', asn: 64999, org: 'Other Net', city: 'Porto', country: 'PT' })
-    expect(r.network).toBe('different')
-    expect(r.verdict).toBe('twin')
-    expect((await match(chrome(), firefox(), HOME, { ip: null })).verdict).toBe('twin')
+  it('does not present a single shared attribute or a matching hash as strong evidence', async () => {
+    const p = await profile(chrome())
+    for (let n = 0; n < MIN_READINGS; n++) {
+      const c = Object.fromEntries(Object.entries(p.shared.c).slice(0, n))
+      const result = compare(p.components, p, { ...p.shared, c })
+      expect(result).toMatchObject({ compared: n, verdict: 'insufficient', sameDeviceId: true, sameBrowserId: true })
+    }
   })
 
-  it('tells a newer Mac from this one', async () => {
+  it('does not inflate agreement when both browsers hide a reading', async () => {
+    const blank = chrome({ archByte: 0, ua: '', screen: { width: 0, height: 0, colorDepth: 0, dpr: 1 } })
+    const { rows } = await match(blank, blank)
+    for (const id of ['cpu_arch', 'os', 'screen_ratio', 'screen_size']) expect(rows[id].similarity).toBeNull()
+  })
+
+  it('reports low overlap for two substantially different hardware profiles', async () => {
     const m3 = chrome({
       archByte: 127,
       cores: 12,
@@ -267,10 +264,10 @@ describe('matching two browsers', () => {
     const r = await match(chrome(), m3)
     expect(r.sameDeviceId).toBe(false)
     expect(r.deviceScore).toBeLessThan(0.7)
-    expect(r.verdict).toBe('different')
+    expect(r.verdict).toBe('low')
   })
 
-  it('tells a Windows PC on the same Wi-Fi from this Mac', async () => {
+  it('reports low overlap for a Windows and Mac profile on a shared network', async () => {
     const pc = chrome({
       ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
       platform: 'Win32',
@@ -283,14 +280,14 @@ describe('matching two browsers', () => {
       voices: ['Microsoft David', 'Microsoft Zira', 'Microsoft Mark'],
     })
     const r = await match(chrome(), pc)
-    expect(r.network).toBe('address')
+    expect(r.network).toBe('matches')
     expect(r.deviceScore).toBeLessThan(0.5)
-    expect(r.verdict).toBe('different')
+    expect(r.verdict).toBe('low')
   })
 
-  it('calls a twin with a few settings changed "similar", not "same"', async () => {
+  it('labels a change of graphics driver and appearance as partial overlap', async () => {
     const r = await match(chrome(), chrome({ gpuMath: gpu('intel-630-older-driver'), prefs: { ...chrome().prefs, dark: false } }))
-    expect(r.verdict).toBe('similar')
+    expect(r.verdict).toBe('partial')
   })
 })
 
@@ -302,13 +299,35 @@ describe('the comparison link', () => {
     expect(encodeShared(p.shared)).toMatch(/^[A-Za-z0-9_-]+$/)
   })
 
-  it('carries only what the comparison needs, and not the address itself', async () => {
+  it('omits raw IPs, their prefixes and hashes, city, user agent and detailed renderer', async () => {
     const p = await profile(chrome())
     const json = JSON.stringify(p.shared)
-    expect(json).not.toContain(HOME.ip!)
-    expect(json).not.toContain('Mozilla/5.0')
+    expect(p.shared.c.ip).toBeUndefined()
+    expect(p.shared.c.network).toEqual(['64500', 'AS64500'])
+    for (const value of [HOME.ip!, '198.51.100', fnv(HOME.ip!), fnv('198.51.100'), HOME.org!, 'Lisbon, PT', 'Mozilla/5.0', 'Intel(R) UHD Graphics 630'])
+      expect(json).not.toContain(value)
     expect(Object.keys(p.shared.c)).not.toContain('canvas')
     expect(encodeShared(p.shared).length).toBeLessThan(4000)
+    // Changing only the address and geolocation leaves the whole link unchanged.
+    const away = await profile(chrome(), { ...HOME, ip: '2001:db8::12', city: 'Porto', country: 'Other' })
+    expect(encodeShared(away.shared)).toEqual(encodeShared(p.shared))
+  })
+
+  it('reads historical links while discarding address and city data', async () => {
+    const p = await profile(chrome())
+    p.shared.c.ip = ['one/two', '198.51.100.…']
+    p.shared.c.network = ['64500|Lisbon', 'Example Broadband · AS64500 · Lisbon, PT']
+    const back = decodeShared(encodeShared(p.shared))!
+    expect(back.c.ip).toBeUndefined()
+    expect(back.c.network).toEqual(['64500', 'AS64500'])
+    expect(compare(p.components, p, back)).toMatchObject({ network: 'matches', verdict: 'high' })
+  })
+
+  it('rejects malformed comparison rows and labels before rendering them', async () => {
+    const { shared } = await profile(chrome())
+    for (const patch of [{ browser: {} }, { deviceId: '' }, { c: [] }, { c: { fonts: [5, ''] } }, { c: { os: ['mac', {}] } }]) {
+      expect(decodeShared(btoa(JSON.stringify({ ...shared, c: {}, ...patch })))).toBeNull()
+    }
   })
 
   it('rejects anything that is not one of its own links', () => {

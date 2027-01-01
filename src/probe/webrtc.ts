@@ -1,16 +1,14 @@
 import type { WebRtcData } from '~/lib/probe-types'
+import { isPublicIp } from '~/lib/ip'
 
 /**
- * Asks public STUN servers what address this browser's own connections come from.
+ * Only an explicit activation of the optional network check may start gathering candidates.
  *
  * Setting up a WebRTC connection starts with the browser sending a small UDP packet to a STUN server,
- * which answers with the address it saw the packet arrive from. A page can read that answer without
- * any permission. The packet usually leaves the machine directly, not through the proxy the browser
- * uses for web pages, so the address in the answer is the machine's real one. The server compares it
- * with the address the page request came from (the webrtc_address signal).
+ * which answers with the address it saw the packet arrive from. Network routing may differ from
+ * the page request, including when the browser uses a proxy. Neither address proves identity.
  *
- * No connection is ever made: the probe only gathers candidates, then closes. Local addresses are
- * counted and never read.
+ * No peer is connected and no media is requested. Only public server-reflexive addresses are kept.
  */
 const STUN_SERVERS = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478']
 /** A blocked STUN request never answers; the probe gives up after this long. */
@@ -18,7 +16,9 @@ const GIVE_UP_MS = 3000
 /** After the first answer, how long to wait for a second (the other address family, the other server). */
 const SETTLE_MS = 400
 
-export function probeWebRtc(): Promise<WebRtcData> {
+export function probeWebRtc(activation: Pick<MouseEvent, 'isTrusted'>): Promise<WebRtcData> | null {
+  // Native keyboard activation of a button also generates a trusted click.
+  if (!activation?.isTrusted) return null
   const t0 = performance.now()
   const result = (d: Omit<WebRtcData, 'ms'>): WebRtcData => ({ ...d, ms: Math.round(performance.now() - t0) })
   const counts = { host: 0, srflx: 0, relay: 0, other: 0 }
@@ -52,7 +52,7 @@ export function probeWebRtc(): Promise<WebRtcData> {
         if (type === 'srflx') {
           counts.srflx++
           const address = e.candidate.address ?? parts[4]
-          if (address) srflx.add(address)
+          if (address && isPublicIp(address)) srflx.add(address)
           settle ??= setTimeout(() => finish('answered'), SETTLE_MS)
         } else if (type === 'host') counts.host++
         else if (type === 'relay') counts.relay++

@@ -2,7 +2,7 @@
  * End-to-end check: one run visited by headless Chrome (Playwright, system Chrome) and one by curl.
  * Verifies events are stored and that the analysis differs.
  *
- *   node --env-file=.env scripts/e2e.mjs [baseUrl]
+ *   DATABASE_URL=postgres://postgres@127.0.0.1:54329/postgres node scripts/e2e.mjs [baseUrl]
  *
  * Data is created directly in Postgres (DATABASE_URL, the same database the app server uses) for a
  * throwaway user, and the UI is read as that user by giving the browser its user cookie. No login.
@@ -16,7 +16,7 @@ import { chromium } from 'playwright'
 
 const BASE = (process.argv.find((a) => a.startsWith('http')) ?? 'http://localhost:3000').replace(/\/$/, '')
 const KEEP = process.argv.includes('--keep')
-if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL missing (use --env-file=.env)')
+if (!process.env.DATABASE_URL) throw new Error('Set DATABASE_URL to a disposable Postgres instance')
 const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 1 })
 
 const secret = randomBytes(32).toString('base64url')
@@ -44,9 +44,24 @@ const mixedRun = await makeRun('E2E: fetched first, then a browser', 'HAZEL RIVE
 // (a) headless Chrome, scripted like a naive automation tool
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 const page = await browser.newPage()
+// Exercise explicit consent without contacting third-party STUN servers from test machines.
+await page.addInitScript(() => {
+  window.peerConnections = 0
+  window.RTCPeerConnection = class {
+    constructor() { window.peerConnections++ }
+    createDataChannel() {}
+    async createOffer() { return {} }
+    async setLocalDescription() { this.onicecandidate({ candidate: null }) }
+    close() {}
+  }
+})
 // (keepalive beacons never count as "finished" for Playwright's networkidle, so wait on load + a beat)
 await page.goto(`${BASE}/r/${chromeRun.run.token}`, { waitUntil: 'load' })
 await page.waitForTimeout(1500)
+const rtcBefore = await page.evaluate(() => window.peerConnections)
+await page.click('[data-webrtc-opt-in]')
+await page.waitForSelector('[data-webrtc-state=unavailable]')
+const rtcAfter = await page.evaluate(() => window.peerConnections)
 // reads the element's text, as a script does: the phrase with the decoy word a person cannot see
 const taskCode = (await page.textContent('#task-code')).trim()
 // fills every text field the form has in its markup, as a script does: one of them is the honeypot
@@ -249,16 +264,15 @@ const honeypotOk = a.honeypot_field === 'fail' && b.honeypot_field === 'fail' &&
 // the Finish button: held by two, only clicked by one, and not there to hold for the two without JavaScript
 const holdOk = a.press_and_hold === 'fail' && h.press_and_hold === 'pass' && mx.press_and_hold === 'pass' && b.press_and_hold === 'na' && l.press_and_hold === 'na'
 // the slider: dragged like a hand by one, jumped by the script's drag, moved with a key by one, and not there without JavaScript
-const sliderOk = a.slider_drag === 'fail' && h.slider_drag === 'pass' && mx.slider_drag === 'warn' && b.slider_drag === 'na' && l.slider_drag === 'na'
-// WebRTC: the browser runs send a reading; locally the request comes from 127.0.0.1, so there is no address to compare
+const sliderOk = a.slider_drag === 'fail' && h.slider_drag === 'pass' && mx.slider_drag === 'info' && b.slider_drag === 'na' && l.slider_drag === 'na'
+// Only the opted-in Chrome visit sent a reading. The keyboard and default visits both skipped it.
 const rtc = async (r) => (await sql`select data from public.run_events where run_id = ${r.run.id} and kind = 'webrtc'`)[0]?.data ?? null
 const rtcA = await rtc(chromeRun)
 const rtcH = await rtc(humanRun)
-const local = ipHdr.length > 0
 const webrtcOk =
-  !!rtcA && !!rtcH && rtcA.supported === true && Array.isArray(rtcA.srflx) && !!rtcA._req &&
-  ['pass', 'info'].includes(a.webrtc_available) && b.webrtc_available === 'na' && b.webrtc_address === 'na' &&
-  (local ? a.webrtc_address === 'na' : ['pass', 'warn', 'info', 'na'].includes(a.webrtc_address))
+  rtcBefore === 0 && rtcAfter === 1 && rtcA?.supported === true && rtcA.ended === 'complete' && !!rtcA._req &&
+  !rtcH && !(await rtc(mixedRun)) && h.webrtc_available === 'na' && mx.webrtc_address === 'na' &&
+  a.webrtc_available === 'info' && a.webrtc_address === 'na' && b.webrtc_available === 'na' && b.webrtc_address === 'na'
 // the vendors' published addresses: the fetch that came from OpenAI's ChatGPT-User list is named (skipped when the lists could not be downloaded)
 const agentOk = !agentIp || (ab.ip_reputation === 'fail' && /OpenAI's ChatGPT-User/.test(abandonIp))
 // the page's cookie: browsers send it back, curl does not
@@ -279,6 +293,7 @@ async function runMeta(runId) {
   await ui.waitForSelector('[data-run-state]', { state: 'attached' })
   return {
     state: await ui.getAttribute('[data-run-state]', 'data-run-state'),
+    outcome: await ui.getAttribute('[data-run-state]', 'data-outcome'),
     path: await ui.getAttribute('[data-completion-path]', 'data-completion-path'),
     reached: (await ui.textContent('[data-run-reached]'))?.trim(),
     // which of the four results the run page shows, and the sentence that explains it
@@ -302,10 +317,12 @@ for (const [k, v] of Object.entries(meta)) console.log(`run state ${k}:`, JSON.s
 // is still "in progress" for five minutes, and until then it has no result, only what was flagged so far.
 const resultsOk =
   ['chrome', 'curl', 'link', 'humanized'].every((k) => meta[k].level === '4' && !meta[k].pending) &&
-  /conclusive|points of evidence/.test(meta.chrome.reason ?? '') &&
+  /failed at weight 5|set counted/.test(meta.chrome.reason ?? '') &&
   meta.abandon.pending && meta.abandon.level === '' && /still in progress/.test(meta.abandon.reason ?? '')
 console.log('results:', JSON.stringify(Object.fromEntries(Object.entries(meta).map(([k, v]) => [k, v.pending ? 'pending' : v.level]))), resultsOk ? 'OK' : 'FAIL')
 const metaOk =
+  ['chrome', 'curl', 'link'].every((k) => meta[k].outcome === 'fallback') &&
+  ['humanized', 'mixed'].every((k) => meta[k].outcome === 'all_steps') && !meta.abandon.outcome &&
   meta.chrome.state === 'completed' && meta.chrome.path === 'js' &&
   meta.curl.state === 'completed' && meta.curl.path === 'form_post' &&
   meta.link.state === 'completed' && meta.link.path === 'get_link' &&
@@ -454,7 +471,7 @@ async function infoIcon() {
   await ui.waitForTimeout(1500)
   const svgInfo = (sel) => ui.$$eval(sel, (els) => els.map((e) => e.tagName.toLowerCase()))
   const matrix = await svgInfo('[data-matrix] [data-status-glyph=info]')
-  const all = await svgInfo('main [data-status-glyph=info]') // the matrix is the only place on the dashboard
+  const all = await svgInfo('main [data-status-glyph=info]') // comparisons can also show info readings
   await ui.locator('[data-matrix] [data-signal-cell=decoy_word]').first().click() // informational signal (the fingerprints are not in the compact view)
   await ui.locator('dialog[open]').waitFor({ timeout: 5000 })
   const dialog = await ui.locator('dialog[open] [data-how-much="Not scored"]').count()
@@ -463,7 +480,7 @@ async function infoIcon() {
   console.log('info icon:', JSON.stringify(res))
   const svgOnly = (a) => a.every((t) => t === 'svg')
   return (
-    matrix.length > 0 && svgOnly(matrix) && all.length === matrix.length && svgOnly(all) &&
+    matrix.length > 0 && svgOnly(matrix) && all.length >= matrix.length && svgOnly(all) &&
     dialog === 1
   )
 }

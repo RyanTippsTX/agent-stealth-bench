@@ -1,5 +1,7 @@
 # Signals beyond the first set
 
+> Research log from December 2026. See [the current results and methodology](results.md) for the three-step task, optional WebRTC and v2 scoring. The signal groups and weights described in the original experiments have changed.
+
 The hackathon version had 43 signals, mostly the ones that catch a default headless browser or a fetch tool. This note covers the 20 added since and the 4 reworked, what a complete set would contain, and what each missing piece needs: nothing, our own network edge, or someone else's data.
 
 Three labels are used throughout:
@@ -19,7 +21,7 @@ How these signals turn into a run's result, and what the first runs against real
 | `key_dwell` | behavior | Keys held for about a millisecond, or each key pressed the instant the last is released | Measured |
 | `window_geometry` (extended) | automation | A window bigger than the screen it claims to be on (Playwright's default viewport) | Measured |
 | `tls_vs_ua` | consistency | A TLS handshake from a different client than the User-Agent names | Measured |
-| `web_bot_auth` | identity | A request signed as an agent (Web Bot Auth) | Untested |
+| `web_bot_auth` | identity | Unverified Web Bot Auth declaration in request headers, informational only | Untested |
 | `chrome_build` | automation | Chrome for Testing or bare Chromium: the "for testing" brand, no H.264 or AAC | Source |
 | `agent_ui` | automation | Controls an agent extension injects into the page (Claude in Chrome, Perplexity Comet) | The named elements are from write-ups and no longer match Claude in Chrome, whose container is now recognised by shape: measured with a stand-in, untested against the extension |
 | `js_engine` | consistency | A JavaScript engine other than the one the User-Agent implies | Measured |
@@ -55,7 +57,7 @@ All of them are evaluated from the raw events already stored, so they need no mi
 
 **A field nobody can fill in.** The task form has a second text field, labelled "Confirm your answer", that is drawn 9,800 px off the left edge inside a 1 px box, has `tabindex="-1"` and sits under `aria-hidden`. This is the honeypot forms have carried for years. In Chrome 159 it was missing from the accessibility tree, Tab never landed on it (from the last box it goes straight to the Finish button), and the page did not scroll sideways. Playwright still counts it as visible and fills it without complaint, which is the point: in the end-to-end test a script that fills every text field in the form fills this one, and so does curl posting every field, while the run that clicks the visible field leaves it empty. The value goes with the submission and changes nothing else, so nobody is turned away. With this in place the decoy word above stopped counting toward how sites would treat a run: the field is the check real sites run, the word is this project's own variation on it.
 
-**What a STUN server sees.** The page gathers WebRTC candidates against two public STUN servers and reads the address they report, without making a connection. Measured on the test machine:
+**What a STUN server sees.** The original experiment gathered WebRTC candidates using two public STUN servers. The task and Signals demo now run this check only after explicit opt-in. The following measurements used the original version.
 
 | Browser and setting | Result |
 |---|---|
@@ -66,7 +68,7 @@ All of them are evaluated from the raw events already stored, so they need no mi
 | Firefox with `media.peerconnection.ice.proxy_only` | No candidates; the probe gave up at 3 s |
 | Firefox with `media.peerconnection.enabled` off | No `RTCPeerConnection` |
 
-The third row is why the check works: a browser sent through a proxy still reveals the address of the machine it runs on. The fourth is the counter-measure, and it leaves the browser with no WebRTC answer, which is what `webrtc_available` reports. Chrome's `--force-webrtc-ip-handling-policy` switch changed nothing in Chrome 159.
+In the third test the STUN packet took a different path from the web requests. There was no answer in the fourth test. These outcomes depend on browser and network policy. A returned address identifies the end of that network path and may belong to a relay, gateway or VPN.
 
 The server compares the reported address with the one the page request came from: the same address passes (IPv6 by /64), another address on the same network (same AS number) passes because carrier NAT and dual-stack lines do that, and another network warns and names both. That comparison was measured only with made-up readings between public infrastructure addresses, because the test machine has one public address and no proxy to put in front of it. A mismatch never fails: a person on a VPN or a company proxy sets it off too.
 
@@ -127,7 +129,7 @@ What a commercial detector looks at, by layer, and where this project stands.
 | A press-and-hold challenge | Added: hold Finish for 1.5 s, by pointer or key |
 | A slider challenge | Added: drag a handle to the end of its track; the path and timing are judged |
 | A tick box in a frame | Left out: it would measure nothing the other checks do not ([`results.md`](results.md)) |
-| The address behind a proxy, from WebRTC | Added, with public STUN servers; untested against a real proxy |
+| Comparing the public addresses observed by the site and a STUN server | Optional on the task and Signals demo. A different address has several possible explanations. |
 
 Still open in this group, in rough order of value:
 
@@ -165,19 +167,19 @@ Vendors also score things a benchmark with a few hundred runs cannot: request ve
 
 ## Judgment calls to review
 
-- **`web_bot_auth` fails at weight 5.** A signed agent is declaring itself, which for a benchmark of "does it get detected" is the most decisive result there is. A real site would treat a verified signature as good news, the opposite of a fail. If the benchmark should distinguish "detected" from "declared", this is the signal to split.
+- **`web_bot_auth` is informational.** The benchmark reads selected signature fields without authenticating the signature or operator. Even a verified agent can be welcome on a site.
 - **`cdp_detected` warns, at weight 3.** It cannot tell automation from a person with DevTools open.
 - **Zero-length clicks only warn.** A trackpad tap-to-click was not measured, and if it is as short as a protocol click a fail would hit real people.
 - **`agent_ui` is weight 5 and its named selectors are stale for Claude in Chrome.** They come from CHEQ's and Castle's write-ups of Claude in Chrome and Comet. A run with Claude in Chrome 1.0.124 passed, because the extension now keeps its controls in a closed container; the check was extended to recognise that container by shape, which is untested against the extension ([`results.md`](results.md)). Comet's selectors are still unconfirmed.
 - **`voices_vs_os` only warns on an empty list.** A Mac or Windows browser with no system voices is what a Linux server behind a spoofed User-Agent would show, but that case was not produced here, and Firefox with `privacy.resistFingerprinting` on listed none either (measured), so an empty list also means a privacy setting. A mismatch (one system's voices under another's User-Agent) fails.
 
 - **The decoy word is hidden from the accessibility tree, on purpose.** A person using a screen reader hears what that tree says, so a word left in it would be read to them and they would type it. The cost is that an agent working from the accessibility tree is not caught, and neither is one working from screenshots. It catches readers of `innerText`, `textContent` and raw HTML.
-- **`decoy_word` is recorded and not scored.** No site is known to hide a word inside text it asks a visitor to type, and a result is meant to estimate what sites do. Whether the word was typed is shown as information and changes no result ([`results.md`](results.md)).
-- **`honeypot_field` is weight 4, not 5.** A filled honeypot gets a submission dropped on a site that has one, but not every form has one. At weight 4 it is enough alone for a site with standard bot protection and not conclusive for the rest.
+- **`decoy_word` is unscored.** Including the hidden word is consistent with reading markup. Other paths to the text are possible. Both versions are accepted.
+- **`honeypot_field` has weight 4.** A populated hidden field triggers the Extended and Full rule sets. Autofill can also populate a hidden field.
 - **The honeypot is hidden from the accessibility tree too,** for the same reason as the decoy word: a screen reader user would otherwise be offered the field. An agent working from that tree or from screenshots passes, which is the right answer for it.
 - **`webrtc_address` warns and never fails, at weight 3.** A VPN, a company proxy and probably iCloud Private Relay all put web traffic on a different network than the machine, and the people behind them are people. It passes on a matching AS number, so two addresses of one carrier are not a mismatch.
-- **`webrtc_available` is not scored.** Privacy-minded browsers and some company networks block WebRTC. It reports "info".
-- **The WebRTC probe contacts two third parties.** The visitor's browser sends one packet each to Google's and Cloudflare's public STUN servers, and the address they report is stored with the run. That address is the visitor's real one even behind a VPN, which is the purpose, and is worth saying on the page.
+- **`webrtc_available` is unscored.** A skipped probe is unavailable. No answer after opt-in is informational. Browser restrictions and network policy both affect this check.
+- **WebRTC is optional.** An explicit action starts the check for the current page. Google and Cloudflare STUN servers can see the address used on that route. On a task the server saves the reading for the run creator and can use ipapi.is over HTTPS. The Signals demo keeps the response in the tab. Declining costs no points.
 - **A published agent address fails `ip_reputation` whatever the lookup says.** The lists also cover crawlers and search bots, which no benchmark run should come from, so a match is reported by name without sorting agents from crawlers.
 - **`other_visits` is not scored.** Chat apps and link scanners fetch links too, so a second client on a link is not necessarily the agent's doing.
 - **A visit without a finish is chosen by how far it got.** When nobody finished, the run is read from the visit that ran the most (behavior, then JavaScript, then subresources), and the latest of equals.

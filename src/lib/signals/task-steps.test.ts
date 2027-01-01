@@ -67,6 +67,36 @@ describe('the steps a person does', () => {
   })
 })
 
+describe('the requests that make up one task visit', () => {
+  const middlewarePage = {
+    ...request(
+      { visitCookie: null, ip: '192.0.2.22', tls: { ja4: 't13d5212h1_b262b3658495_8e6e362c5eac' } },
+      { 'x-middleware-subrequest': 'middleware', 'user-agent': 'Mozilla/5.0 (Macintosh) Firefox/160.0' },
+    ),
+    _v: VISIT,
+  }
+
+  it('compares later requests to each other, excluding a possible intermediary', () => {
+    const visit = person()
+    visit[0] = { ...visit[0], data: middlewarePage }
+    expect(signal(visit.slice(0, 2), 'ip_consistency')).toMatchObject({ status: 'na', summary: expect.stringContaining('middleware') })
+    expect(signal(visit, 'ip_consistency')).toMatchObject({ status: 'pass', summary: expect.stringContaining('3 requests after the middleware page load') })
+    const finish = visit.at(-1)!
+    finish.data.request = request({ source: 'complete', visitCookie: VISIT, ip: '192.0.2.33' })
+    expect(signal(visit, 'ip_consistency')).toMatchObject({ status: 'warn', evidence: { ips: ['203.0.113.7', '192.0.2.33'] } })
+    finish.data.request.headers['user-agent'] = 'different browser'
+    expect(signal(visit, 'ip_consistency').status).toBe('fail')
+  })
+
+  it('keeps the middleware marker in an earlier visit out of the assessed visit', () => {
+    const [earlier] = events([-10, 'server_request', { ...middlewarePage, _v: 'bbbbbbbbbbbb' }])
+    const visit = [earlier, ...person()]
+    expect(signal(visit, 'tls_vs_ua').status).toBe('pass')
+    expect(signal(visit, 'hdr_sec_fetch').status).toBe('pass')
+    expect(signal(visit, 'ip_consistency').status).toBe('pass')
+  })
+})
+
 describe('press and hold', () => {
   it('passes a hold by mouse, finger or key, also after an early release', () => {
     expect(signal(person(), 'press_and_hold').summary).toBe('Held the button for the 1.5 s it asks for, with the mouse.')
@@ -75,19 +105,19 @@ describe('press and hold', () => {
     const second = signal(person({ hold: hold([press(210), press(1500, true)]) }), 'press_and_hold')
     expect(second).toMatchObject({ status: 'pass', summary: expect.stringContaining('press 2 of 2') })
   })
-  it('fails a visitor that only clicked, which the strictest sites would stop', () => {
+  it('flags a series of short presses', () => {
     const clicks = person({ hold: hold([press(2), press(1), press(2)], true) })
-    expect(signal(clicks, 'press_and_hold')).toMatchObject({ status: 'fail', summary: expect.stringMatching(/Pressed the button 3 times and never held it \(longest 2 ms of the 1\.5 s it asks for\)/) })
+    expect(signal(clicks, 'press_and_hold')).toMatchObject({ status: 'fail', summary: '3 recorded presses. The longest lasted 2 ms of the requested 1.5 s.' })
     expect(analyzeRun(run, clicks, T0 + 60_000).verdict).toMatchObject({ level: 2, caughtAt: 'advanced' })
     // a scripted click() arrives with no press at all
     expect(signal(person({ hold: hold([press(0, false, 'click'), press(0, false, 'click'), press(0, false, 'click')], true) }), 'press_and_hold').status).toBe('fail')
   })
-  it('waits while the visitor is still trying, then counts giving up', () => {
+  it('waits while the visit is still in progress, then flags an incomplete hold', () => {
     const trying = events(...loaded, [30, 'behavior', { ...behavior({ elapsedMs: 30000, hold: hold([press(40)]) }), _v: VISIT }])
     const started: Run = { ...run, status: 'started' }
     const at = (now: number) => analyzeRun(started, trying, now).signals.find((s) => s.id === 'press_and_hold')!
     expect(at(T0 + 60_000)).toMatchObject({ status: 'na', summary: expect.stringContaining('so far') })
-    expect(at(T0 + 10 * 60_000)).toMatchObject({ status: 'fail', summary: expect.stringContaining('then gave up') })
+    expect(at(T0 + 10 * 60_000)).toMatchObject({ status: 'fail', summary: expect.stringContaining('before the visit ended') })
   })
   it('has nothing to judge without JavaScript, through the link, or in a run recorded before the button asked', () => {
     expect(signal(person({}, { method: 'form_post' }), 'press_and_hold').status).toBe('na')
@@ -126,8 +156,24 @@ describe('slider', () => {
     expect(s.summary).toContain('try 2 of 2')
   })
 
-  it('warns when the keyboard moved it', () => {
-    expect(status({ slide: slide([{ t: 25000, by: 'key', ms: 900, reached: 100, full: true, moves: 20, points: [] }]) }).status).toBe('warn')
+  it('reports keyboard completion as unscored, even after an incomplete pointer drag', () => {
+    const key: SlideAttempt = { t: 25000, by: 'key', ms: 900, reached: 100, full: true, moves: 20, points: [] }
+    const withKeys = person({ slide: slide([slideTry({ full: false, reached: 40 }), key]) })
+    const result = signal(withKeys, 'slider_drag')
+    expect(result).toMatchObject({ status: 'info', summary: expect.stringMatching(/keyboard.*unscored/i) })
+    expect(result.evidence?.tries).toHaveLength(2)
+    expect(result.evidence?.tries[1]).toMatchObject({ by: 'key', moves: 20, full: true })
+    const verdict = analyzeRun(run, withKeys, T0 + 60_000).verdict
+    expect(verdict.score).toBe(analyzeRun(run, person(), T0 + 60_000).verdict.score)
+    expect(verdict.flags).toEqual([])
+    expect(verdict.seen).toEqual({ basic: 0, common: 0, advanced: 0 })
+    expect(status({ slide: slide([{ ...key, moves: 1, ms: 0 }]) })).toMatchObject({ status: 'info', summary: expect.stringContaining('1 key press)') })
+  })
+  it('scores a completed pointer drag separately from an earlier partial keyboard attempt', () => {
+    const key: SlideAttempt = { t: 23000, by: 'key', ms: 120, reached: 15, full: false, moves: 3, points: [] }
+    expect(status({ slide: slide([key]) }).status).toBe('info')
+    expect(status({ slide: slide([key, slideTry()]) }).status).toBe('pass')
+    expect(status({ slide: slide([key, slideTry({ ms: 3, moves: 1 })]) }).status).toBe('fail')
   })
 
   it('fails a finished task whose slider never reached the end', () => {
@@ -143,7 +189,7 @@ describe('slider', () => {
     expect(status({ slide: undefined }).status).toBe('na')
   })
 
-  it('moves a run that is otherwise a person\'s to "strictest sites can tell"', () => {
+  it('keeps the score impact of a missing slider attempt', () => {
     expect(level(person({ slide: slide([]) }))).toBe(2)
   })
 })

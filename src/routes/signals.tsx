@@ -1,17 +1,19 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { SiteHeader } from '~/components/SiteHeader'
+import { SiteFooter, SiteHeader } from '~/components/SiteHeader'
 import { SignalExplainer, WeightTag, signalAnchor } from '~/components/SignalExplainer'
 import { EvidenceBox } from '~/components/Evidence'
 import { onSummaryClick } from '~/lib/expand'
 import { ObservedLabel, STATUS_STYLE, StatusPill } from '~/components/Status'
-import { ResultLadder, ResultMeter, ResultMethod, ResultReasons, ResultScale, TONE_STYLE, verdictTone } from '~/components/Result'
+import { ResultLadder, ResultMethod, ResultReasons, ResultScale, TONE_STYLE, verdictTone } from '~/components/Result'
 import { collectFingerprint } from '~/probe/fingerprint'
 import { createBehaviorRecorder } from '~/probe/behavior'
-import { probeWebRtc } from '~/probe/webrtc'
+import { OptionalNetworkCheck } from '~/components/OptionalNetworkCheck'
 import { demoBeacon, loadDemoPage } from '~/server/demo.functions'
 import {
   SIGNALS,
+  SCORED_SIGNAL_COUNT,
+  isScoredCheck,
   SIGNALS_BY_CATEGORY,
   SIGNALS_BY_ID,
   computeVerdict,
@@ -24,19 +26,20 @@ import type { BehaviorData, FingerprintData, ServerRequestData, WebRtcData } fro
 
 /**
  * /signals: a public, noindex page that runs the benchmark's signal registry on the visitor's own
- * session, live. Nothing is stored: the server returns its capture of the request, the browser
- * probes run locally, and everything is evaluated in the page with analyzeLive().
+ * session. The server may cache network lookups. Browser readings and live analysis stay in the
+ * page, and this demo creates no run or run events.
  */
 export const Route = createFileRoute('/signals')({
   loader: () => loadDemoPage(),
+  preload: false,
   staleTime: Infinity,
   shouldReload: false,
   head: () => ({
     meta: [
-      { title: 'How websites tell bots from people — Agent Stealth Bench' },
+      { title: 'Live signal playground — Agent Stealth Bench' },
       {
         name: 'description',
-        content: 'Your own session scored live by the same bot-detection engine Agent Stealth Bench uses to benchmark AI agents.',
+        content: 'Explore request headers, browser settings and input events. See how the benchmark evaluates the readings it gets from this visit.',
       },
       { name: 'robots', content: 'noindex, nofollow' },
     ],
@@ -50,18 +53,18 @@ const STAGES: { key: StageKey; step: string; title: string; when: string; blurb:
     key: 'request',
     step: '1',
     title: 'Your request',
-    when: 'Before this page even existed',
+    when: 'When the page loaded',
     blurb:
-      'Your browser sent one HTTP request for this page. Before any HTML came back, the server could already read your User-Agent, your other headers and your IP address. These checks are the cheapest a site has, and they catch most crawlers and fetch tools.',
+      'The server sees your IP address and the headers your browser sends. Expand a check to see which details it used.',
     categories: ['identity', 'network'],
   },
   {
     key: 'browser',
     step: '2',
     title: 'Your browser',
-    when: 'The moment JavaScript ran',
+    when: 'When JavaScript ran',
     blurb:
-      'As soon as the page loaded, a script probed your browser: is it automated, is it headless, does it have a real GPU, does everything it claims agree with the request? This is where headless and cloud browsers usually get caught.',
+      'This page reads browser settings, graphics capabilities and automation indicators. Privacy tools, extensions and browser versions can all change the readings.',
     categories: ['javascript', 'automation', 'consistency', 'fingerprint'],
   },
   {
@@ -70,7 +73,7 @@ const STAGES: { key: StageKey; step: string; title: string; when: string; blurb:
     title: 'Your behavior',
     when: 'Live, while you use this page',
     blurb:
-      'Now the page is watching how you use it: mouse paths, clicks, typing rhythm, scrolling, focus. A human hand is messy; automation is too perfect, too fast, or not there at all. Move around and watch these change.',
+      'Try the playground with a pointer, keyboard or touch screen. Each input method produces different events. Checks that need the full benchmark task stay empty here.',
     categories: ['behavior', 'challenge'],
   },
 ]
@@ -78,8 +81,8 @@ const STAGE_OF = new Map<string, StageKey>(
   STAGES.flatMap((st) => SIGNALS.filter((s) => st.categories.includes(s.category)).map((s) => [s.id, st.key] as const)),
 )
 
-/** Signals of the browser stage that wait on a network answer and can arrive up to three seconds late. */
-const LATE_SIGNALS = new Set(['webrtc_address', 'webrtc_available'])
+/** These two readings are off until the visitor activates the network check. */
+const WEBRTC_SIGNALS = new Set(['webrtc_address', 'webrtc_available'])
 
 /** What the visitor can do to make a behavior signal observable (shown while it's still "not observed"). */
 const BEHAVIOR_HINTS: Record<string, string> = {
@@ -109,12 +112,12 @@ function DemoPage() {
   const [beaconDone, setBeaconDone] = useState(false)
   const [fingerprint, setFingerprint] = useState<FingerprintData | null>(null)
   const [fpDone, setFpDone] = useState(false)
-  const [webrtc, setWebrtc] = useState<WebRtcData | null>(null)
-  const [rtcDone, setRtcDone] = useState(false)
+  const [rtc, setRtc] = useState<'off' | 'checking' | WebRtcData | null>('off')
+  const webrtc = typeof rtc === 'string' ? null : rtc
   const [pixels, setPixels] = useState<string[]>([])
   const [behavior, setBehavior] = useState<BehaviorData | null>(null)
   const [feed, setFeed] = useState<FeedItem[]>([])
-  const recorderRef = useRef<ReturnType<typeof createBehaviorRecorder> | null>(null)
+  const submitReading = useRef<(() => number | null) | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const footerRef = useRef<HTMLElement>(null)
   const panelRef = useRef<HTMLElement>(null)
@@ -137,10 +140,6 @@ function DemoPage() {
       .then((fp) => live && setFingerprint(fp))
       .catch(() => undefined)
       .finally(() => live && setFpDone(true))
-    probeWebRtc()
-      .then((w) => live && setWebrtc(w))
-      .catch(() => undefined)
-      .finally(() => live && setRtcDone(true))
     let po: PerformanceObserver | null = null
     try {
       po = new PerformanceObserver((list) => {
@@ -170,21 +169,29 @@ function DemoPage() {
   // Behavior: the benchmark's own recorder, snapshotted whenever something happened.
   useEffect(() => {
     const rec = createBehaviorRecorder({ footer: footerRef.current, taskInput: inputRef.current })
-    recorderRef.current = rec
     let prev = rec.snapshot()
     setBehavior(prev)
-    const id = setInterval(() => {
-      if (!rec.isDirty()) return
+    const update = () => {
       const next = rec.snapshot()
       const items = diffFeed(prev, next)
       prev = next
       setBehavior(next)
       if (items.length) setFeed((f) => mergeFeed(f, items))
+      return next
+    }
+    // Snapshot the input and the submit together. A separate snapshot would clear the dirty flag
+    // and leave the last click or key out of the event feed until another input arrived.
+    submitReading.current = () => {
+      rec.markSubmit()
+      return update().submitAt
+    }
+    const id = setInterval(() => {
+      if (rec.isDirty()) update()
     }, 120)
     return () => {
       clearInterval(id)
       rec.dispose()
-      recorderRef.current = null
+      submitReading.current = null
     }
   }, [])
 
@@ -201,26 +208,30 @@ function DemoPage() {
     return analysis.signals.map((s): DisplaySignal => {
       const stage = STAGE_OF.get(s.id)
       let ph = stage === 'browser' ? browserPhase : stage === 'behavior' ? behaviorPhase : 'ready'
-      // the WebRTC probe waits on a network answer, so its two signals can settle after the rest
-      if (ph === 'ready' && LATE_SIGNALS.has(s.id) && !rtcDone) ph = 'checking'
+      if (WEBRTC_SIGNALS.has(s.id)) {
+        if (rtc === 'off' || rtc === null)
+          return { id: s.id, status: 'na', summary: rtc === 'off' ? 'Optional WebRTC check is off. No points added.' : 'WebRTC reading unavailable. No points added.', phase: 'observed' }
+        if (rtc === 'checking') ph = 'checking'
+      }
       if (ph !== 'ready') return { id: s.id, status: 'na', summary: pendingText(ph), phase: 'pending' }
       if (stage === 'behavior' && s.status === 'na' && BEHAVIOR_HINTS[s.id]) return { ...s, phase: 'waiting' }
       return { ...s, phase: 'observed' }
     })
-  }, [analysis, browserPhase, behaviorPhase, rtcDone])
+  }, [analysis, browserPhase, behaviorPhase, rtc])
 
   const verdict = useMemo(() => computeVerdict(display), [display])
-  const counts = { pass: 0, warn: 0, fail: 0, info: 0, na: 0 }
-  for (const s of display) counts[s.status]++
+  // Only scored pass / warn / fail readings belong in the coverage totals.
+  const counts = { pass: verdict.measured - verdict.flags.length, warn: 0, fail: 0 }
+  for (const flag of verdict.flags) counts[flag.status]++
   const byId = new Map(display.map((s) => [s.id, s]))
-  const pending = display.filter((s) => s.phase === 'pending').length
+  const pending = display.filter((s) => s.phase === 'pending' && isScoredCheck(SIGNALS_BY_ID[s.id])).length
   const interactions = behavior ? behavior.mouse.moves + behavior.clicks.length + behavior.keys.length + behavior.scroll.events : 0
 
   const clientNav = !page.path.startsWith('/signals')
 
   return (
     <div className="min-h-screen pb-24 lg:pb-0" data-demo-phase={browserPhase}>
-      {/* Subresources a real browser fetches (checked via resource timing; nothing is recorded) */}
+      {/* Resource timing tells the demo which subresources loaded */}
       <img src="/api/demo-px/img.gif" alt="" width={1} height={1} className="absolute h-px w-px opacity-0" />
       <noscript dangerouslySetInnerHTML={{ __html: '<img src="/api/demo-px/noscript.gif" alt="" width="1" height="1" style="position:absolute;opacity:0">' }} />
       <div aria-hidden style={{ backgroundImage: 'url(/api/demo-px/css.gif)' }} className="absolute h-px w-px" />
@@ -230,18 +241,27 @@ function DemoPage() {
       <main className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-10 [&>*]:min-w-0">
         <section className="lg:col-start-1">
           <p className="inline-flex items-center gap-2 rounded-full border border-ink-700 bg-ink-900/80 px-3 py-1 text-xs text-ink-300">
-            <LiveDot /> Live signal explainer
+            <LiveDot /> Live signal playground
           </p>
           <h1 ref={titleRef} className="mt-5 font-display text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
-            How websites tell <span className="text-signal">bots</span> from people
+            What your <span className="text-signal">browser reveals</span>
           </h1>
+          <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink-200">
+            Move your pointer, scroll or type the code in the playground. Watch the readings change as you interact.
+            These checks can’t identify who is using the browser or predict how another site will respond.
+          </p>
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-300">
+            Browser and input readings stay in this tab. The server sees request headers and may look up and cache your IP address.
+            This demo creates no dashboard run.{' '}
+            <a href="/privacy" data-privacy-control className="text-signal underline underline-offset-2">Privacy details</a>
+          </p>
           {clientNav && (
             <div className="mt-5 rounded-xl border border-warn/40 bg-warn/10 p-4 text-sm text-ink-200" role="status">
-              You opened this page from inside the app, so the request the server saw was a data fetch, not a page load.{' '}
+              The server saw an in-app request for data.{' '}
               <button type="button" className="font-medium text-signal underline" onClick={() => location.reload()}>
                 Reload
               </button>{' '}
-              for an accurate first request.
+              to inspect a full page request.
             </div>
           )}
         </section>
@@ -252,38 +272,34 @@ function DemoPage() {
               the first pixel; cards scrolled up slide behind the header. At the end of the page the column's
               grid cell ends and the whole column slides up with the page (plain sticky, no JS). */}
           <div ref={sideRef} data-more={sideMore || undefined} className="space-y-4 lg:sticky lg:top-0 lg:-mt-28 lg:max-h-dvh lg:overflow-y-auto lg:data-more:[mask-image:linear-gradient(to_bottom,black_calc(100%-4rem),transparent)] lg:pb-4 lg:pt-28 lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden">
-            <ResultPanel verdict={verdict} counts={counts} pending={pending} browserPhase={browserPhase} interactions={interactions} panelRef={panelRef} />
             <Playground
               code={code}
               behavior={behavior}
               feed={feed}
               inputRef={inputRef}
-              onSubmitted={() => {
-                const rec = recorderRef.current
-                if (!rec) return null
-                rec.markSubmit()
-                const snap = rec.snapshot()
-                setBehavior(snap)
-                return snap.submitAt
-              }}
+              onSubmitted={() => submitReading.current?.() ?? null}
             />
+            <ResultPanel verdict={verdict} counts={counts} pending={pending} browserPhase={browserPhase} interactions={interactions} panelRef={panelRef} />
           </div>
         </aside>
 
         <div className="space-y-10 lg:col-start-1 lg:row-start-2">
+          <div className="card p-4 sm:p-5">
+            <OptionalNetworkCheck scope="demo" onStart={() => setRtc('checking')} onReading={setRtc} />
+          </div>
           {STAGES.map((st) => (
             <StageSection key={st.key} stage={st} byId={byId} phase={st.key === 'request' ? 'ready' : st.key === 'browser' ? browserPhase : behaviorPhase} />
           ))}
           <RawData page={page} beacon={beacon} fingerprint={fingerprint} endRef={rawEndRef} />
         </div>
+        <section ref={footerRef} id="footer" className="mt-8 border-t border-ink-800 px-4 pt-10 text-center lg:col-span-full">
+          <p className="mx-auto max-w-xl text-ink-300">A dashboard run adds a task and saves the readings for the run creator.</p>
+          <div className="mt-5 flex flex-wrap justify-center gap-3">
+            <Link to="/dashboard" className="btn-primary" data-cta="test-my-ai">Test my agent</Link>
+          </div>
+        </section>
       </main>
-
-      <footer ref={footerRef} id="footer" className="border-t border-ink-800 px-4 py-12 text-center">
-        <p className="mx-auto max-w-xl text-ink-300">AI agents get these same checks on their own private page.</p>
-        <div className="mt-5 flex flex-wrap justify-center gap-3">
-          <Link to="/dashboard" className="btn-primary" data-cta="test-my-ai">Test my agent</Link>
-        </div>
-      </footer>
+      <SiteFooter />
 
       <MobileResultBar verdict={verdict} counts={counts} pending={pending} hidden={panelInView} />
     </div>
@@ -292,7 +308,7 @@ function DemoPage() {
 
 /**
  * Desktop side column: when the page title comes into view, smoothly scroll the column to its top (the
- * result); when the very bottom of the raw data card comes into view, scroll it to its bottom (the form).
+ * playground). At the end of the raw data, show the observed results.
  * One nudge each time the element enters the visible area (below the header); after that the column is
  * the visitor's to scroll.
  */
@@ -333,12 +349,12 @@ function useHasMoreBelow(ref: React.RefObject<HTMLElement | null>) {
     const update = () => setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 2)
     update()
     el.addEventListener('scroll', update, { passive: true })
-    const ro = new ResizeObserver(update)
-    ro.observe(el)
-    for (const child of el.children) ro.observe(child)
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null
+    ro?.observe(el)
+    for (const child of el.children) ro?.observe(child)
     return () => {
       el.removeEventListener('scroll', update)
-      ro.disconnect()
+      ro?.disconnect()
     }
   }, [ref])
   return more
@@ -353,7 +369,7 @@ function LiveDot() {
   )
 }
 
-type Counts = Record<'pass' | 'warn' | 'fail' | 'info' | 'na', number>
+type Counts = Record<'pass' | 'warn' | 'fail', number>
 
 function ResultPanel({
   verdict,
@@ -381,47 +397,47 @@ function ResultPanel({
   ]
   const tone = TONE_STYLE[verdictTone(verdict)]
   return (
-    <section ref={panelRef} className="card shrink-0 p-5" data-result-panel aria-live="polite">
+    <section ref={panelRef} className="card shrink-0 p-5" data-result-panel>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-400">Your stealth score</h2>
+        <h2 className="font-display text-lg font-semibold">Observed signals</h2>
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-signal">
-          <LiveDot /> LIVE
+          <LiveDot /> Live
         </span>
       </div>
-      <div className="mt-2 flex items-baseline gap-1.5">
-        <span className={`font-display text-4xl leading-none font-semibold tabular-nums ${tone.text}`} data-result-level={verdict.level ?? ''} data-result-score={verdict.score ?? ''}>
-          {verdict.score ?? '—'}
-        </span>
-        {verdict.score !== null && <span className="text-sm text-ink-500">of 100</span>}
-      </div>
-      <ResultMeter verdict={verdict} className="mt-3 flex w-full" />
-      <p className={`mt-3 font-medium ${tone.text}`}>{verdict.level === null ? 'No result yet' : verdict.label}</p>
-      <p className="mt-1 text-sm text-ink-400">{verdict.meaning}</p>
-      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+      <p className="mt-2 font-medium tabular-nums text-ink-100" data-score-coverage={verdict.measured} aria-live="polite">
+        {verdict.measured} of {SCORED_SIGNAL_COUNT} checks scored
+      </p>
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
         {(['pass', 'warn', 'fail'] as const).map((k) => (
           <span key={k} className={STATUS_STYLE[k].text} data-count={k}>
             {STATUS_STYLE[k].glyph} {counts[k]} {STATUS_STYLE[k].label.toLowerCase()}
           </span>
         ))}
-        <span className="text-ink-500">– {counts.na + counts.info} {pending ? 'pending / not observed' : 'not observed / info'}</span>
+        {pending > 0 && <span className="text-ink-300">{pending} checking</span>}
       </div>
+      <p className="mt-2 text-xs leading-relaxed text-ink-300">
+        Missing and informational readings add no points. Some checks apply only to the full task.
+      </p>
 
-      <div className="mt-4 border-t border-ink-800 pt-3">
-        <div className="text-xs font-medium text-ink-300">What looks automated</div>
+      <div className="mt-4 border-t border-ink-800 pt-3" data-result-level={verdict.level ?? ''}>
+        <p className={`font-medium ${tone.text}`}>{verdict.label}</p>
         {verdict.flags.length ? (
           <div className="mt-2">
             <ResultReasons verdict={verdict} />
           </div>
         ) : (
-          <p className="mt-1 text-sm text-pass">Nothing so far. You look like a person.</p>
+          <p className="mt-1 text-sm text-ink-300">No scored warnings or failures so far.</p>
         )}
+        <p className="mt-2 text-sm text-ink-300" data-result-score={verdict.score ?? ''}>
+          Experimental Stealth Score <span className="font-mono tabular-nums text-ink-200">{verdict.score === null ? '—' : `${verdict.score}/100`}</span>
+        </p>
       </div>
 
       <ul className="mt-4 grid gap-1 border-t border-ink-800 pt-3 text-sm">
         {layers.map((l) => (
           <li key={l.label} className="flex items-center gap-2">
             <span
-              className={`grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold ${l.done ? 'bg-pass/15 text-pass' : 'bg-ink-800 text-ink-400 motion-safe:animate-pulse'}`}
+              className={`grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold ${l.done ? 'bg-pass/15 text-pass' : 'bg-ink-800 text-ink-400'}`}
               aria-hidden
             >
               {l.done ? '✓' : '…'}
@@ -431,8 +447,12 @@ function ResultPanel({
           </li>
         ))}
       </ul>
-      <details className="mt-3 text-xs text-ink-500">
-        <summary className="cursor-pointer hover:text-ink-300">How is this worked out?</summary>
+      <details className="mt-3 text-xs text-ink-300">
+        <summary className="cursor-pointer hover:text-ink-100">How the rules work</summary>
+        <p className="mt-2 leading-relaxed">
+          Higher scores reflect fewer weighted flags under these rules. The score does not estimate a probability.{' '}
+          <a className="text-signal underline underline-offset-2" href="/methodology">Read the methodology</a>
+        </p>
         <div className="mt-2">
           <ResultLadder verdict={verdict} />
         </div>
@@ -446,7 +466,6 @@ function ResultPanel({
 }
 
 function MobileResultBar({ verdict, counts, pending, hidden }: { verdict: Verdict; counts: Counts; pending: number; hidden: boolean }) {
-  const tone = TONE_STYLE[verdictTone(verdict)]
   return (
     <div
       aria-hidden={hidden}
@@ -456,10 +475,9 @@ function MobileResultBar({ verdict, counts, pending, hidden }: { verdict: Verdic
     >
       <div className="mx-auto flex max-w-7xl items-center gap-3">
         <LiveDot />
-        <ResultMeter verdict={verdict} className="flex w-12 shrink-0" />
         <div className="min-w-0 flex-1 leading-tight">
-          <div className={`truncate text-sm font-medium ${tone.text}`}>{verdict.score === null ? verdict.label : `Stealth score ${verdict.score} · ${verdict.label}`}</div>
-          <div className="truncate text-xs text-ink-500">
+          <div className="truncate text-sm font-medium tabular-nums text-ink-100">{verdict.measured} of {SCORED_SIGNAL_COUNT} checks scored</div>
+          <div className="truncate text-xs text-ink-300">
             {counts.pass} pass · {counts.warn} warn · {counts.fail} fail{pending ? ` · ${pending} checking` : ''}
           </div>
         </div>
@@ -555,38 +573,12 @@ function Playground({
     <section id="playground" className="card scroll-mt-20 p-5" aria-label="Playground">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-display font-semibold">Playground</h2>
-        <span className="text-xs text-ink-500">recorded by the benchmark's probe</span>
+        <span className="text-xs text-ink-500">Live in this tab</span>
       </div>
-
-      <MouseTrail behavior={b} />
-
-      <div className="mt-3 grid grid-cols-3 gap-1.5">
-        {tiles.map((t) => (
-          <div key={t.label} className="rounded-lg border border-ink-800 bg-ink-950/60 px-2 py-1.5" data-tile={t.label}>
-            <div key={t.value} className={`rounded font-mono text-lg font-medium tabular-nums ${t.bad ? 'text-fail' : 'text-ink-100'} ${t.value ? 'motion-safe:animate-flash' : ''}`}>
-              {t.value.toLocaleString()}
-            </div>
-            <div className="truncate text-[11px] text-ink-500">{t.label}</div>
-          </div>
-        ))}
-      </div>
-
-      <ol className="mt-3 h-[6.75rem] space-y-0.5 overflow-hidden font-mono text-[11px] leading-5" aria-label="Recent events" data-feed>
-        {feed.length === 0 && <li className="text-ink-500">Waiting for your first move…</li>}
-        {feed.map((f) => (
-          <li key={f.id} className="flex gap-2">
-            <span className="w-12 shrink-0 text-right tabular-nums text-ink-600">{(f.t / 1000).toFixed(1)}s</span>
-            <span className={`min-w-0 truncate ${f.synthetic ? 'text-fail' : 'text-ink-300'}`}>
-              {f.text}
-              {f.count > 1 && <span className="text-ink-500"> ×{f.count}</span>}
-            </span>
-          </li>
-        ))}
-      </ol>
 
       <form
         noValidate
-        className="mt-3 border-t border-ink-800 pt-3"
+        className="mt-3"
         onSubmit={(e) => {
           e.preventDefault()
           if (value.trim().toUpperCase() !== code) {
@@ -596,12 +588,12 @@ function Playground({
           const at = onSubmitted()
           setResult({
             ok: true,
-            text: `Submitted ${at != null ? `${(at / 1000).toFixed(1)} s` : ''} after the page loaded. Check "Typing rhythm", "Click lands off-center" and "Acts at human speed".`,
+            text: `Submitted ${at != null ? `${(at / 1000).toFixed(1)} s` : ''} after the page loaded. See how the timing and input checks changed.`,
           })
         }}
       >
         <label htmlFor="demo-input" className="text-sm text-ink-300">
-          Try a form: type <span className="font-mono font-semibold tracking-widest text-signal" data-demo-code>{code}</span> and submit.
+          Type <span className="font-mono font-semibold tracking-widest text-signal" data-demo-code>{code}</span> and submit.
         </label>
         <div className="mt-2 flex gap-2">
           <input
@@ -627,12 +619,36 @@ function Playground({
         )}
       </form>
 
+      <MouseTrail behavior={b} />
+
+      <div className="mt-3 grid grid-cols-3 gap-1.5">
+        {tiles.map((t) => (
+          <div key={t.label} className="rounded-lg border border-ink-800 bg-ink-950/60 px-2 py-1.5" data-tile={t.label}>
+            <div key={t.value} className={`rounded font-mono text-lg font-medium tabular-nums ${t.bad ? 'text-fail' : 'text-ink-100'} ${t.value ? 'motion-safe:animate-flash' : ''}`}>
+              {t.value.toLocaleString()}
+            </div>
+            <div className="truncate text-[11px] text-ink-500">{t.label}</div>
+          </div>
+        ))}
+      </div>
+
+      <ol className="mt-3 h-[6.75rem] space-y-0.5 overflow-hidden font-mono text-[11px] leading-5" aria-label="Recent events" data-feed>
+        {feed.length === 0 && <li className="text-ink-500">Waiting for your first move…</li>}
+        {feed.map((f) => (
+          <li key={f.id} className="flex gap-2">
+            <span className="w-12 shrink-0 text-right tabular-nums text-ink-400">{(f.t / 1000).toFixed(1)}s</span>
+            <span className={`min-w-0 truncate ${f.synthetic ? 'text-fail' : 'text-ink-300'}`}>
+              {f.text}
+              {f.count > 1 && <span className="text-ink-500"> ×{f.count}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+
       <details className="mt-3 text-xs text-ink-400">
-        <summary className="cursor-pointer text-ink-300 hover:text-ink-100">Want to look like a bot?</summary>
+        <summary className="cursor-pointer text-ink-300 hover:text-ink-100">Try a different input method</summary>
         <p className="mt-2 leading-relaxed">
-          Open your browser's DevTools console and run{' '}
-          <code className="break-all rounded bg-ink-950 px-1 py-0.5 text-ink-200">document.querySelector('#demo-submit').click()</code>. That is how
-          many DOM-based agents click. Watch <em>Trusted input events</em> and <em>Click lands off-center</em> turn red.
+          Try submitting with Enter, then with a pointer. A keyboard click can have no pointer position. The same person can produce different readings.
         </p>
       </details>
     </section>
@@ -673,7 +689,7 @@ function MouseTrail({ behavior }: { behavior: BehaviorData | null }) {
         </svg>
       )}
       <div className="absolute bottom-1.5 left-2 right-2 flex justify-between gap-2 text-[11px] text-ink-500">
-        <span className="truncate">{pts.length > 1 ? 'Your mouse path, as this page recorded it' : 'Move your mouse: your path appears here'}</span>
+        <span className="truncate">{pts.length > 1 ? 'Your mouse path, as this page recorded it' : 'Tap or move your pointer to see it here'}</span>
         {behavior && behavior.clicks.length > 0 && <span className="shrink-0 text-warn">○ clicks</span>}
       </div>
     </div>
@@ -699,7 +715,7 @@ function StageSection({
         <div className="min-w-0">
           <p className="text-xs font-medium uppercase tracking-wider text-ink-500">
             {stage.when}
-            {phase !== 'ready' && <span className="ml-2 normal-case tracking-normal text-ink-400 motion-safe:animate-pulse">· {phase === 'ssr' ? 'waiting for JavaScript' : 'checking…'}</span>}
+            {phase !== 'ready' && <span className="ml-2 normal-case tracking-normal text-ink-400">· {phase === 'ssr' ? 'waiting for JavaScript' : 'checking…'}</span>}
           </p>
           <h2 className="font-display text-2xl font-semibold">{stage.title}</h2>
           <p className="mt-1 max-w-3xl leading-relaxed text-ink-400">{stage.blurb}</p>
@@ -729,8 +745,8 @@ function StageSection({
 function LivePill({ result }: { result: DisplaySignal | undefined }) {
   if (!result || result.phase === 'pending')
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-800/60 px-2 py-0.5 text-xs font-medium text-ink-400 motion-safe:animate-pulse">
-        <span className="h-1.5 w-1.5 rounded-full bg-ink-500" />
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-800/60 px-2 py-0.5 text-xs font-medium text-ink-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-ink-500 motion-safe:animate-pulse" />
         Checking
       </span>
     )
@@ -808,9 +824,9 @@ function RawData({
     <section className="card relative p-5" data-raw-data>
       <h2 className="font-display text-xl font-semibold">The raw data</h2>
       <p className="mt-1 text-sm leading-relaxed text-ink-400">
-        Nothing on this page is saved. The server captured your request only to send it back to this page, and looked your IP up in a
-        public IP-reputation service to classify the network. Everything else was measured and
-        scored in your browser.
+        The server returns request details to this tab. It may send your public IP to ipapi.is over HTTPS and store the response.
+        The seven-day cache window controls reuse. Older rows can remain in the database.{' '}
+        <a className="text-signal underline underline-offset-2" href="/privacy" data-privacy-control>See what is stored</a>
       </p>
       <dl className="mt-4 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
         <dt className="text-ink-500">IP address</dt>

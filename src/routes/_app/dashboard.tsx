@@ -5,7 +5,9 @@ import { getDashboard, setRunArchived, type DashboardRun } from '~/server/data.f
 import { useDeleteRun } from '~/components/DeleteRunButton'
 import { RowMenu } from '~/components/RowMenu'
 import { runTime } from '~/lib/time'
-import { SiteHeader } from '~/components/SiteHeader'
+import { StartRun } from '~/components/StartRun'
+import { PersonalComparison } from '~/components/Comparison'
+import { SiteHeader, SiteFooter } from '~/components/SiteHeader'
 import { LiveBadge, Matrix, ViewToggle, useMatrixView } from '~/components/Matrix'
 import { HoverTip } from '~/components/HoverTip'
 import { useLiveRefresh } from '~/hooks/useLiveRefresh'
@@ -18,6 +20,7 @@ import { SIGNALS } from '~/lib/signals'
 import { TITLE_MAX } from '~/lib/types'
 
 export const Route = createFileRoute('/_app/dashboard')({
+  validateSearch: (search): { compare?: string } => ({ compare: typeof search.compare === 'string' ? search.compare : undefined }),
   loader: () => getDashboard(),
   head: () => ({ meta: [{ title: 'Dashboard — Agent Stealth Bench' }] }),
   component: Dashboard,
@@ -25,6 +28,7 @@ export const Route = createFileRoute('/_app/dashboard')({
 
 function Dashboard() {
   const data = Route.useLoaderData()
+  const { compare } = Route.useSearch()
   const { add, busy, error } = useNewRun()
 
   // Rows created in the last few seconds get a highlight so they're easy to spot.
@@ -54,9 +58,23 @@ function Dashboard() {
       <SiteHeader />
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-10">
         <div className="space-y-6">
-          <h1 className="font-display text-3xl font-semibold tracking-tight">Dashboard</h1>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="font-display text-3xl font-semibold tracking-tight">Dashboard</h1>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-300">
+                Your runs are stored on the server. Clearing this browser’s cookie removes your access.
+                Delete a run from its menu to remove its data. <Link to="/privacy" className="text-signal hover:underline">Privacy details</Link>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm text-ink-300">Create a separate baseline</span>
+              <StartRun mode="human" />
+            </div>
+          </div>
           <StartCard runs={data.runs} onAdd={addRun} busy={busy} error={error} />
         </div>
+
+        <PersonalComparison key={compare ?? 'recent'} runs={active} selected={compare} />
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -87,7 +105,8 @@ function Dashboard() {
             <div className="rounded-2xl border border-dashed border-ink-600 px-6 py-12 text-center" data-empty-runs>
               <p className="font-medium text-ink-200">No runs yet</p>
               <p className="mx-auto mt-1 max-w-md text-sm text-ink-500">
-                Test an agent above. Each run shows up here, checked against {SIGNALS.length} signals that websites use to tell bots from people.
+                Test an agent or try the task yourself. Compare up to {SIGNALS.length} signals for each visit.{' '}
+                <Link to="/benchmarks" className="text-signal hover:underline">Explore public examples →</Link>
               </p>
             </div>
           )}
@@ -95,12 +114,13 @@ function Dashboard() {
 
         {archived.length > 0 && <Archive runs={archived} />}
       </main>
+      <SiteFooter />
     </div>
   )
 }
 
 /**
- * Experiment A: a step-by-step card for testing an agent. 1) name the run and create it, 2) copy its
+ * A step-by-step card for testing an agent. 1) name the run and create it, 2) copy its
  * prompt, 3) paste it into the agent and watch. The card keeps its size through every state; the run it
  * just made is followed until the user starts another.
  */
@@ -280,7 +300,7 @@ function Archive({ runs }: { runs: DashboardRun[] }) {
               <th className={`${th} hidden sm:table-cell`}>Created</th>
               <th className={`${th} hidden sm:table-cell`}>Completed</th>
               {/* two lines on phones, so the column stays as narrow as its number */}
-              <th className={`${th} text-right max-sm:whitespace-normal`}>Stealth score</th>
+              <th className={`${th} text-right max-sm:whitespace-normal`}>Stealth Score</th>
               <th className={th}>Result</th>
               <th aria-label="Actions" />
             </tr>
@@ -318,6 +338,7 @@ function ArchivedRun({ run }: { run: DashboardRun }) {
         <Link to="/runs/$runId" params={{ runId: run.id }} className="block max-w-64 min-w-32 truncate sm:min-w-40 text-ink-300 hover:text-signal">
           {run.title}
         </Link>
+        <div className="mt-1"><RunStatusBadge progress={run.analysis.progress} /></div>
       </td>
       <td className={`${td} hidden sm:table-cell`} data-archived-created suppressHydrationWarning>
         {runTime(run.created_at)}

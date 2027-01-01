@@ -6,19 +6,21 @@ export async function copyText(text: string): Promise<boolean> {
     await navigator.clipboard.writeText(text)
     return true
   } catch {
+    const ta = document.createElement('textarea')
+    const previous = document.activeElement
     try {
-      const ta = document.createElement('textarea')
       ta.value = text
       ta.setAttribute('readonly', '')
       ta.style.position = 'fixed'
       ta.style.opacity = '0'
       document.body.appendChild(ta)
       ta.select()
-      const ok = document.execCommand('copy')
-      ta.remove()
-      return ok
+      return document.execCommand('copy')
     } catch {
       return false
+    } finally {
+      ta.remove()
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true })
     }
   }
 }
@@ -35,7 +37,7 @@ export function VisitStatus({ progress }: { progress: RunProgress }) {
   if (state === 'in_progress')
     return (
       <p className="inline-flex items-center gap-2 text-sm text-warn" data-visit-status="in_progress">
-        <span className="h-2 w-2 rounded-full bg-warn" /> Visit in progress. Results update as they arrive.
+        <span className="h-2 w-2 rounded-full bg-warn" /> {progress.settling ? 'Task submitted. Waiting for the last readings.' : 'Visit in progress. Results update as they arrive.'}
       </p>
     )
   if (state === 'not_completed')
@@ -46,8 +48,8 @@ export function VisitStatus({ progress }: { progress: RunProgress }) {
       </div>
     )
   return (
-    <p className="text-sm text-pass" data-visit-status="completed">
-      ✓ Task completed.
+    <p className={`text-sm ${progress.completionKind === 'fallback' ? 'text-warn' : 'text-ink-200'}`} data-visit-status="completed">
+      {progress.completionNote}
     </p>
   )
 }

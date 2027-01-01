@@ -1,8 +1,21 @@
-/**
- * A run's result: which of the four it got, and what put it there. Shared by the matrix, the
- * run page and the live /signals page, so the same words explain it everywhere.
- */
-import { CAUGHT_AT, CONCLUSIVE_WEIGHT, METER_NOTCHES, RESULT_UNFINISHED, REACH_META, RESULT_LEVELS, STEALTH_BAND, SITE_REACH, meterNotches, resultLevel, scoreWorking, type Flag, type ResultTone, type SiteReach, type Verdict } from '~/lib/signals'
+/** Shared by the matrix, the run page and the live /signals page. */
+import {
+  CAUGHT_AT,
+  CONCLUSIVE_WEIGHT,
+  METER_NOTCHES,
+  REACH_META,
+  RESULT_LEVELS,
+  SCORING_VERSION,
+  SITE_REACH,
+  STEALTH_BAND,
+  meterNotches,
+  resultLevel,
+  scoreCoverage,
+  scoreWorking,
+  type Flag,
+  type ResultTone,
+  type Verdict,
+} from '~/lib/signals'
 
 export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: string; bar: string }> = {
   pass: { text: 'text-pass', border: 'border-pass/40', bar: 'bg-pass' },
@@ -14,11 +27,7 @@ export const TONE_STYLE: Record<ResultTone | 'none', { text: string; border: str
 
 export const verdictTone = (v: Pick<Verdict, 'level'>): ResultTone | 'none' => (v.level === null ? 'none' : resultLevel(v.level).tone)
 
-/**
- * The stealth score as five notches of 20 points each, and more is better. The number fills it, and the
- * result colors it: a run that looks human lights four or five notches in green, and a run a site would
- * act on three (amber), two (orange) or one (red). None lit means there is no result yet.
- */
+/** Each notch covers 20 points of the experimental score. Empty means there is no result. */
 export function ResultMeter({ verdict, className = '' }: { verdict: Pick<Verdict, 'level' | 'score'>; className?: string }) {
   const tone = TONE_STYLE[verdictTone(verdict)]
   const lit = meterNotches(verdict.score)
@@ -45,23 +54,36 @@ export function ResultBadge({
   if (size === 'lg')
     return (
       <div className={`rounded-2xl border ${tone.border} px-5 py-4`} data-result-level={verdict.level ?? ''} data-result-pending={verdict.pending ? '' : undefined}>
-        <div className="text-xs uppercase tracking-wider text-ink-400">Stealth score</div>
-        <div className="mt-1 flex items-baseline gap-1.5">
-          <span className={`font-display text-4xl leading-none font-semibold tabular-nums ${tone.text}`} data-result-score={verdict.score ?? ''}>
-            {verdict.score ?? '—'}
-          </span>
-          {verdict.score !== null && <span className="text-sm text-ink-500">of 100</span>}
-        </div>
-        <ResultMeter verdict={verdict} className="mt-3 flex w-full" />
-        <div className={`mt-3 font-medium ${tone.text}`}>{verdict.label}</div>
-        <div className="mt-1 text-sm text-ink-300">{verdict.meaning}</div>
+        <div className="text-xs uppercase tracking-wider text-ink-300">Benchmark result</div>
+        <div className={`mt-2 font-display text-xl font-semibold leading-tight ${verdict.level === null ? 'text-ink-100' : tone.text}`}>{verdict.label}</div>
+        <p className="mt-1.5 text-sm text-ink-300">{verdict.meaning}</p>
+        {!verdict.pending && verdict.measured > 0 && (
+          <p className="mt-2 text-xs leading-relaxed text-ink-300" data-score-coverage={verdict.measured}>{scoreCoverage(verdict)}</p>
+        )}
+        {verdict.score !== null && (
+          <div className="mt-3 border-t border-ink-700 pt-3 text-xs text-ink-300">
+            <span>Experimental Stealth Score</span>
+            <div className="mt-1 flex items-center gap-2">
+              <span className="font-mono text-base font-semibold tabular-nums text-ink-100" data-result-score={verdict.score}>
+                {verdict.score}
+              </span>
+              <span>of 100</span>
+              <ResultMeter verdict={verdict} className="ml-1 flex flex-1" />
+            </div>
+            <a href="/methodology" className="mt-2 inline-block text-signal underline-offset-2 hover:underline">Scoring method {SCORING_VERSION}</a>
+          </div>
+        )}
       </div>
     )
-  // the number alone, in its result's color; with no result an empty box, and the pill beside the title says why
+  const description = verdict.score === null
+    ? `${verdict.label}. ${verdict.meaning}`
+    : `${verdict.label}. Experimental Stealth Score ${verdict.score} of 100. ${scoreCoverage(verdict)}`
   return (
     <span
       className={`inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-xs tabular-nums ${tone.text} ${tone.border}`}
-      title={nativeTitle ? (verdict.score === null ? verdict.label : `Stealth score ${verdict.score} of 100: ${verdict.label}`) : undefined}
+      role="img"
+      aria-label={description}
+      title={nativeTitle ? description : undefined}
       data-result-level={verdict.level ?? ''}
       data-result-score={verdict.score ?? undefined}
       data-result-pending={verdict.pending ? '' : undefined}
@@ -71,17 +93,17 @@ export function ResultBadge({
   )
 }
 
-/** The four results, best first, each with its range of scores: the matrix column's legend and the "how is this worked out" lists. */
+/** Show the band associated with each number of triggered rule sets. */
 export function ResultScale({ current }: { current?: number | null }) {
   return (
-    <ul className="space-y-1.5" data-result-scale>
+    <ul className="space-y-1.5" aria-label="Experimental Stealth Score bands" data-result-scale>
       {RESULT_LEVELS.map((r) => (
-        <li key={r.level} className={`grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 ${current != null && current !== r.level ? 'opacity-60' : ''}`} data-level={r.level}>
-          {/* the legend shows each range at its top: five notches for "Looks human", down to one */}
+        <li key={r.level} className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2" aria-current={current === r.level ? 'true' : undefined} data-level={r.level}>
           <ResultMeter verdict={{ level: r.level, score: STEALTH_BAND[r.level][1] }} className="mt-[0.45em] flex" />
           <span>
-            <span className="font-medium text-ink-100">{r.label}</span> <span className="font-mono text-ink-500">{STEALTH_BAND[r.level].join('–')}</span>
-            <span className="block text-ink-400">{r.meaning}</span>
+            <span className={current === r.level ? 'font-semibold text-signal' : 'font-medium text-ink-100'}>{r.label}</span>{' '}
+            <span className="font-mono whitespace-nowrap text-ink-300">{STEALTH_BAND[r.level].join('–')}</span>
+            <span className="block text-ink-300">{r.meaning}</span>
           </span>
         </li>
       ))}
@@ -94,45 +116,47 @@ const STATUS_TEXT = { fail: 'text-fail', warn: 'text-warn' } as const
 /** The rules behind a result, one to a line. */
 export function ResultMethod({ className = '' }: { className?: string }) {
   return (
-    <ul className={`list-disc space-y-1 pl-4 ${className}`} data-result-method>
-      <li>A failed check flags its weight in points, from 1 to {CONCLUSIVE_WEIGHT}. A warn flags half. These are not points of the stealth score.</li>
-      <li>Points count for the level of bot protection that runs a check like it, and for every stricter level.</li>
-      <li>A level acts once the points flagged reach what it needs, or on any one fail of weight {CONCLUSIVE_WEIGHT}.</li>
-      <li>The lowest level that would act sets the range of the stealth score, and the points flagged take the score down inside that range.</li>
-      <li>Passed checks never offset a failed one, and readings no site takes are not scored.</li>
+    <ul className={`list-disc space-y-1 pl-4 text-ink-300 ${className}`} data-result-method>
+      <li>A failed check adds its weight in points, from 1 to {CONCLUSIVE_WEIGHT}. A warning adds half. Passes never cancel points.</li>
+      <li>Extended includes Core. Full includes Extended. Each set triggers at its threshold or on one failure of weight {CONCLUSIVE_WEIGHT}.</li>
+      <li>The first set triggered determines the score band. If none trigger, use the top band. The Full set’s total determines the deduction.</li>
+      <li>“Not observed” and “Info” add no points. A missing check-in can still flag a check that measures delivery. Compare visits with similar coverage.</li>
+      <li>The experimental Stealth Score is a heuristic. It cannot predict a website’s response.</li>
     </ul>
   )
 }
 
 function FlagChip({ flag, anchor }: { flag: Flag; anchor: (id: string) => string }) {
+  const detail = `${flag.status === 'fail' ? 'Failure' : 'Warning'} · ${flag.points} point${flag.points === 1 ? '' : 's'} · First counted in the ${REACH_META[flag.reach].label}`
   return (
     <a
       href={anchor(flag.id)}
       data-flag={flag.id}
-      className={`rounded-md px-2 py-1 text-xs ${flag.status === 'fail' ? 'bg-fail/15 text-fail' : 'bg-warn/15 text-warn'}`}
-      title={`${flag.status === 'fail' ? 'Fail' : 'Warn'} · checked by: ${REACH_META[flag.reach].label.toLowerCase()}${flag.conclusive ? ' · conclusive alone' : ''}`}
+      className={`rounded-md px-2 py-1 text-xs [overflow-wrap:anywhere] ${flag.status === 'fail' ? 'bg-fail/15 text-fail' : 'bg-warn/15 text-warn'}`}
+      title={detail}
+      aria-label={`${flag.name} · ${detail}`}
     >
       {flag.name}
     </a>
   )
 }
 
-/** One sentence on why the run sits at its level. */
+/** Explain the observed total or the single-check rule that determined the band. */
 export function resultReason(v: Verdict): string {
-  if (v.pending) return v.flags.length ? 'The run is still in progress. This is what has been flagged so far, and it can change before the end.' : 'The run is still in progress. Nothing has been flagged so far.'
-  if (v.level === null) return v.label === RESULT_UNFINISHED ? 'The agent stopped before finishing the task, and nothing it did so far gave it away. Too few checks ran to give a result, so the run is worth repeating.' : 'Nothing observed yet.'
-  if (v.level === 1) return v.flags.length ? `${v.flags.length === 1 ? 'One small tell' : `${v.flags.length} small tells`}, too little for any site to act on.` : 'No check flagged the visit.'
-  const reach = v.caughtAt as SiteReach
-  const who = REACH_META[reach].label
-  const conclusive = v.deciding.find((f) => f.conclusive)
-  if (conclusive) return `${who}: one conclusive tell is enough, and "${conclusive.name}" is one.`
-  return `Enough was flagged among the checks that ${who.replace(/^./, (c) => c.toLowerCase())} run.`
+  if (v.pending) return 'The run is still in progress. The readings can change before the result is final.'
+  if (v.level === null) return v.meaning
+  if (!v.flags.length) return 'No measured check returned a scored warning or failure.'
+  if (v.caughtAt === null) {
+    const total = v.seen.advanced
+    return `The Full set counted ${total} point${total === 1 ? '' : 's'}, below its threshold of ${CAUGHT_AT.advanced}.`
+  }
+  const set = REACH_META[v.caughtAt].short
+  const single = v.deciding.find((f) => f.conclusive)
+  if (single) return `“${single.name}” failed at weight ${CONCLUSIVE_WEIGHT}. That triggers the ${set} set on its own.`
+  return `The ${set} set counted ${v.seen[v.caughtAt]} points. Its threshold is ${CAUGHT_AT[v.caughtAt]}.`
 }
 
-/**
- * What put the run at its level: the checks the site that caught it would have seen, then anything else
- * that was flagged but that only a stricter site would notice.
- */
+/** Show the first triggered set’s flags, then the additional checks that contributed to the total. */
 export function ResultReasons({ verdict, anchor = (id) => `#sig-${id}` }: { verdict: Verdict; anchor?: (id: string) => string }) {
   const deciding = new Set(verdict.deciding.map((f) => f.id))
   const rest = verdict.flags.filter((f) => !deciding.has(f.id))
@@ -151,8 +175,8 @@ export function ResultReasons({ verdict, anchor = (id) => `#sig-${id}` }: { verd
       {rest.length > 0 && (
         <>
           {verdict.deciding.length > 0 && (
-            <div className="mt-3 text-xs text-ink-500">
-              Also flagged, but only sites with stricter protection check these:
+            <div className="mt-3 text-xs text-ink-300">
+              Additional flags in the Full total
             </div>
           )}
           <div className="mt-2 flex flex-wrap gap-1.5" data-flags="other">
@@ -166,85 +190,86 @@ export function ResultReasons({ verdict, anchor = (id) => `#sig-${id}` }: { verd
   )
 }
 
-/**
- * The working behind one run's result, the one place the points are shown: what was flagged and for how
- * many points, the points each level of bot protection saw against the points it acts at, then the
- * score's own arithmetic. These points are evidence against the visit, not points of the stealth score.
- */
+/** Keep check points, rule thresholds and score arithmetic in separate steps. */
 export function ResultLadder({ verdict }: { verdict: Verdict }) {
   const working = scoreWorking(verdict)
-  const head = 'pb-1 font-normal text-ink-500'
+  if (!working) return null
+  const head = 'pb-1 font-normal text-ink-300'
+  const number = 'py-0.5 pl-2 text-right font-mono tabular-nums text-ink-200'
   return (
-    <div className="space-y-3" data-result-ladder>
+    <div className="space-y-3 text-ink-300" data-result-ladder>
+      <p>{scoreCoverage(verdict)}</p>
       {verdict.flags.length > 0 && (
         <table className="w-full" data-flag-points>
+          <caption className="sr-only">Points from scored warnings and failures</caption>
           <thead>
             <tr className="text-left">
-              <th className={head}>Flagged check</th>
-              <th className={`${head} pl-2`}>Checked at</th>
-              <th className={`${head} pl-2 text-right`}>Points</th>
+              <th scope="col" className={head}>Flagged check</th>
+              <th scope="col" className={`${head} pl-2`}>First set</th>
+              <th scope="col" className={`${head} pl-2 text-right`}>Points</th>
             </tr>
           </thead>
           <tbody>
             {verdict.flags.map((f) => (
               <tr key={f.id} className="align-baseline">
-                <td className="py-0.5 text-ink-300">
+                <th scope="row" className="py-0.5 text-left font-normal text-ink-200 [overflow-wrap:anywhere]">
                   {f.name} <span className={STATUS_TEXT[f.status]}>({f.status})</span>
-                </td>
-                <td className="py-0.5 pl-2 text-ink-500">{REACH_META[f.reach].short}</td>
-                <td className="py-0.5 pl-2 text-right font-mono text-ink-300">{f.points}</td>
+                </th>
+                <td className="py-0.5 pl-2">{REACH_META[f.reach].short}</td>
+                <td className={number}>{f.points}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      <table className={`w-full ${verdict.flags.length ? 'border-t border-ink-800' : ''}`}>
+      <table className="w-full border-t border-ink-800">
+        <caption className="sr-only">Cumulative points compared with each rule set’s threshold</caption>
         <thead>
           <tr className="text-left">
-            <th className={`${head} ${verdict.flags.length ? 'pt-2' : ''}`}>Bot protection</th>
-            <th className={`${head} pl-2 text-right`}>Points flagged</th>
-            <th className={`${head} pl-2 text-right`}>Acts at</th>
-            <th className={`${head} pl-2 text-right`}>Would act</th>
+            <th scope="col" className={`${head} pt-2`}>Rule set</th>
+            <th scope="col" className={`${head} pt-2 pl-2 text-right`}>Points</th>
+            <th scope="col" className={`${head} pt-2 pl-2 text-right`}>Threshold</th>
+            <th scope="col" className={`${head} pt-2 pl-2 text-right`}>Triggered</th>
           </tr>
         </thead>
         <tbody>
-          {SITE_REACH.map((reach) => {
-            const conclusive = verdict.flags.some((f) => f.conclusive && SITE_REACH.indexOf(f.reach as SiteReach) !== -1 && SITE_REACH.indexOf(f.reach as SiteReach) <= SITE_REACH.indexOf(reach))
-            const acts = conclusive || verdict.seen[reach] >= CAUGHT_AT[reach]
+          {SITE_REACH.map((reach, index) => {
+            const triggered = verdict.caughtAt !== null && index >= SITE_REACH.indexOf(verdict.caughtAt)
+            const single = triggered && verdict.seen[reach] < CAUGHT_AT[reach]
             return (
-              <tr key={reach} className="align-baseline" data-reach={reach} data-acts={acts ? '' : undefined}>
-                <td className="py-0.5 text-ink-300">{REACH_META[reach].short}</td>
-                <td className="py-0.5 pl-2 text-right font-mono text-ink-300">{verdict.seen[reach]}</td>
-                <td className="py-0.5 pl-2 text-right font-mono text-ink-500">{CAUGHT_AT[reach]}</td>
-                <td className={`py-0.5 pl-2 text-right ${acts ? 'text-fail' : 'text-ink-500'}`}>{acts ? (conclusive && verdict.seen[reach] < CAUGHT_AT[reach] ? 'Yes: one conclusive tell' : 'Yes') : 'No'}</td>
+              <tr key={reach} className="align-baseline" data-reach={reach} data-triggered={triggered ? '' : undefined}>
+                <th scope="row" className="py-0.5 text-left font-normal text-ink-200">{REACH_META[reach].short}</th>
+                <td className={number}>{verdict.seen[reach]}</td>
+                <td className={number}>{CAUGHT_AT[reach]}</td>
+                <td className={`py-0.5 pl-2 text-right ${triggered ? 'text-ink-100' : ''}`}>
+                  {single ? `Yes (weight ${CONCLUSIVE_WEIGHT})` : triggered ? 'Yes' : 'No'}
+                </td>
               </tr>
             )
           })}
         </tbody>
       </table>
-      {working && (
-        <table className="w-full border-t border-ink-800" data-score-working>
-          <tbody>
-            <tr className="align-baseline">
-              <td className="pt-2 whitespace-nowrap text-ink-300">Starts at</td>
-              <td className="pt-2 pl-2 text-ink-500">{working.startWhy}</td>
-              <td className="pt-2 pl-2 text-right font-mono text-ink-300">{working.start}</td>
-            </tr>
-            <tr className="align-baseline">
-              <td className="py-0.5 whitespace-nowrap text-ink-300">Taken off</td>
-              <td className="py-0.5 pl-2 text-ink-500">{working.lostWhy}</td>
-              <td className="py-0.5 pl-2 text-right font-mono text-ink-300">{working.lost ? `−${working.lost}` : 0}</td>
-            </tr>
-            <tr className="align-baseline">
-              <td className="py-0.5 font-medium whitespace-nowrap text-ink-100">Stealth score</td>
-              <td />
-              <td className={`py-0.5 pl-2 text-right font-mono font-semibold ${TONE_STYLE[verdictTone(verdict)].text}`} data-score-working-total>
-                {verdict.score}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      )}
+      <table className="w-full border-t border-ink-800" data-score-working>
+        <caption className="sr-only">Experimental Stealth Score calculation</caption>
+        <tbody>
+          <tr className="align-baseline">
+            <th scope="row" className="pt-2 text-left font-normal text-ink-200">Band maximum</th>
+            <td className="pt-2 pl-2">{working.startWhy}</td>
+            <td className={`${number} pt-2`}>{working.start}</td>
+          </tr>
+          <tr className="align-baseline">
+            <th scope="row" className="py-0.5 text-left font-normal text-ink-200">Deduction</th>
+            <td className="py-0.5 pl-2">{working.lostWhy}</td>
+            <td className={number}>{working.lost ? `−${working.lost}` : 0}</td>
+          </tr>
+          <tr className="align-baseline">
+            <th scope="row" colSpan={2} className="pt-1 text-left font-medium text-ink-100">Experimental Stealth Score</th>
+            <td className={`pt-1 pl-2 text-right font-mono font-semibold ${TONE_STYLE[verdictTone(verdict)].text}`} data-score-working-total>
+              {verdict.score}
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   )
 }
