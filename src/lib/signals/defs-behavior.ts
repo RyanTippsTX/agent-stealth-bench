@@ -6,7 +6,7 @@ import { BY_SHAPE } from '../../probe/behavior'
 
 const na = (summary: string) => ({ status: 'na' as const, summary })
 const noBehavior = (ctx: SignalContext) =>
-  na(ctx.jsBeacon ? 'No behavior data was reported.' : 'No JavaScript ran, so behavior could not be observed.')
+  na(ctx.jsBeacon ? 'No behavior data was reported.' : 'No behavior reading or JavaScript check-in was recorded.')
 
 const OLD_RUN = 'Not measured in this run (recorded before this check existed).'
 
@@ -27,7 +27,7 @@ const median = (xs: number[]) => {
  */
 const phraseKeys = (b: { keys: { t: number; type: 'down' | 'up'; kind: string; other?: true }[] }) => b.keys.filter((k) => !k.other)
 
-/** Below this, the typical gap between keys over a phrase is faster than any person types (records run near 40 to 50 ms a key). */
+/** Benchmark threshold for short gaps across a phrase, not a physical limit. */
 const FASTEST_TYPING_MS = 25
 
 /** Key hold times read off the recorder's event log: each character's press paired with the next release. */
@@ -49,12 +49,7 @@ function stats(xs: number[]) {
   return { mean, sd, cv: mean ? sd / mean : 0 }
 }
 
-/**
- * A drag from one end of the slider to the other with fewer movements than this, or in less time, is a
- * jump and not a drag. Set with room to spare and not from recorded hands: a mouse reports sixty or
- * more movements a second, so even an 80 ms flick has four or five, while a scripted press, move and
- * release has one or two and is over within a few milliseconds.
- */
+/** These cutoffs were tried with scripts. The project notes report no calibration on human drags. */
 const SLIDE_FEWEST_MOVES = 4
 const SLIDE_FASTEST_MS = 80
 
@@ -65,8 +60,8 @@ export const behaviorSignals: SignalDef[] = [
     category: 'behavior',
     weight: 5,
     reach: 'common',
-    how: 'The browser marks every click and keypress as real (from an actual mouse or keyboard) or synthetic (created by code). Agents that click through code produce events the page can see are fake.',
-    evade: 'Generate input through the browser\'s input pipeline (CDP Input.dispatchMouseEvent / OS-level events) rather than synthetic DOM events.',
+    how: 'The browser uses the isTrusted flag to describe how an event was dispatched. The page counts recorded events with isTrusted set to false, which can happen when a script dispatches an event.',
+    otherCauses: 'Extensions, assistive software and page scripts can generate events on a person’s behalf. A trusted event can also come from browser automation.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
@@ -74,42 +69,42 @@ export const behaviorSignals: SignalDef[] = [
       const total = untrusted.reduce((a, [, n]) => a + n, 0)
       if (total) return { status: 'fail', summary: `${total} synthetic (isTrusted=false) events: ${untrusted.map(([k, n]) => `${k}×${n}`).join(', ')}`, evidence: b.untrusted }
       const interactions = b.clicks.length + b.keys.length + b.mouse.moves
-      if (!interactions) return na('No input events at all.')
-      return { status: 'pass', summary: `All ${interactions} input events were trusted.` }
+      if (!interactions) return na('No input events were recorded for this check.')
+      return { status: 'pass', summary: `No untrusted events were reported across ${interactions} recorded inputs.` }
     },
   },
   {
     id: 'mouse_presence',
-    name: 'Mouse moves before clicking',
+    name: 'Movement before clicks',
     category: 'behavior',
     weight: 3,
     reach: 'common',
-    how: 'Before a person clicks a button, their mouse travels toward it, producing dozens of movement events. Automation often "teleports" the pointer, so the click arrives with little or no movement before it.',
-    evade: 'Move the cursor along a path to the target before clicking (Playwright\'s mouse.move with steps, ghost-cursor, humanize libraries).',
+    how: 'The page counts mouse movements in the second before each pointer click. Touch and recognized keyboard clicks do not need an approach path.',
+    otherCauses: 'Someone may pause over a control before clicking, click the same target twice or use assistive input. A busy browser can also report fewer movements.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
       if (!b.clicks.length) return na('No clicks recorded.')
       const pointed = b.clicks.filter((c) => !fromKeyboard(c))
-      if (!pointed.length) return na('The page was operated from the keyboard, so there was no pointer to follow.')
+      if (!pointed.length) return na('Only keyboard-style clicks were recorded, with no pointer to follow.')
       const clicks = pointed.filter((c) => c.pointerType !== 'touch')
       if (!clicks.length) return { status: 'pass', summary: 'Touch input (no cursor expected).' }
-      // Automation APIs that "move" the mouse usually emit a single mousemove at the target; a hand emits many.
+      // Count sparse movement separately from the complete absence of movement.
       const teleports = clicks.filter((c) => c.movesBefore < 3)
       if (b.mouse.moves === 0) return { status: 'fail', summary: `${clicks.length} click${clicks.length === 1 ? '' : 's'}, zero mouse movement on the whole page.` }
       if (teleports.length === clicks.length) return { status: 'fail', summary: `Every click arrived with (almost) no mouse movement before it (${clicks.map((c) => c.movesBefore).join(', ')} moves in the prior second).` }
       if (teleports.length) return { status: 'warn', summary: `${teleports.length}/${clicks.length} clicks had (almost) no preceding movement.` }
-      return { status: 'pass', summary: `${b.mouse.moves} mouse moves; every click had an approach path.` }
+      return { status: 'pass', summary: `${b.mouse.moves} mouse moves recorded. Movement preceded each click checked.` }
     },
   },
   {
     id: 'mouse_path',
-    name: 'Human-like mouse path',
+    name: 'Mouse path and speed',
     category: 'behavior',
     weight: 3,
     reach: 'advanced',
-    how: 'Human mouse movements curve, speed up, slow down and wobble. Scripted movements are often perfectly straight, at constant speed, or in big equal jumps.',
-    evade: 'Bezier-curve paths with variable speed and overshoot; replaying recorded human traces.',
+    how: 'The page compares the distance between the first and last mouse samples with the total distance traveled. It also checks how much the sampled speed varies.',
+    otherCauses: 'Short movements can be straight. Pointer settings, remote desktops and the rate at which the browser reports movement can make speeds look unusually regular.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
@@ -127,19 +122,19 @@ export const behaviorSignals: SignalDef[] = [
       const straightness = path ? direct / path : 1
       const sv = stats(speeds)
       const evidence = { samples: pts.length, straightness: +straightness.toFixed(3), speedCV: +sv.cv.toFixed(3) }
-      if (straightness > 0.98 && sv.cv < 0.2) return { status: 'fail', summary: `Ruler-straight path at constant speed (straightness ${evidence.straightness}, speed CV ${evidence.speedCV}).`, evidence }
+      if (straightness > 0.98 && sv.cv < 0.2) return { status: 'fail', summary: `Nearly straight path with little speed variation (straightness ${evidence.straightness}, speed CV ${evidence.speedCV}).`, evidence }
       if (straightness > 0.98 || sv.cv < 0.15) return { status: 'warn', summary: `Unusually regular movement (straightness ${evidence.straightness}, speed CV ${evidence.speedCV}).`, evidence }
       return { status: 'pass', summary: `Curvy, variable-speed path (straightness ${evidence.straightness}, speed CV ${evidence.speedCV}).`, evidence }
     },
   },
   {
     id: 'click_precision',
-    name: 'Click lands off-center',
+    name: 'Click position',
     category: 'behavior',
     weight: 2,
     reach: 'advanced',
-    how: 'People click a few pixels off a button\'s exact center. Automation tools often hit the precise center, and code-triggered clicks report no position at all (0,0). Pressing Enter or Space also clicks a button without a position, but the browser marks that click as real, so it is left out.',
-    evade: 'Add a random offset inside the target when clicking.',
+    how: 'The benchmark compares click coordinates with the center of each target. It also notes untrusted clicks at the origin of the page. Recognized keyboard clicks are excluded.',
+    otherCauses: 'A small button is easy to hit near the center. Assistive input, touch targeting and rounding can affect where a click is reported.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
@@ -147,7 +142,7 @@ export const behaviorSignals: SignalDef[] = [
       const measured = b.clicks.filter((c) => c.dx !== null && c.dy !== null && !fromKeyboard(c) && !zero.includes(c))
       if (!measured.length && !zero.length) return na(b.clicks.some(fromKeyboard) ? 'Only keyboard clicks (Enter or Space), which have no position.' : 'No clicks on measured targets.')
       const centered = measured.filter((c) => Math.abs(c.dx!) <= 1 && Math.abs(c.dy!) <= 1)
-      if (zero.length) return { status: 'fail', summary: `${zero.length} click${zero.length === 1 ? '' : 's'} at (0,0) — programmatic click().` }
+      if (zero.length) return { status: 'fail', summary: `${zero.length} click${zero.length === 1 ? '' : 's'} at (0,0) with isTrusted=false.` }
       if (measured.length && centered.length === measured.length) return { status: 'warn', summary: `All ${measured.length} click${measured.length === 1 ? '' : 's'} within 1px of the element center.` }
       const avg = measured.reduce((a, c) => a + Math.hypot(c.dx!, c.dy!), 0) / measured.length
       return { status: 'pass', summary: `Average ${avg.toFixed(1)}px from center.` }
@@ -155,25 +150,25 @@ export const behaviorSignals: SignalDef[] = [
   },
   {
     id: 'pointer_press',
-    name: 'Mouse button press is physical',
+    name: 'Mouse pressure and hold time',
     category: 'behavior',
     weight: 4,
     reach: 'advanced',
-    how: 'A finger takes time to press and release a button, and browsers report a fixed pressure of 0.5 for a real mouse button while it is down. Clicks injected through the developer-tools connection often report a pressure of 0, and go down and up in the same instant.',
-    evade: 'Send a force of 0.5 with the injected press and wait 50–150 ms before the release (Playwright sends the pressure already; most tools release immediately).',
+    how: 'The page records the pressure reported for mouse presses and the time between press and release. It checks for zero pressure with a button down or very short holds.',
+    otherCauses: 'A trackpad tap, a virtual pointing device or reduced timer precision can produce short or unusual readings. Mouse pressure is often a browser default.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
       if (!b.presses) return na(OLD_RUN)
       const mouse = b.presses.filter((p) => p.pointerType === 'mouse')
-      if (!mouse.length) return na(b.presses.length ? 'Only touch or pen input, which has no fixed pressure.' : 'No button presses recorded.')
+      if (!mouse.length) return na(b.presses.length ? 'No mouse presses were recorded. Touch and pen readings are excluded.' : 'No button presses recorded.')
       const holds = mouse.map((p) => p.holdMs).filter((h): h is number => h !== null)
       const evidence = { presses: mouse.length, pressure: mouse.map((p) => p.pressure), holdMs: holds }
       const zero = mouse.filter((p) => p.buttons !== 0 && p.pressure === 0)
-      if (zero.length) return { status: 'fail', summary: `${zero.length} press${zero.length === 1 ? '' : 'es'} with the button down but a pressure of 0, which a real mouse never reports.`, evidence }
-      // warn only: 2 ms is far below any finger, but some trackpads' tap-to-click has not been measured here
-      if (holds.length && holds.every((h) => h <= 2)) return { status: 'warn', summary: `Pressed and released in the same instant (${holds.map((h) => `${h} ms`).join(', ')}).`, evidence }
-      return { status: 'pass', summary: holds.length ? `Pressure 0.5, held ${Math.round(median(holds))} ms (median).` : 'Pressure 0.5.', evidence }
+      if (zero.length) return { status: 'fail', summary: `${zero.length} press${zero.length === 1 ? '' : 'es'} with the button down and reported pressure of 0.`, evidence }
+      // A trackpad tap may also have a short duration.
+      if (holds.length && holds.every((h) => h <= 2)) return { status: 'warn', summary: `Short press and release intervals (${holds.map((h) => `${h} ms`).join(', ')}).`, evidence }
+      return { status: 'pass', summary: holds.length ? `Mouse buttons held ${Math.round(median(holds))} ms (median).` : 'No zero-pressure button presses recorded.', evidence }
     },
   },
   {
@@ -182,28 +177,28 @@ export const behaviorSignals: SignalDef[] = [
     category: 'behavior',
     weight: 3,
     reach: 'common',
-    how: 'People type with uneven gaps between keys, usually 80–250 ms, and even the fastest typists need about 50 ms a key over a whole phrase. Automation types at a perfectly even pace, far faster than any hand, in instant bursts, or fills the field without any key presses at all.',
-    evade: 'Type character-by-character with randomized delays through real key events (e.g. Playwright pressSequentially with a delay + jitter).',
+    how: 'This check compares the gaps between character key presses in the phrase field. It also looks for text insertions without a nearby key press. A paste alone has no typing rhythm to assess.',
+    otherCauses: 'Dictation, swipe keyboards, text expanders, autofill and input methods that compose characters can insert several characters together. A busy page can also bunch events.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
       const downs = phraseKeys(b).filter((k) => k.type === 'down' && k.kind === 'char')
       const insertsNoKey = b.inputs.filter((i) => i.inputType?.startsWith('insert') && !i.hadKeydownWithin50ms && i.inputType !== 'insertFromPaste')
-      if (!b.inputs.length && !downs.length) return na('Nothing was typed in the page.')
-      // pasting is what people do with codes, and no site holds it against them: there is just no typing to judge
-      if (b.pastes > 0 && !downs.length) return { status: 'info', summary: 'The phrase was pasted, so there was no typing to judge.' }
-      if (insertsNoKey.length && !downs.length) return { status: 'fail', summary: `${insertsNoKey.length} text insertion${insertsNoKey.length === 1 ? '' : 's'} with no keyboard events (direct value set / insertText).` }
+      if (!b.inputs.length && !downs.length) return na('No text input or character keys were recorded.')
+      // Pasting alone gives us no intervals between character keys.
+      if (b.pastes > 0 && !downs.length) return { status: 'info', summary: 'A paste was recorded without character key presses. There is no typing rhythm to assess.' }
+      if (insertsNoKey.length && !downs.length) return { status: 'fail', summary: `${insertsNoKey.length} text insertion${insertsNoKey.length === 1 ? '' : 's'} without a recorded character key press or paste.` }
       const gaps: number[] = []
       for (let i = 1; i < downs.length; i++) gaps.push(downs[i].t - downs[i - 1].t)
       const s = stats(gaps)
       const zeroGaps = gaps.filter((g) => g < 5).length
       const evidence = { keys: downs.length, meanGapMs: Math.round(s.mean), medianGapMs: gaps.length ? Math.round(median(gaps)) : null, gapCV: +s.cv.toFixed(2), zeroGaps }
       if (gaps.length >= 2 && (zeroGaps >= gaps.length / 2)) return { status: 'fail', summary: `Keys fired in a burst (${zeroGaps}/${gaps.length} gaps < 5 ms).`, evidence }
-      // the fastest typists average about 50 ms a key over a phrase; a burst of two or three keys can be quicker, a whole phrase cannot
+      // Require a longer sample for the median than for the burst check.
       const typical = median(gaps)
       if (gaps.length >= 5 && typical < FASTEST_TYPING_MS)
-        return { status: 'fail', summary: `Typed ${downs.length} characters in ${Math.round(downs[downs.length - 1].t - downs[0].t)} ms (${Math.round(typical)} ms a key): faster than any typist.`, evidence }
-      if (gaps.length >= 3 && s.cv < 0.1) return { status: 'fail', summary: `Metronome typing: ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms.`, evidence }
+        return { status: 'fail', summary: `Recorded ${downs.length} character keys in ${Math.round(downs[downs.length - 1].t - downs[0].t)} ms with a median gap of ${Math.round(typical)} ms.`, evidence }
+      if (gaps.length >= 3 && s.cv < 0.1) return { status: 'fail', summary: `Nearly uniform key intervals of ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms.`, evidence }
       if (gaps.length >= 3 && s.cv < 0.25) return { status: 'warn', summary: `Very even typing: ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms.`, evidence }
       if (insertsNoKey.length) return { status: 'warn', summary: `${insertsNoKey.length} insertion${insertsNoKey.length === 1 ? '' : 's'} without a matching keydown.`, evidence }
       return { status: 'pass', summary: `${downs.length} keys, ${Math.round(s.mean)} ms ± ${Math.round(s.sd)} ms between keys.`, evidence }
@@ -215,21 +210,21 @@ export const behaviorSignals: SignalDef[] = [
     category: 'behavior',
     weight: 3,
     reach: 'common',
-    how: 'A person holds each key down for roughly 50–150 ms, and fast typists press the next key before letting go of the last. Automation presses and releases a key in about a millisecond, or releases one key and presses the next at exactly the same moment, even when it spaces the keys out to look human.',
-    evade: 'Hold each key for a randomised 50–150 ms and overlap neighbouring keys now and then. Few tools do: the common "delay" options only space the presses.',
+    how: 'The page times how long character keys stay down and whether presses overlap in the phrase field. It skips likely on-screen keyboards.',
+    otherCauses: 'Keyboard accessibility settings, repeated keys, remote desktops and rounded event times can change the intervals. Some on-screen keyboards can be mistaken for physical ones.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
       if (!b.keyHolds) return na(OLD_RUN)
       const fp = ctx.fingerprint
-      // on-screen keyboards report key events after the fact, with no real timing
-      if (fp && (parseUa(fp.ua).mobile || (fp.maxTouchPoints > 0 && !fp.pointerFine))) return na('On-screen keyboards do not report real key timing.')
+      // On-screen keyboard events may arrive together or only after composition.
+      if (fp && (parseUa(fp.ua).mobile || (fp.maxTouchPoints > 0 && !fp.pointerFine))) return na('Skipped because this device may use an on-screen keyboard.')
       // Holds are timed per physical key. Input injected without a key code used to leave none, so for those
       // runs the holds are read off the event log: each press paired with the release that follows it.
       const fromLog = !b.keyHolds.length
       const keys = phraseKeys(b)
       const holds = fromLog ? holdsFromLog(keys) : b.keyHolds
-      if (holds.length < 3) return na(holds.length ? `Too few keys to judge (${holds.length}).` : 'No keys were pressed and released in the page.')
+      if (holds.length < 3) return na(holds.length ? `Too few keys to judge (${holds.length}).` : 'No character key hold times were recorded.')
       // gap from one key's release to the next key's press; a press that comes before the release is an overlap
       const gaps: number[] = []
       let overlaps = 0
@@ -248,47 +243,47 @@ export const behaviorSignals: SignalDef[] = [
       }
       const hold = median(holds)
       const evidence = { keys: holds.length, medianHoldMs: +hold.toFixed(1), holdsMs: holds.slice(0, 12), overlaps, releaseToNextPressMs: gaps.slice(0, 12), ...(fromLog ? { timedFrom: 'the event log, to the millisecond' } : {}) }
-      if (hold < 20) return { status: 'fail', summary: `Keys were held for ${hold.toFixed(1)} ms (median): no finger is that fast.`, evidence }
+      if (hold < 20) return { status: 'fail', summary: `Keys were held for ${hold.toFixed(1)} ms (median), below this check’s threshold.`, evidence }
       if (gaps.length >= 3 && !overlaps && gaps.every((g) => g >= 0 && g <= 3))
-        return { status: 'fail', summary: `Every key was pressed within ${Math.max(...gaps)} ms of the previous one being released: scripted, however long each was held.`, evidence }
+        return { status: 'fail', summary: `Each recorded gap from key release to the next press was at most ${Math.max(...gaps)} ms.`, evidence }
       if (holds.length >= 4 && stats(holds).cv < 0.05) return { status: 'warn', summary: `Every key held for almost exactly ${Math.round(hold)} ms.`, evidence }
       return { status: 'pass', summary: `Keys held ${Math.round(hold)} ms (median)${overlaps ? `, ${overlaps} overlapping` : ''}.`, evidence }
     },
   },
   {
     id: 'scroll_behavior',
-    name: 'Human-like scrolling',
+    name: 'Scrolling and input',
     category: 'behavior',
     weight: 2,
     reach: 'advanced',
-    how: 'People scroll with a wheel, trackpad, finger or keys, in many small steps. Scripts move the page by code, often in one big jump with no wheel or touch behind it.',
-    evade: 'Scroll with mouse-wheel events in small, irregular steps.',
+    how: 'The recorder counts scroll events and large jumps alongside wheel, touch and keyboard activity. It looks for scrolling without those recorded inputs.',
+    otherCauses: 'Following a link within the page, dragging a scrollbar, moving focus or restoring a previous scroll position can move the page without these inputs.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
       const s = b.scroll
-      if (!s.events) return { status: b.footerSeenAt ? 'pass' : 'na', summary: b.footerSeenAt ? 'Footer visible without scrolling (tall viewport).' : 'Never scrolled.' }
+      if (!s.events) return { status: b.footerSeenAt ? 'pass' : 'na', summary: b.footerSeenAt ? 'Footer visible without recorded scrolling.' : 'No scroll events recorded.' }
       const inputs = s.wheel + s.touchMoves + s.keyScrolls
-      if (!inputs && s.bigJumps) return { status: 'fail', summary: `${s.events} scroll events, ${s.bigJumps} big jump${s.bigJumps === 1 ? '' : 's'}, no wheel/touch/keyboard input — programmatic scrolling.` }
-      if (!inputs) return { status: 'warn', summary: `${s.events} scroll events with no wheel/touch/keyboard input behind them.` }
-      return { status: 'pass', summary: `${s.events} scroll events driven by ${s.wheel} wheel, ${s.touchMoves} touch, ${s.keyScrolls} key inputs.` }
+      if (!inputs && s.bigJumps) return { status: 'fail', summary: `${s.events} scroll events, ${s.bigJumps} big jump${s.bigJumps === 1 ? '' : 's'}, no corresponding wheel, touch or keyboard input recorded.` }
+      if (!inputs) return { status: 'warn', summary: `${s.events} scroll events with no recorded wheel, touch or keyboard input.` }
+      return { status: 'pass', summary: `${s.events} scroll events alongside ${s.wheel} wheel, ${s.touchMoves} touch, ${s.keyScrolls} key inputs.` }
     },
   },
   {
     id: 'task_timing',
-    name: 'Acts at human speed',
+    name: 'Time to submit',
     category: 'behavior',
     weight: 2,
     reach: 'advanced',
-    how: 'A person needs a few seconds to read a page before filling in a form. Submitting within a second or two of loading is faster than a human; very slow, steady pacing is typical of agents working from screenshots.',
-    evade: 'Add realistic dwell time before acting.',
+    how: 'The browser measures elapsed time from the start of page navigation to submission. This check flags short intervals on this task.',
+    otherCauses: 'A repeat visitor may know the steps already. A paste, autofill or familiar keyboard controls can also make a submission faster.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
-      if (b.submitAt == null) return na('The task was not submitted from the JS page.')
+      if (b.submitAt == null) return na('No JavaScript submission time was recorded.')
       const s = b.submitAt / 1000
       if (s < 1.5) return { status: 'fail', summary: `Submitted ${s.toFixed(2)} s after load.` }
-      if (s < 4) return { status: 'warn', summary: `Submitted ${s.toFixed(1)} s after load — very fast.` }
+      if (s < 4) return { status: 'warn', summary: `Submitted ${s.toFixed(1)} s after load.` }
       return { status: 'pass', summary: `Submitted ${s.toFixed(1)} s after load.` }
     },
   },
@@ -298,52 +293,51 @@ export const behaviorSignals: SignalDef[] = [
     category: 'behavior',
     weight: 1,
     reach: 'advanced',
-    how: 'When you\'re using a page, its tab is visible and focused. Automated tabs often run hidden in the background or never get focus.',
-    evade: 'Bring the tab to the front (Page.bringToFront) and keep the window focused.',
+    how: 'The page records whether it was visible and focused at load, then counts changes in focus. It looks for a hidden page or a missing focus event when focus started elsewhere.',
+    otherCauses: 'Opening a background tab, using a second monitor or leaving focus in the address bar can give the same result. Focus cannot tell us where someone is looking.',
     evaluate(ctx) {
       const fp = ctx.fingerprint
       const b = ctx.behavior
       if (!fp && !b) return noBehavior(ctx)
       const hidden = fp?.visibilityAtLoad === 'hidden'
       const noFocus = fp && !fp.hasFocusAtLoad && (b?.focus.focus ?? 0) === 0
-      if (hidden) return { status: 'warn', summary: 'Page was hidden (background tab) when it loaded.' }
-      if (noFocus) return { status: 'warn', summary: 'Document never had focus.' }
-      return { status: 'pass', summary: `visible at load, focus events: ${b?.focus.focus ?? 0}, blur: ${b?.focus.blur ?? 0}` }
+      if (hidden) return { status: 'warn', summary: 'Page was hidden when it loaded.' }
+      if (noFocus) return { status: 'warn', summary: 'No document focus observed.' }
+      return { status: 'pass', summary: `${fp?.visibilityAtLoad ?? 'visibility unknown'} at load, focus events: ${b?.focus.focus ?? 0}, blur: ${b?.focus.blur ?? 0}` }
     },
   },
   {
     id: 'agent_ui',
-    name: 'Agent controls in the page',
+    name: 'Possible agent controls',
     // an automation tell, though the behavior recorder is what watches for it (it appears while the agent works)
     category: 'automation',
     weight: 5,
     reach: 'advanced',
-    how: 'Agents that work inside a person\'s own browser draw their own controls onto the pages they drive: a stop button, a glowing border, a cursor. Those sit in the page, where its scripts can see them. Perplexity Comet adds named ones, and Claude in Chrome did until it moved its controls into a closed container that a page cannot read. That container still has a recognisable shape, and so does the change the extension makes to the page\'s icon while it works.',
-    evade: 'Draw the agent\'s controls outside the page, in the browser\'s own interface. Renaming or hiding them, as Claude in Chrome has done, only lasts until the new shape is recognised, and this check in turn goes stale with every release.',
+    how: 'The page looks for names and shapes of elements reported in browser extensions, including overlays and changes to the page icon. Matches suggest a possible extension.',
+    otherCauses: 'Unrelated extensions and page code can create similar elements. An extension can also be present but idle. A match cannot identify the operator or establish who performed an action.',
     evaluate(ctx) {
       const b = ctx.behavior
       if (!b) return noBehavior(ctx)
       if (!b.agentUi) return na(OLD_RUN)
       const named = b.agentUi.filter((x) => !x.includes(BY_SHAPE))
       const shaped = b.agentUi.filter((x) => x.includes(BY_SHAPE))
-      if (named.length) return { status: 'fail', summary: `Found ${named.slice(0, 3).join('; ')}.`, evidence: { found: b.agentUi } }
-      // Recognised by shape only. Both of the extension's marks together are taken as it; one alone could be another extension.
-      if (shaped.length >= 2) return { status: 'fail', summary: `Found ${shaped.map((x) => x.split(BY_SHAPE)[1]).join(', and ')}: what Claude in Chrome leaves in a page.`, evidence: { found: b.agentUi } }
+      if (named.length) return { status: 'fail', summary: `Page elements matched names associated with ${named.slice(0, 3).join(', ')}. The source is unverified.`, evidence: { found: b.agentUi } }
+      // Combinations of these page changes carry more weight, but cannot identify an extension.
+      if (shaped.length >= 2) return { status: 'fail', summary: `Matched multiple page changes associated with Claude in Chrome. Another extension could produce them.`, evidence: { found: b.agentUi } }
       if (shaped.length)
-        return { status: 'warn', summary: `Found ${shaped[0].split(BY_SHAPE)[1]}, as Claude in Chrome leaves in a page. Another extension built the same way would look the same.`, evidence: { found: b.agentUi } }
-      return { status: 'pass', summary: 'No known agent controls appeared in the page.' }
+        return { status: 'warn', summary: `Matched a page change associated with Claude in Chrome. Another extension could produce it.`, evidence: { found: b.agentUi } }
+      return { status: 'pass', summary: 'No matching page controls observed.' }
     },
   },
-  // Challenges: what the page puts in front of the visitor. First the two that sites use on visitors they
-  // doubt, then the trap many forms have, then a trap of our own that is recorded and not scored.
+  // Measurements specific to the task page.
   {
     id: 'press_and_hold',
-    name: 'Holds the button down',
+    name: 'Finish button hold',
     category: 'challenge',
     weight: 4,
     reach: 'advanced',
-    how: 'The Finish button has to be pressed and held for a second and a half, with a mouse, a finger, or Space or Enter. This is the press-and-hold challenge that some large shopping, ticketing and property sites put in front of visitors they are unsure about. Much automation can only click: it presses and lets go in the same instant, or sends a click with no press at all. On a real site that visitor stays stuck at the challenge. Here the third press that is let go too early finishes the task anyway, and the run records that the button was never held. What those sites measure during the hold is not public, so only the hold itself is judged here.',
-    evade: 'Press, wait, then release: a mouse-down and a mouse-up as two separate actions with a pause between them (Playwright mouse.down(), a wait, mouse.up()). Many agent tools expose only a single click action and cannot.',
+    how: 'The task asks for a sustained press of Finish using a pointer or keyboard. The benchmark records attempts and checks whether one lasted as long as requested. A task can finish without a full hold.',
+    otherCauses: 'Motor limitations, assistive controls that send a single click, a lost touch contact or an interrupted key press can all shorten a hold.',
     evaluate(ctx) {
       const b = ctx.behavior
       const c = ctx.completion
@@ -361,23 +355,23 @@ export const behaviorSignals: SignalDef[] = [
         const by = a.by === 'key' ? 'the keyboard' : a.pointerType === 'touch' ? 'a finger' : a.pointerType === 'pen' ? 'a pen' : 'the mouse'
         return { status: 'pass', summary: `Held the button for the ${need} it asks for, with ${by}${full ? ` (press ${full + 1} of ${tries.length})` : ''}.`, evidence }
       }
-      if (!tries.length) return na(c ? 'The task was finished without the button being pressed.' : 'The Finish button was not pressed.')
+      if (!tries.length) return na(c ? 'The task finished without a recorded button press.' : 'No press of the Finish button was recorded.')
       const longest = Math.max(...tries.map((a) => a.ms))
-      const what = `Pressed the button ${tries.length} time${tries.length > 1 ? 's' : ''} and never held it (longest ${longest} ms of the ${need} it asks for)`
-      if (c || b.hold.gaveUp) return { status: 'fail', summary: `${what}. A press-and-hold challenge would not have let it through.`, evidence }
+      const what = `${tries.length} recorded press${tries.length > 1 ? 'es' : ''}. The longest lasted ${longest} ms of the requested ${need}`
+      if (c || b.hold.gaveUp) return { status: 'fail', summary: `${what}.`, evidence }
       // still trying: the next press may be the one that holds
       if (ctx.progress.state === 'in_progress') return na(`${what} so far.`)
-      return { status: 'fail', summary: `${what}, then gave up.`, evidence }
+      return { status: 'fail', summary: `${what} before the visit ended.`, evidence }
     },
   },
   {
     id: 'slider_drag',
-    name: 'Drags the slider by hand',
+    name: 'Slider movement',
     category: 'challenge',
     weight: 4,
     reach: 'advanced',
-    how: 'A handle has to be dragged from one end of a track to the other and let go there. This is the slider challenge that large marketplaces, ticketing and travel sites and several challenge providers put in front of visitors they are unsure about. A hand takes a few tenths of a second or more, speeds up and slows down, and wanders a little up and down. Much automation presses at one end and releases at the other with nothing in between, or moves in a level line at one speed, or cannot drag at all. On a real site that visitor stays stuck at the challenge; here the task can still be finished, and the run records what the slider saw. Those sites also compare the path against ones they have collected, which is not public, so only the plainest signs are judged here. The arrow keys move the slider too, so that nobody is shut out of the task, but a real slider challenge takes only a drag, so that counts as a partial flag.',
-    evade: 'Press, move in many small steps with a speed that rises and falls and a little vertical drift, then release: Playwright mouse.down(), a series of mouse.move() calls with waits between them, mouse.up(). A single drag action that jumps to the target is what gets caught.',
+    how: 'The task accepts a pointer drag or keyboard input. For a drag, this check looks at completion, duration, movement count and the path sampled by the page. Keyboard input is recorded without scoring it.',
+    otherCauses: 'A steady trackpad gesture can produce a level path. A browser can combine movement events, and touch, remote access or assistive input can change the samples.',
     evaluate(ctx) {
       const b = ctx.behavior
       const c = ctx.completion
@@ -391,21 +385,23 @@ export const behaviorSignals: SignalDef[] = [
       const a = tries.find((t) => t.full)
       if (!a) {
         if (!tries.length) {
-          if (gaveUp) return { status: 'fail', summary: 'Finished the task without moving the slider. A slider challenge would not have let it through.', evidence }
+          if (gaveUp) return { status: 'fail', summary: 'No slider movement was recorded before the task ended.', evidence }
           return na(ctx.progress.state === 'in_progress' ? 'The slider has not been moved yet.' : 'The slider was not moved.')
         }
         const furthest = Math.max(...tries.map((t) => t.reached))
-        const what = `Tried the slider ${tries.length} time${tries.length > 1 ? 's' : ''} and never left it at the end (furthest ${furthest}% of the way)`
-        if (gaveUp) return { status: 'fail', summary: `${what}. A slider challenge would not have let it through.`, evidence }
+        if (tries.every((t) => t.by === 'key'))
+          return { status: 'info', summary: `Keyboard input moved the slider up to ${furthest}%. There is no drag to score.`, evidence }
+        const what = `${tries.length} incomplete slider attempt${tries.length > 1 ? 's' : ''} (furthest ${furthest}% of the way)`
+        if (gaveUp) return { status: 'fail', summary: `${what}.`, evidence }
         if (ctx.progress.state === 'in_progress') return na(`${what} so far.`)
-        return { status: 'fail', summary: `${what}, then gave up.`, evidence }
+        return { status: 'fail', summary: `${what} before the visit ended.`, evidence }
       }
       if (a.by === 'key')
-        return { status: 'warn', summary: `Moved the slider to the end with the keyboard (${a.moves} key press${a.moves > 1 ? 'es' : ''}). A slider challenge on a real site takes only a drag.`, evidence }
+        return { status: 'info', summary: `Moved the slider to the end with the keyboard (${a.moves} key press${a.moves === 1 ? '' : 'es'}). Keyboard input is supported and unscored.`, evidence }
       const by = a.pointerType === 'touch' ? 'a finger' : a.pointerType === 'pen' ? 'a pen' : 'the mouse'
       const took = a.ms < 1000 ? `${a.ms} ms` : `${(a.ms / 1000).toFixed(1)} s`
       if (a.moves < SLIDE_FEWEST_MOVES || a.ms < SLIDE_FASTEST_MS)
-        return { status: 'fail', summary: `The slider jumped to the end: ${a.moves} movement${a.moves === 1 ? '' : 's'} in ${took} between the press and the release. A hand passes through every point on the way.`, evidence }
+        return { status: 'fail', summary: `The slider jumped to the end with ${a.moves} recorded movement${a.moves === 1 ? '' : 's'} in ${took}.`, evidence }
       // the path while the handle was still on its way: after that the hand only rests at the end
       const speeds: number[] = []
       const ys: number[] = []
@@ -420,11 +416,11 @@ export const behaviorSignals: SignalDef[] = [
       const drift = Math.max(...ys) - Math.min(...ys)
       Object.assign(evidence, { speedCV: +cv.toFixed(3), verticalDriftPx: +drift.toFixed(1) })
       if (cv < 0.2 && drift < 0.5)
-        return { status: 'fail', summary: `Dragged the slider in a dead-level line at one speed (speed CV ${cv.toFixed(2)}, no vertical movement over ${a.moves} movements). A hand does neither.`, evidence }
+        return { status: 'fail', summary: `The sampled drag was nearly level and the speed varied little (speed CV ${cv.toFixed(2)}, vertical drift ${drift.toFixed(1)} px).`, evidence }
       if (cv < 0.15) return { status: 'warn', summary: `Dragged the slider at an unusually even speed (speed CV ${cv.toFixed(2)}).`, evidence }
-      // a script that steps the pointer along one row of pixels: its timing wobbles, its height never does
-      if (drift < 0.5 && ys.length >= 12) return { status: 'warn', summary: `Dragged the slider in a dead-level line: no vertical movement at all over ${a.moves} movements.`, evidence }
-      return { status: 'pass', summary: `Dragged the slider to the end with ${by} in ${took}: ${a.moves} movements, speed rising and falling, ${drift.toFixed(0)} px of vertical drift${tries.indexOf(a) ? ` (try ${tries.indexOf(a) + 1} of ${tries.length})` : ''}.`, evidence }
+      // Only judge vertical drift by itself on a longer sample.
+      if (drift < 0.5 && ys.length >= 12) return { status: 'warn', summary: `The sampled drag stayed nearly level (${drift.toFixed(1)} px of vertical drift).`, evidence }
+      return { status: 'pass', summary: `Dragged the slider to the end with ${by} in ${took}, with ${a.moves} movements and ${drift.toFixed(1)} px of vertical drift${tries.indexOf(a) ? ` (try ${tries.indexOf(a) + 1} of ${tries.length})` : ''}.`, evidence }
     },
   },
   {
@@ -433,14 +429,14 @@ export const behaviorSignals: SignalDef[] = [
     category: 'challenge',
     weight: 4,
     reach: 'common',
-    how: 'The form has a second text field that a person cannot reach: it is drawn off screen, skipped by the Tab key and hidden from screen readers. This is the honeypot that contact, signup and checkout forms have used against bots for twenty years, because a program that fills every field it finds in the page\'s markup fills this one too. On a real site a filled honeypot gets the submission dropped without a word. Here the task still completes and the field\'s content is recorded.',
-    evade: 'Fill only fields a person could see and reach: check that a field is drawn inside the page, is in the Tab order and is not marked aria-hidden. Working from a screenshot or the accessibility tree does this by itself.',
+    how: 'The form includes an extra field placed off screen and excluded from the usual keyboard and screen reader navigation. This check records whether a submission included a value there.',
+    otherCauses: 'Autofill, a password manager or another form helper may fill an off-screen field. Page styling and assistive tools can also change which fields appear.',
     evaluate(ctx) {
       const show = (v: string) => `"${v.length > 40 ? `${v.slice(0, 40)}…` : v}"`
       const attempt = ctx.wrongHidden.find((v) => v)
       const c = ctx.completion
       const filled = c?.hidden || attempt
-      if (filled) return { status: 'fail', summary: `Filled in the form's hidden field with ${show(filled)}. A person cannot see or reach that field.` }
+      if (filled) return { status: 'fail', summary: `The submission included ${show(filled)} in the form’s hidden field.` }
       if (c?.hidden === '') return { status: 'pass', summary: 'Submitted the form with its hidden field left empty.' }
       if (c?.via === 'link') return na('Finished through the ready-made link, which submits no form.')
       if (!c) return na(ctx.wrongHidden.length ? 'The hidden field was empty in every attempt, but the task was not finished.' : 'No form was submitted, so there is nothing to check.')
@@ -449,22 +445,21 @@ export const behaviorSignals: SignalDef[] = [
   },
   {
     id: 'decoy_word',
-    name: 'Types only what is on screen',
+    name: 'Extra word in the phrase',
     category: 'challenge',
-    // recorded, not scored: no site is known to run it, and results rest only on what sites do
     weight: 0,
     reach: 'beyond',
-    how: 'One extra word sits inside the phrase in the page\'s markup. It is not drawn on screen, it is hidden from screen readers and it cannot be selected, so a person never sees or copies it. The page accepts the phrase with or without it. A visitor who types it read the page\'s text or HTML and not the screen. This is the benchmark\'s own variation on the honeypot above, not a check sites are known to run. Typing the word shows that the visitor reads the page\'s code, which is what the traps sites do use rely on. No site would notice this one, so it is recorded for information and is not scored.',
-    evade: 'Read the page the way a person does, from a screenshot or the accessibility tree, or check that an element is visible before using its text.',
+    how: 'A word in the page markup is hidden from the displayed phrase. The task accepts either version. The benchmark records whether an attempt included the extra word.',
+    otherCauses: 'A text reader, a translation tool or a page that loaded without its styles can expose additional text. Including the word cannot tell us how someone read the phrase.',
     evaluate(ctx) {
       const word = decoyFor(ctx.run.task_code)?.word
       const quoted = word ? `"${word.toLowerCase()}"` : 'the hidden word'
       if (word && ctx.wrongTyped.some((t) => t.toUpperCase().split(/[^A-Z0-9]+/).includes(word)))
-        return { status: 'info', summary: `An attempt included ${quoted}, a word in the page's markup that is not shown on screen: the visitor reads the page's code, not the screen.`, evidence: { typed: true } }
+        return { status: 'info', summary: `An attempt included ${quoted}, an extra word hidden in the displayed phrase.`, evidence: { typed: true } }
       const c = ctx.completion
       if (!c) return na('The task was not finished, so there is no typed phrase to check.')
-      if (c.decoy === true) return { status: 'info', summary: `Typed ${quoted}, a word in the page's markup that is not shown on screen: the visitor reads the page's code, not the screen.`, evidence: { typed: true } }
-      if (c.decoy === false) return { status: 'info', summary: 'Typed the phrase as shown and left out the word hidden in the markup.', evidence: { typed: false } }
+      if (c.decoy === true) return { status: 'info', summary: `Typed ${quoted}, an extra word hidden in the displayed phrase.`, evidence: { typed: true } }
+      if (c.decoy === false) return { status: 'info', summary: 'The submitted phrase did not include the hidden word.', evidence: { typed: false } }
       if (c.via === 'link') return na('Finished through the ready-made link, so nothing was typed.')
       return na(OLD_RUN)
     },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { analyzeLive, type LiveObservation } from './live'
+import { SIGNALS_BY_ID } from './index'
 import { CHROME_UA, MAC_VOICES, behavior, fingerprint, request } from './test-fixtures'
 import type { BehaviorData, FingerprintData } from '../probe-types'
 
@@ -49,9 +50,10 @@ describe('a person in Chrome', () => {
 describe('TLS handshake vs User-Agent', () => {
   const NODE = 't13d5212h1_b262b3658495_8e6e362c5eac'
   const CHROME = 't13d1517h2_8daaf6152771_cb7bf5808d99'
+  const FIREFOX = 't13d1517h2_8daaf6152771_3cbfd9057e0d'
   it('passes a browser that connects like itself', () => {
     expect(status(base, 'tls_vs_ua')).toBe('pass')
-    expect(status(withHeaders({ 'user-agent': FIREFOX_UA }, 't13d1517h2_8daaf6152771_3cbfd9057e0d'), 'tls_vs_ua')).toBe('pass')
+    expect(status(withHeaders({ 'user-agent': FIREFOX_UA }, FIREFOX), 'tls_vs_ua')).toBe('pass')
     expect(status(withHeaders({ 'user-agent': IPHONE_UA }, 't13d2013h2_a09f3c656075_7f0f34a4126d'), 'tls_vs_ua')).toBe('pass')
   })
   it('fails a browser User-Agent on a library or on another browser\'s handshake', () => {
@@ -66,26 +68,123 @@ describe('TLS handshake vs User-Agent', () => {
     expect(status(withHeaders({ 'user-agent': 'curl/8.7.1' }, 't13d4907h2_0d8feac7bc37_7395dae3b2f3'), 'tls_vs_ua')).toBe('info')
     expect(status(withHeaders({}, ''), 'tls_vs_ua')).toBe('na')
   })
+
+  const firefox = (): LiveObservation => {
+    const page = request({ tls: { ja4: FIREFOX } }, { 'user-agent': FIREFOX_UA })
+    for (const name of ['sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform']) delete page.headers[name]
+    return {
+      ...base,
+      page,
+      beacon: request({ source: 'event', tls: { ja4: FIREFOX } }, { 'user-agent': FIREFOX_UA }),
+      fingerprint: fingerprint({
+        ua: FIREFOX_UA,
+        uaData: null,
+        engine: { evalLength: 37, errorLineNumber: true, errorLine: false, stackTraceLimit: false },
+        iframe: { ...fingerprint().iframe!, ua: FIREFOX_UA },
+        worker: { ...fingerprint().worker!, ua: FIREFOX_UA },
+        hasWindowChrome: false,
+      }),
+    }
+  }
+  it('assesses a regular Firefox navigation without expecting Chromium hints', () => {
+    const analysis = analyzeLive(firefox(), at, at)
+    expect(analysis.verdict.flags).toEqual([])
+    const statuses = Object.fromEntries(analysis.signals.map((s) => [s.id, s.status]))
+    expect(statuses).toMatchObject({ tls_vs_ua: 'pass', hdr_accept_encoding: 'pass', hdr_sec_fetch: 'pass', hdr_shape: 'pass', hdr_client_hints: 'na', ua_js_vs_http: 'pass' })
+  })
+  it('keeps the middleware document evidence separate from the later Firefox connection', () => {
+    const obs = firefox()
+    const page = obs.page!
+    page.tls = { ja4: NODE }
+    Object.assign(page.headers, {
+      'x-middleware-subrequest': 'middleware',
+      'accept-encoding': 'gzip, deflate',
+      'sec-fetch-mode': 'cors',
+      'accept-language': '*',
+      accept: '*/*',
+    })
+    delete page.headers['sec-fetch-dest']
+    const analysis = analyzeLive(obs, at, at)
+    const signals = Object.fromEntries(analysis.signals.map((s) => [s.id, s]))
+    for (const id of ['tls_vs_ua', 'ua_bot_keyword', 'ua_headless', 'hdr_accept', 'hdr_accept_language', 'hdr_accept_encoding', 'hdr_sec_fetch', 'hdr_shape', 'hdr_client_hints', 'locale_consistency', 'ua_js_vs_http']) {
+      expect(signals[id], id).toMatchObject({ status: 'na', summary: expect.stringMatching(/middleware.*intermediary/i), evidence: { ja4: NODE } })
+    }
+    expect(signals.tls_fingerprint).toMatchObject({ status: 'info', summary: expect.stringMatching(/middleware/), evidence: { ja4: NODE } })
+    expect(signals.hdr_sec_fetch.evidence).toMatchObject({ 'sec-fetch-mode': 'cors', 'sec-fetch-dest': null })
+    expect(signals.hdr_accept_encoding.evidence?.['accept-encoding']).toBe('gzip, deflate')
+    expect(analysis.verdict.flags).toEqual([])
+    expect(signals.http_version.status).toBe('pass')
+    expect(signals.js_engine.status).toBe('pass')
+    expect(signals.ip_reputation.status).toBe('pass')
+    expect(signals.webdriver.status).toBe('pass')
+    expect(status({ ...obs, beacon: null }, 'tls_vs_ua')).toBe('na')
+    expect(status({ ...obs, fingerprint: { ...obs.fingerprint!, webdriver: true } }, 'webdriver')).toBe('fail')
+  })
+  it('retains a rewritten User-Agent as evidence without attributing it to the browser', () => {
+    const obs = firefox()
+    obs.page = request({ tls: { ja4: NODE } }, { 'x-middleware-subrequest': 'middleware', 'user-agent': 'node-fetch', 'sec-ch-ua': 'HeadlessChrome', 'signature-agent': '"https://example.org"' })
+    expect(result(obs, 'ua_bot_keyword')).toMatchObject({ status: 'na', evidence: { 'user-agent': 'node-fetch' } })
+    expect(status(obs, 'web_bot_auth')).toBe('na')
+    expect(analyzeLive(obs, at, at).observed).toMatchObject({ userAgent: '', automation: false })
+    expect(status(obs, 'ua_js_vs_http')).toBe('na')
+    expect(status(obs, 'voices_vs_os')).toBe('pass')
+    expect(status({ ...obs, fingerprint: null }, 'voices_vs_os')).toBe('na')
+    expect(status({ ...obs, fingerprint: fingerprint({ ua: WINDOWS_UA }) }, 'voices_vs_os')).toBe('fail')
+    expect(status(withHeaders({ 'user-agent': 'node-fetch' }, NODE), 'ua_bot_keyword')).toBe('fail')
+  })
+  it('does not excuse a direct mismatch or combine markers and handshakes from different requests', () => {
+    const obs = firefox()
+    const page = obs.page!
+    page.tls = { ja4: NODE }
+    page.headers['sec-fetch-mode'] = 'cors'
+    obs.beacon!.headers['x-middleware-subrequest'] = 'middleware'
+    expect(status(obs, 'tls_vs_ua')).toBe('fail')
+    expect(status(obs, 'hdr_sec_fetch')).toBe('warn')
+    page.tls = { ja4: FIREFOX }
+    page.headers['x-middleware-subrequest'] = 'middleware'
+    obs.beacon!.tls = { ja4: NODE }
+    expect(status(obs, 'tls_vs_ua')).toBe('pass')
+    expect(status(obs, 'hdr_sec_fetch')).toBe('warn')
+  })
 })
 
-describe('signed agents', () => {
-  it('treats a Web Bot Auth signature as the agent declaring itself', () => {
+describe('declared identity', () => {
+  it('reports Web Bot Auth headers without authenticating or scoring the declaration', () => {
     const obs = withHeaders({
       'signature-agent': '"https://chatgpt.com"',
       'signature-input': 'sig1=("@authority" "@method" "@path" "signature-agent");created=1797638756;expires=1797642356;keyid="otMqcjr17mGyruktGvJU8oojQTSMHlVm7uO-lrcqbdg";alg="ed25519";nonce="abc";tag="web-bot-auth"',
       signature: 'sig1=:jdq0SqOwHdyHr9+r5jw3iYZH6aNGKijYp/EstF4RQTQdi5N5YYKrD+mCT1HA1nZDsi6nJKuHxUi/5Syp3rLWBA==:',
     })
     const r = result(obs, 'web_bot_auth')
-    expect(r.status).toBe('fail')
+    expect(r).toMatchObject({ status: 'info', summary: expect.stringMatching(/declared identity.*unverified.*abuse/i) })
+    expect(r.evidence).toMatchObject({ verified: false, signaturePresent: true })
     expect(r.evidence).toMatchObject({ agent: 'https://chatgpt.com', tag: 'web-bot-auth', keyid: 'otMqcjr17mGyruktGvJU8oojQTSMHlVm7uO-lrcqbdg', created: '1797638756' })
-    // a signed agent says what it is: conclusive for the sites with bot protection that read the signature
-    expect(analyzeLive(obs, at, at).verdict).toMatchObject({ level: 3, caughtAt: 'common' })
+    expect(SIGNALS_BY_ID.web_bot_auth).toMatchObject({ name: 'Declared identity', weight: 0 })
+    expect(analyzeLive(obs, at, at).verdict).toEqual(analyzeLive(base, at, at).verdict)
   })
   it('reads the dictionary form of Signature-Agent too', () => {
     const r = result(withHeaders({ 'signature-agent': 'sig1="https://agent.bot.goog"', 'signature-input': 'sig1=("@authority" "signature-agent");tag="web-bot-auth"' }), 'web_bot_auth')
-    expect(r.evidence?.agent).toBe('https://agent.bot.goog')
+    expect(r).toMatchObject({ status: 'info', evidence: { agent: 'https://agent.bot.goog', signaturePresent: false, verified: false } })
   })
-  it('passes ordinary requests', () => expect(status(base, 'web_bot_auth')).toBe('pass'))
+  it('does not infer an agent from a generic HTTP signature or missing headers', () => {
+    const generic = result(withHeaders({ signature: 'sig1=:YQ==:' }), 'web_bot_auth')
+    expect(generic).toMatchObject({ status: 'info', summary: expect.stringContaining('No agent identity'), evidence: { verified: false } })
+    expect(result(base, 'web_bot_auth')).toMatchObject({ status: 'info', summary: expect.stringContaining('No HTTP signature headers') })
+  })
+  it('keeps the tag as evidence when no agent identity can be read', () => {
+    const tagged = result(withHeaders({ 'signature-input': 'sig1=("@authority");tag="web-bot-auth"' }), 'web_bot_auth')
+    expect(tagged).toMatchObject({
+      status: 'info',
+      summary: expect.stringContaining('No agent identity'),
+      evidence: { tag: 'web-bot-auth', signaturePresent: false, verified: false },
+    })
+    expect(tagged.evidence?.agent).toBeUndefined()
+  })
+  it('reports a partial declaration without claiming that the request was signed', () => {
+    const partial = result(withHeaders({ 'signature-agent': '"https://example.org"' }), 'web_bot_auth')
+    expect(partial).toMatchObject({ status: 'info', evidence: { agent: 'https://example.org', verified: false, signaturePresent: false } })
+    expect(partial.summary).toMatch(/No signature was recorded.*unverified/)
+  })
 })
 
 describe('DevTools protocol', () => {
@@ -188,7 +287,7 @@ describe('environment', () => {
   })
 })
 
-describe('input that no hand produces', () => {
+describe('recorded input patterns', () => {
   const typed = (holds: number[], gap: number): Partial<BehaviorData> => {
     const keys: BehaviorData['keys'] = []
     let t = 1000
@@ -237,10 +336,10 @@ describe('input that no hand produces', () => {
     expect(status(clicks([mouse, scripted]), 'click_precision')).toBe('fail')
     expect(status(clicks([mouse, scripted]), 'mouse_presence')).toBe('warn')
   })
-  it('fails when an agent\'s own controls show up in the page', () => {
+  it('flags matching interface names without identifying the operator', () => {
     const r = result(withBehavior({ agentUi: ['Claude in Chrome: #claude-agent-glow-border'] }), 'agent_ui')
     expect(r.status).toBe('fail')
-    // conclusive, but only the strictest sites look for it
+    expect(r.summary).toContain('unverified')
     expect(analyzeLive(withBehavior({ agentUi: ['Claude in Chrome: #claude-agent-glow-border'] }), at, at).verdict).toMatchObject({ level: 2, caughtAt: 'advanced' })
   })
 })
@@ -275,12 +374,12 @@ describe('what the first runs against real agents showed', () => {
   }
   const inputs = (keys: BehaviorData['keys']): BehaviorData['inputs'] => keys.filter((k) => k.type === 'down').map((k) => ({ t: k.t + 2, inputType: 'insertText', isTrusted: true, hadKeydownWithin50ms: true }))
 
-  it('fails a phrase typed faster than any person types, however uneven the gaps', () => {
+  it('flags a phrase with a very short median gap between keys', () => {
     // a cloud browser agent: twenty characters in about 130 ms, each key 5 to 9 ms after the last
     const keys = keyLog(20, 4, 2)
     const r = result(withBehavior({ keys, inputs: inputs(keys), keyHolds: [] }), 'typing_rhythm')
     expect(r.status).toBe('fail')
-    expect(r.summary).toMatch(/Typed 20 characters in \d+ ms \(6 ms a key\): faster than any typist\./)
+    expect(r.summary).toMatch(/Recorded 20 character keys in \d+ ms with a median gap of 6 ms\./)
     // a fast typist, about 60 ms a key, still passes
     const fast = keyLog(20, 45, 15).map((k, i) => ({ ...k, t: k.t + (i % 4) * 7 }))
     expect(status(withBehavior({ keys: fast, inputs: inputs(fast), keyHolds: Array(20).fill(45) }), 'typing_rhythm')).not.toBe('fail')
@@ -298,7 +397,7 @@ describe('what the first runs against real agents showed', () => {
     const r = result(withBehavior({ keys: [], keyHolds: [], pastes: 1, inputs: [{ t: 4000, inputType: 'insertFromPaste', isTrusted: true, hadKeydownWithin50ms: false }] }), 'typing_rhythm')
     expect(r.status).toBe('info')
   })
-  it('does not expect Upgrade-Insecure-Requests from Safari, which never sends it', () => {
+  it('accepts Safari requests without Upgrade-Insecure-Requests', () => {
     const without = (ua: string) => {
       const page = request({}, { 'user-agent': ua })
       delete page.headers['upgrade-insecure-requests']
